@@ -1,0 +1,150 @@
+package com.example.audio
+
+import com.example.model.AudioTelemetry
+import com.example.model.DspConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Lock-free process-wide bridge between the Media3 AudioProcessor / PlaybackService
+ * and the Compose UI layer.
+ */
+object AudioEngineBus {
+
+    private val _dspConfig = MutableStateFlow(DspConfig())
+    val dspConfig: StateFlow<DspConfig> = _dspConfig.asStateFlow()
+
+    private val _telemetry = MutableStateFlow(AudioTelemetry())
+    val telemetry: StateFlow<AudioTelemetry> = _telemetry.asStateFlow()
+
+    @Volatile
+    var currentConfigSnapshot: DspConfig = DspConfig()
+        private set
+
+    @Volatile
+    var activeTrackReplayGainDb: Float? = null
+
+    @Volatile
+    var activeTrackIsLossy: Boolean = false
+
+    @Volatile
+    var sleepFadeGain: Float = 1.0f
+
+    @Volatile
+    var crossfadeGain: Float = 1.0f
+
+    @Volatile
+    var hapticsEnabled: Boolean = true
+
+    /**
+     * Set to false when MainActivity stops / screen turns off so CyberDspAudioProcessor
+     * skips FFT, VU, and oscilloscope processing entirely during background playback.
+     */
+    @Volatile
+    var uiTelemetryActive: Boolean = true
+
+    /**
+     * Enabled only while the full-screen CRT Oscilloscope overlay is visible.
+     */
+    @Volatile
+    var oscilloscopeActive: Boolean = false
+
+    fun updateDspConfig(transform: (DspConfig) -> DspConfig) {
+        _dspConfig.update { prev ->
+            val next = transform(prev)
+            currentConfigSnapshot = next
+            next
+        }
+    }
+
+    fun setDspConfig(config: DspConfig) {
+        currentConfigSnapshot = config
+        _dspConfig.value = config
+    }
+
+    fun publishAnalysis(
+        spectrum: List<Float>,
+        peaks: List<Float>,
+        oscLeft: List<Float>?,
+        oscRight: List<Float>?,
+        vuLeft: Float,
+        vuRight: Float,
+        clipLeft: Boolean,
+        clipRight: Boolean,
+        bassEnergy: Float,
+        sampleRateHz: Int,
+        channels: Int,
+        processingPath: String,
+        appliedReplayGainDb: Float,
+        phaseCorrelation: Float = 1f
+    ) {
+        _telemetry.update { current ->
+            current.copy(
+                spectrumBands = spectrum,
+                peakHoldBands = peaks,
+                oscilloscopeLeft = oscLeft ?: current.oscilloscopeLeft,
+                oscilloscopeRight = oscRight ?: current.oscilloscopeRight,
+                vuLeft = vuLeft,
+                vuRight = vuRight,
+                peakClipLeft = clipLeft,
+                peakClipRight = clipRight,
+                bassEnergy = bassEnergy,
+                activeSampleRateHz = sampleRateHz,
+                activeChannels = channels,
+                processingPath = processingPath,
+                activeReplayGainDb = appliedReplayGainDb,
+                phaseCorrelation = phaseCorrelation
+            )
+        }
+    }
+
+    fun publishCodecInfo(
+        codecLabel: String,
+        sampleRateHz: Int? = null,
+        channels: Int? = null,
+        replayGainDb: Float? = null
+    ) {
+        if (replayGainDb != null || codecLabel != "ERR") {
+            activeTrackReplayGainDb = replayGainDb
+        }
+        _telemetry.update { current ->
+            current.copy(
+                activeCodec = codecLabel,
+                activeSampleRateHz = sampleRateHz?.takeIf { it > 0 } ?: current.activeSampleRateHz,
+                activeChannels = channels?.takeIf { it > 0 } ?: current.activeChannels
+            )
+        }
+    }
+
+    fun publishOutputDevice(deviceLabel: String) {
+        _telemetry.update { it.copy(outputDeviceLabel = deviceLabel) }
+    }
+
+    fun publishIdleDecay(spectrum: List<Float>, peaks: List<Float>) {
+        _telemetry.update { current ->
+            val decayedOscL = if (oscilloscopeActive) {
+                current.oscilloscopeLeft.map { if (kotlin.math.abs(it) > 0.005f) it * 0.72f else 0f }
+            } else {
+                current.oscilloscopeLeft
+            }
+            val decayedOscR = if (oscilloscopeActive) {
+                current.oscilloscopeRight.map { if (kotlin.math.abs(it) > 0.005f) it * 0.72f else 0f }
+            } else {
+                current.oscilloscopeRight
+            }
+            current.copy(
+                spectrumBands = spectrum,
+                peakHoldBands = peaks,
+                oscilloscopeLeft = decayedOscL,
+                oscilloscopeRight = decayedOscR,
+                vuLeft = (current.vuLeft * 0.8f).takeIf { it > 0.01f } ?: 0f,
+                vuRight = (current.vuRight * 0.8f).takeIf { it > 0.01f } ?: 0f,
+                peakClipLeft = false,
+                peakClipRight = false,
+                bassEnergy = (current.bassEnergy * 0.8f).takeIf { it > 0.01f } ?: 0f
+            )
+        }
+    }
+}

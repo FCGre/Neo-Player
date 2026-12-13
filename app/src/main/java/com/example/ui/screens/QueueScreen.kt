@@ -1,0 +1,310 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.model.AudioTrack
+import com.example.ui.components.AnimatedMiniEqBars
+import com.example.ui.components.CyberBadge
+import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberPanel
+import com.example.ui.components.cyberCutShape
+import com.example.ui.components.formatDurationShort
+import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.CyberYellow
+import com.example.ui.theme.DimSteel
+import com.example.ui.theme.KatanaCrimson
+import com.example.ui.theme.MutedSteel
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.SteelBorder
+import com.example.ui.theme.VoidBlack
+
+@Composable
+fun QueueScreen(
+    queue: List<AudioTrack>,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    onJumpToTrack: (AudioTrack) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveFromQueue: (Int) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeIdx = queue.indexOfFirst { it.id == currentTrackId }
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val compactWidth = maxWidth < 420.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .padding(horizontal = if (compactWidth) 10.dp else 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.queue_title),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = if (compactWidth) 20.sp else 24.sp
+                        ),
+                        color = CyberYellow,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    CyberMarqueeText(
+                        text = "${stringResource(R.string.queue_subtitle)} // ${queue.size} ITEMS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NeonCyan
+                    )
+                }
+
+                Row {
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("queue_shuffle_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shuffle,
+                            contentDescription = stringResource(R.string.cd_shuffle),
+                            tint = if (shuffleEnabled) NeonCyan else MutedSteel
+                        )
+                    }
+                    IconButton(
+                        onClick = onCycleRepeat,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("queue_repeat_button")
+                    ) {
+                        Icon(
+                            imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                                Icons.Filled.RepeatOne
+                            } else {
+                                Icons.Filled.Repeat
+                            },
+                            contentDescription = stringResource(R.string.cd_repeat),
+                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) CyberYellow else MutedSteel
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                itemsIndexed(queue, key = { idx, t -> "${t.id}_$idx" }) { index, track ->
+                    val isCurrent = track.id == currentTrackId
+                    val isUpNext = activeIdx >= 0 && index == activeIdx + 1
+
+                    CyberPanel(
+                        modifier = Modifier
+                            .animateItem()
+                            .fillMaxWidth()
+                            .clickable { onJumpToTrack(track) }
+                            .testTag("queue_item_$index"),
+                        borderColor = when {
+                            isCurrent -> CyberYellow
+                            isUpNext -> NeonCyan.copy(alpha = 0.7f)
+                            else -> SteelBorder
+                        },
+                        glowAccent = if (isCurrent) CyberYellow else null,
+                        pulseBorder = isCurrent && isPlaying,
+                        cutSize = 8.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Text(
+                                text = String.format(java.util.Locale.US, "%02d", index + 1),
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                                color = if (isCurrent) CyberYellow else if (isUpNext) NeonCyan else MutedSteel
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(if (compactWidth) 38.dp else 42.dp)
+                                    .clip(cyberCutShape(6.dp))
+                                    .border(1.dp, if (isCurrent) CyberYellow else SteelBorder, cyberCutShape(6.dp))
+                            ) {
+                                if (track.artworkUri != null) {
+                                    val ctx = LocalContext.current
+                                    val req = remember(track.artworkUri) {
+                                        ImageRequest.Builder(ctx)
+                                            .data(track.artworkUri)
+                                            .size(160)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = req,
+                                        contentDescription = stringResource(R.string.cd_album_art),
+                                        error = painterResource(
+                                            id = track.coverResId ?: R.drawable.img_cover_neon_rain_1797107785339
+                                        ),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(
+                                            id = track.coverResId ?: R.drawable.img_cover_neon_rain_1797107785339
+                                        ),
+                                        contentDescription = stringResource(R.string.cd_album_art),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                if (isCurrent) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(VoidBlack.copy(alpha = 0.55f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AnimatedMiniEqBars(isPlaying = isPlaying, accentColor = CyberYellow)
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                CyberMarqueeText(
+                                    text = track.title.uppercase(),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = if (compactWidth) 12.5.sp else 13.5.sp
+                                    ),
+                                    color = if (isCurrent) CyberYellow else BoneWhite
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isUpNext) {
+                                        CyberBadge(label = "NEXT", accentColor = NeonCyan, filled = true)
+                                    }
+                                    CyberMarqueeText(
+                                        text = "${track.artist} • ${track.formatLabel} • ${formatDurationShort(track.durationMs)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MutedSteel,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            // Compact Mechanical Reorder Up / Down + Remove Controls
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(0.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { onMoveQueueItem(index, index - 1) },
+                                    enabled = index > 0,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("queue_up_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = "Move Up",
+                                        tint = if (index > 0) BoneWhite else DimSteel,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onMoveQueueItem(index, index + 1) },
+                                    enabled = index < queue.lastIndex,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("queue_down_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Move Down",
+                                        tint = if (index < queue.lastIndex) BoneWhite else DimSteel,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveFromQueue(index) },
+                                    enabled = queue.size > 1,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("queue_remove_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Remove from Queue",
+                                        tint = if (queue.size > 1) KatanaCrimson.copy(alpha = 0.85f) else DimSteel,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

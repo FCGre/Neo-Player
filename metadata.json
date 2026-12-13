@@ -1,0 +1,6 @@
+{
+  "name": "Neo Player",
+  "description": "Replaced-inspired red & orange retro-futuristic audiophile music player with a 32-bit float DSP engine, native FLAC support, and live FFT spectrum HUD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

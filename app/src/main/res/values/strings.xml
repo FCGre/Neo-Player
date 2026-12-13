@@ -1,0 +1,65 @@
+<resources>
+    <string name="app_name">Neo Player</string>
+
+    <!-- Navigation & Tabs -->
+    <string name="nav_deck">DECK</string>
+    <string name="nav_library">VAULT</string>
+    <string name="nav_dsp">DSP CORE</string>
+    <string name="nav_queue">QUEUE</string>
+
+    <!-- Deck Screen -->
+    <string name="deck_chronos_label">CHRONOS</string>
+    <string name="cd_play">Play track</string>
+    <string name="cd_pause">Pause track</string>
+    <string name="cd_previous">Previous track</string>
+    <string name="cd_next">Next track</string>
+    <string name="cd_shuffle">Toggle shuffle mode</string>
+    <string name="cd_repeat">Cycle repeat mode</string>
+    <string name="cd_favorite">Toggle favorite</string>
+    <string name="cd_album_art">Album cover artwork</string>
+    <string name="cd_import_files">Import audio files</string>
+    <string name="cd_import_folder">Scan audio folder</string>
+
+    <!-- Library / Vault Screen -->
+    <string name="vault_title">AUDIO VAULT</string>
+    <string name="vault_subtitle">LOSSLESS FLAC &amp; LOCAL TRACK ARCHIVE</string>
+    <string name="vault_search_placeholder">FILTER TRACKS, ARTISTS, CODECS&#8230;</string>
+    <string name="vault_filter_all">ALL</string>
+    <string name="vault_filter_lossless">FLAC / WAV</string>
+    <string name="vault_filter_favorites">FAVORITES</string>
+    <string name="vault_empty_title">NO SIGNAL DETECTED</string>
+    <string name="vault_empty_hint">Import FLAC, WAV, MP3, or OPUS files from device storage.</string>
+
+    <!-- DSP Core Screen -->
+    <string name="dsp_title">DSP AUDIO CORE</string>
+    <string name="dsp_subtitle">32-BIT FLOAT BIQUAD ENGINE // ZERO-CLIP</string>
+    <string name="dsp_pure_direct">PURE DIRECT BYPASS</string>
+    <string name="dsp_pure_direct_desc">Route lossless PCM straight to DAC without DSP coloring</string>
+    <string name="dsp_eq_section">10-BAND PARAMETRIC MATRIX</string>
+    <string name="dsp_dynamics_section">ANALOG STAGE &amp; SPATIAL FIELD</string>
+    <string name="dsp_chronos_section">CHRONOS TIME-DILATION</string>
+    <string name="dsp_preamp">PRE-AMP GAIN</string>
+    <string name="dsp_stereo_width">STEREO FIELD WIDTH</string>
+    <string name="dsp_tape_warmth">TAPE SATURATION</string>
+    <string name="dsp_crossfeed">HEADPHONE CROSSFEED</string>
+    <string name="dsp_limiter">SOFT-CLIP LIMITER</string>
+    <string name="dsp_speed">PLAYBACK SPEED</string>
+    <string name="dsp_pitch">PITCH SHIFT</string>
+    <string name="dsp_reset">RESET FLAT</string>
+
+    <!-- Queue Screen -->
+    <string name="queue_title">SIGNAL QUEUE</string>
+    <string name="queue_subtitle">ACTIVE PLAYBACK SEQUENCE</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">SYSTEM CONFIG</string>
+    <string name="settings_subtitle">HUD // HARDWARE // PLAYBACK // MAINTENANCE</string>
+    <string name="cd_settings">Open Settings</string>
+
+    <!-- Mechanical Cassette Home Widget -->
+    <string name="widget_description">Neo Player mechanical cassette playback controller</string>
+    <string name="widget_header_tag">NEO DECK // CASSETTE HUD</string>
+    <string name="widget_default_title">NEO PLAYER</string>
+    <string name="widget_default_artist">TAP DECK TO LOAD</string>
+    <string name="widget_default_spec">FLOAT32 DSP</string>
+</resources>

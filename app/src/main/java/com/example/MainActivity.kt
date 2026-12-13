@@ -1,0 +1,1094 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.audio.AudioEngineBus
+import com.example.model.AudioTrack
+import com.example.ui.components.AbLoopAndBookmarksDialog
+import com.example.ui.components.CassetteSpindleIcon
+import com.example.ui.components.CrtScanlineOverlay
+import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberPanel
+import com.example.ui.components.LyricsTerminalSheet
+import com.example.ui.components.ReplacedTacticalNavBar
+import com.example.ui.components.TacticalNavItem
+import com.example.ui.components.TagAndCoverEditorDialog
+import com.example.ui.components.cyberCutShape
+import com.example.ui.screens.CarHudOverlay
+import com.example.ui.screens.CrtScopeOverlay
+import com.example.ui.screens.DeckScreen
+import com.example.ui.screens.DspConsoleScreen
+import com.example.ui.screens.ListeningStatsOverlay
+import com.example.ui.screens.QueueScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.VaultScreen
+import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.ChassisDark
+import com.example.ui.theme.CyberYellow
+import com.example.ui.theme.KatanaCrimson
+import com.example.ui.theme.KuroDeckTheme
+import com.example.ui.theme.MutedSteel
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PanelElevated
+import com.example.ui.theme.SteelBorder
+import com.example.ui.theme.VoidBlack
+import com.example.util.HardwareProfile
+import com.example.viewmodel.KuroDeckViewModel
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
+
+private enum class KuroTab(
+    val route: String,
+    val code: String,
+    val labelRes: Int,
+    val icon: ImageVector
+) {
+    DECK("deck", "01", R.string.nav_deck, Icons.Filled.Album),
+    VAULT("vault", "02", R.string.nav_library, Icons.Filled.LibraryMusic),
+    DSP("dsp", "03", R.string.nav_dsp, Icons.Filled.Equalizer),
+    QUEUE("queue", "04", R.string.nav_queue, Icons.AutoMirrored.Filled.QueueMusic)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
+        setContent {
+            NeoPlayerApp()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AudioEngineBus.uiTelemetryActive = true
+        HardwareProfile.refreshPowerAndThermalState()
+    }
+
+    override fun onStop() {
+        AudioEngineBus.uiTelemetryActive = false
+        super.onStop()
+    }
+}
+
+@Composable
+private fun NeoPlayerApp(
+    viewModel: KuroDeckViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val dspConfig by viewModel.dspConfig.collectAsStateWithLifecycle()
+    val hardwareProfile by viewModel.hardwareProfile.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current
+
+    val openBatterySettings: () -> Unit = remember(appContext) {
+        {
+            val opened = runCatching {
+                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (!opened) {
+                runCatching {
+                    val fallback = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", appContext.packageName, null)
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    appContext.startActivity(fallback)
+                }
+            }
+        }
+    }
+
+    var currentTab by rememberSaveable { mutableStateOf(KuroTab.DECK) }
+    var showScopeOverlay by rememberSaveable { mutableStateOf(false) }
+    var showLyricsOverlay by rememberSaveable { mutableStateOf(false) }
+    var showCarHudOverlay by rememberSaveable { mutableStateOf(false) }
+    var showStatsOverlay by rememberSaveable { mutableStateOf(false) }
+    var showSettingsOverlay by rememberSaveable { mutableStateOf(false) }
+    var showAbBookmarksDialog by rememberSaveable { mutableStateOf(false) }
+    var showSleepDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingLrcTrackId by remember { mutableStateOf<String?>(null) }
+    var editingTagsTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var pickedTagCoverUri by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(
+        enabled = currentTab != KuroTab.DECK &&
+            !showScopeOverlay &&
+            !showLyricsOverlay &&
+            !showCarHudOverlay &&
+            !showStatsOverlay &&
+            !showSettingsOverlay
+    ) {
+        currentTab = KuroTab.DECK
+    }
+
+    val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val audioGranted = results[audioPermission] == true
+        viewModel.onStoragePermissionResult(audioGranted)
+    }
+
+    val requestStorageOrRescan = {
+        if (uiState.hasStoragePermission) {
+            viewModel.refreshDeviceLibrary()
+        } else {
+            val perms = buildList {
+                add(audioPermission)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }.toTypedArray()
+            permissionsLauncher.launch(perms)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!uiState.hasStoragePermission) {
+            val perms = buildList {
+                add(audioPermission)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }.toTypedArray()
+            permissionsLauncher.launch(perms)
+        }
+    }
+
+    val fileImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importAudioFiles(uris)
+        }
+    }
+
+    val folderScanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.importAudioFolder(treeUri)
+        }
+    }
+
+    val lrcImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val targetId = pendingLrcTrackId ?: uiState.currentTrack?.id
+        if (uri != null && targetId != null) {
+            viewModel.attachLrcFile(targetId, uri)
+        }
+        pendingLrcTrackId = null
+    }
+
+    val autoEqImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importAutoEqFile(uri)
+        }
+    }
+
+    // Zero-permission Android Photo Picker for Track Cover Art editing (Google Play compliant)
+    val coverArtPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedTagCoverUri = uri.toString()
+        }
+    }
+
+    val launchAudioPicker = {
+        fileImportLauncher.launch(
+            arrayOf(
+                "audio/*",
+                "audio/flac",
+                "audio/x-flac",
+                "audio/wav",
+                "audio/x-wav",
+                "application/ogg"
+            )
+        )
+    }
+
+    val launchLrcPicker: (String?) -> Unit = { trackId ->
+        pendingLrcTrackId = trackId ?: uiState.currentTrack?.id
+        lrcImportLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
+    }
+
+    val launchAutoEqPicker = {
+        autoEqImportLauncher.launch(arrayOf("text/plain", "text/*", "*/*"))
+    }
+
+    KuroDeckTheme(
+        themeMode = uiState.themeMode,
+        dynamicColors = uiState.dynamicPalette
+    ) {
+        val navItems = KuroTab.entries.map { tab ->
+            TacticalNavItem(
+                id = tab.route,
+                code = tab.code,
+                label = stringResource(tab.labelRes),
+                icon = tab.icon
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            if (dspConfig.chronosActive) KatanaCrimson.copy(alpha = 0.22f) else KatanaCrimson.copy(alpha = 0.14f),
+                            CyberYellow.copy(alpha = 0.05f),
+                            VoidBlack,
+                            VoidBlack
+                        )
+                    )
+                )
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useNavRail = maxWidth >= 680.dp
+
+                if (useNavRail) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                    ) {
+                        NavigationRail(
+                            containerColor = ChassisDark,
+                            contentColor = BoneWhite,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .border(1.dp, SteelBorder)
+                        ) {
+                            KuroTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = stringResource(tab.labelRes)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = VoidBlack,
+                                        selectedTextColor = CyberYellow,
+                                        indicatorColor = CyberYellow,
+                                        unselectedIconColor = MutedSteel,
+                                        unselectedTextColor = MutedSteel
+                                    ),
+                                    modifier = Modifier.testTag("nav_${tab.route}")
+                                )
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            NeoTabContent(
+                                currentTab = currentTab,
+                                uiState = uiState,
+                                dspConfig = dspConfig,
+                                telemetryFlow = viewModel.telemetry,
+                                positionMsFlow = viewModel.playbackPositionMs,
+                                viewModel = viewModel,
+                                bottomClearanceForMiniBar = uiState.currentTrack != null,
+                                onNavigateToTab = { currentTab = it },
+                                onOpenScope = { showScopeOverlay = true },
+                                onOpenLyrics = { showLyricsOverlay = true },
+                                onOpenAbBookmarks = { showAbBookmarksDialog = true },
+                                onOpenCarHud = { showCarHudOverlay = true },
+                                onOpenStats = { showStatsOverlay = true },
+                                onOpenSleepTimer = { showSleepDialog = true },
+                                onOpenSettings = { showSettingsOverlay = true },
+                                onEditTrackTags = { track ->
+                                    pickedTagCoverUri = null
+                                    editingTagsTrack = track
+                                },
+                                onImportAutoEq = launchAutoEqPicker,
+                                onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
+                                onRequestStorageOrRescan = requestStorageOrRescan,
+                                onImportFiles = launchAudioPicker,
+                                onScanFolder = { folderScanLauncher.launch(null) }
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = currentTab != KuroTab.DECK && uiState.currentTrack != null,
+                                enter = slideInVertically(tween(180)) { it } + fadeIn(tween(150)),
+                                exit = slideOutVertically(tween(150)) { it } + fadeOut(tween(120)),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
+                                uiState.currentTrack?.let { track ->
+                                    MiniDeckBar(
+                                        track = track,
+                                        isPlaying = uiState.isPlaying,
+                                        positionMsFlow = viewModel.playbackPositionMs,
+                                        durationMs = uiState.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                                        chronosActive = dspConfig.chronosActive,
+                                        onTapExpand = { currentTab = KuroTab.DECK },
+                                        onPlayPause = viewModel::togglePlayPause,
+                                        onNext = viewModel::skipNext
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Scaffold(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        bottomBar = {
+                            // Keep Scaffold bottomBar height 100% constant across all tabs so DeckScreen
+                            // never resizes or zooms when MiniDeckBar appears/disappears!
+                            ReplacedTacticalNavBar(
+                                items = navItems,
+                                selectedId = currentTab.route,
+                                onSelect = { id ->
+                                    KuroTab.entries.firstOrNull { it.route == id }?.let {
+                                        currentTab = it
+                                    }
+                                },
+                                isAudioPlaying = uiState.isPlaying
+                            )
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            NeoTabContent(
+                                currentTab = currentTab,
+                                uiState = uiState,
+                                dspConfig = dspConfig,
+                                telemetryFlow = viewModel.telemetry,
+                                positionMsFlow = viewModel.playbackPositionMs,
+                                viewModel = viewModel,
+                                bottomClearanceForMiniBar = uiState.currentTrack != null,
+                                onNavigateToTab = { currentTab = it },
+                                onOpenScope = { showScopeOverlay = true },
+                                onOpenLyrics = { showLyricsOverlay = true },
+                                onOpenAbBookmarks = { showAbBookmarksDialog = true },
+                                onOpenCarHud = { showCarHudOverlay = true },
+                                onOpenStats = { showStatsOverlay = true },
+                                onOpenSleepTimer = { showSleepDialog = true },
+                                onOpenSettings = { showSettingsOverlay = true },
+                                onEditTrackTags = { track ->
+                                    pickedTagCoverUri = null
+                                    editingTagsTrack = track
+                                },
+                                onImportAutoEq = launchAutoEqPicker,
+                                onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
+                                onRequestStorageOrRescan = requestStorageOrRescan,
+                                onImportFiles = launchAudioPicker,
+                                onScanFolder = { folderScanLauncher.launch(null) }
+                            )
+
+                            AnimatedVisibility(
+                                visible = currentTab != KuroTab.DECK && uiState.currentTrack != null,
+                                enter = slideInVertically(tween(180)) { it } + fadeIn(tween(150)),
+                                exit = slideOutVertically(tween(150)) { it } + fadeOut(tween(120)),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
+                                uiState.currentTrack?.let { track ->
+                                    MiniDeckBar(
+                                        track = track,
+                                        isPlaying = uiState.isPlaying,
+                                        positionMsFlow = viewModel.playbackPositionMs,
+                                        durationMs = uiState.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                                        chronosActive = dspConfig.chronosActive,
+                                        onTapExpand = { currentTab = KuroTab.DECK },
+                                        onPlayPause = viewModel::togglePlayPause,
+                                        onNext = viewModel::skipNext
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (hardwareProfile.enableCrtScanlines) {
+                CrtScanlineOverlay(
+                    chronosActive = dspConfig.chronosActive
+                )
+            }
+
+            // Full-Screen CRT Oscilloscope & Vectorscope Overlay
+            AnimatedVisibility(
+                visible = showScopeOverlay,
+                enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.95f),
+                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
+            ) {
+                CrtScopeOverlay(
+                    track = uiState.currentTrack,
+                    telemetryFlow = viewModel.telemetry,
+                    isPlaying = uiState.isPlaying,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onDismiss = { showScopeOverlay = false }
+                )
+            }
+
+            // Replaced-Style Synced CRT Lyrics Terminal Overlay
+            AnimatedVisibility(
+                visible = showLyricsOverlay,
+                enter = slideInVertically { it / 2 } + fadeIn(tween(220)),
+                exit = slideOutVertically { it / 2 } + fadeOut(tween(180))
+            ) {
+                LyricsTerminalSheet(
+                    track = uiState.currentTrack,
+                    lyrics = uiState.activeLyrics,
+                    positionMsFlow = viewModel.playbackPositionMs,
+                    onSeekTo = viewModel::seekTo,
+                    onImportLrcClick = { launchLrcPicker(uiState.currentTrack?.id) },
+                    onDismiss = { showLyricsOverlay = false }
+                )
+            }
+
+            // Full-Screen Gesture-Driven Car / Cyber HUD Mode
+            AnimatedVisibility(
+                visible = showCarHudOverlay,
+                enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f),
+                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
+            ) {
+                CarHudOverlay(
+                    track = uiState.currentTrack,
+                    isPlaying = uiState.isPlaying,
+                    positionMsFlow = viewModel.playbackPositionMs,
+                    durationMs = uiState.durationMs.takeIf { it > 0L } ?: (uiState.currentTrack?.durationMs ?: 1000L),
+                    fineVolumeGain = dspConfig.fineVolumeGain,
+                    hasActiveLoop = uiState.loopPointAMs != null && uiState.loopPointBMs != null,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onPrevious = viewModel::skipPrevious,
+                    onNext = viewModel::skipNext,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onStepFineVolume = viewModel::stepFineVolume,
+                    onDismiss = { showCarHudOverlay = false }
+                )
+            }
+
+            // Full-Screen Cyberpunk Listening Telemetry & Statistics Terminal
+            AnimatedVisibility(
+                visible = showStatsOverlay,
+                enter = slideInVertically { it / 2 } + fadeIn(tween(220)),
+                exit = slideOutVertically { it / 2 } + fadeOut(tween(180))
+            ) {
+                ListeningStatsOverlay(
+                    tracks = uiState.tracks,
+                    playStats = uiState.playStats,
+                    onPlayTrack = { track ->
+                        viewModel.selectAndPlayTrack(track)
+                        currentTab = KuroTab.DECK
+                    },
+                    onDismiss = { showStatsOverlay = false }
+                )
+            }
+
+            // Full-Screen System Settings & Maintenance Terminal (with FCGRE Creator Plate)
+            AnimatedVisibility(
+                visible = showSettingsOverlay,
+                enter = slideInVertically { it / 3 } + fadeIn(tween(180)),
+                exit = slideOutVertically { it / 3 } + fadeOut(tween(150))
+            ) {
+                val losslessCount = remember(uiState.tracks) {
+                    uiState.tracks.count { it.isLossless }
+                }
+                SettingsScreen(
+                    dspConfig = dspConfig,
+                    telemetryFlow = viewModel.telemetry,
+                    themeMode = uiState.themeMode,
+                    hapticsEnabled = uiState.hapticsEnabled,
+                    hardwareProfile = hardwareProfile,
+                    activeOutputRoute = uiState.activeOutputRoute,
+                    trackCount = uiState.tracks.size,
+                    losslessCount = losslessCount,
+                    playlistCount = uiState.playlists.size,
+                    hasStoragePermission = uiState.hasStoragePermission,
+                    sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
+                    sleepTimerTotalMinFlow = viewModel.sleepTimerTotalMin,
+                    onSelectThemeMode = viewModel::setThemeMode,
+                    onToggleHaptics = viewModel::toggleHaptics,
+                    onSelectPerformanceMode = viewModel::setPerformanceMode,
+                    onOpenBatterySettings = openBatterySettings,
+                    onCrossfadeChange = viewModel::updateCrossfadeSeconds,
+                    onToggleSkipSilence = viewModel::toggleSkipSilence,
+                    onFineVolumeChange = viewModel::updateFineVolume,
+                    onStepFineVolume = viewModel::stepFineVolume,
+                    onToggleAutoDeviceProfiles = viewModel::toggleAutoDeviceProfiles,
+                    onToggleReplayGain = viewModel::toggleReplayGain,
+                    onReplayGainTargetChange = viewModel::updateReplayGainTarget,
+                    onSetSleepTimer = viewModel::setSleepTimerMinutes,
+                    onRescanLibrary = requestStorageOrRescan,
+                    onImportFiles = launchAudioPicker,
+                    onScanFolder = { folderScanLauncher.launch(null) },
+                    onClearCaches = viewModel::clearAppCaches,
+                    onResetAllSettings = viewModel::resetAllSettings,
+                    onDismiss = { showSettingsOverlay = false }
+                )
+            }
+
+            // A-B Loop & Timestamped Bookmarks Console Dialog
+            if (showAbBookmarksDialog) {
+                val posMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
+                AbLoopAndBookmarksDialog(
+                    track = uiState.currentTrack,
+                    currentPositionMs = posMs,
+                    loopPointAMs = uiState.loopPointAMs,
+                    loopPointBMs = uiState.loopPointBMs,
+                    bookmarks = uiState.bookmarks,
+                    onSetA = viewModel::setLoopPointA,
+                    onSetB = viewModel::setLoopPointB,
+                    onClearLoop = viewModel::clearAbLoop,
+                    onAddBookmark = viewModel::addBookmarkAtCurrentPosition,
+                    onJumpToMs = viewModel::seekTo,
+                    onDeleteBookmark = viewModel::deleteBookmark,
+                    onDismiss = { showAbBookmarksDialog = false }
+                )
+            }
+
+            // Non-Destructive Tag & Cover Art Editor Dialog
+            editingTagsTrack?.let { targetTrack ->
+                TagAndCoverEditorDialog(
+                    track = targetTrack,
+                    pickedCoverUri = pickedTagCoverUri,
+                    onPickCoverArt = {
+                        coverArtPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onSave = { title, artist, album, coverUri ->
+                        viewModel.saveTagOverride(
+                            trackId = targetTrack.id,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            customArtworkUri = coverUri
+                        )
+                        editingTagsTrack = null
+                        pickedTagCoverUri = null
+                    },
+                    onResetOriginal = {
+                        viewModel.resetTagOverride(targetTrack.id)
+                        editingTagsTrack = null
+                        pickedTagCoverUri = null
+                    },
+                    onDismiss = {
+                        editingTagsTrack = null
+                        pickedTagCoverUri = null
+                    }
+                )
+            }
+
+            // Quick Sleep Timer Modal Dialog (triggered from Deck header)
+            if (showSleepDialog) {
+                SleepTimerQuickDialog(
+                    remainingMsFlow = viewModel.sleepTimerRemainingMs,
+                    selectedMinFlow = viewModel.sleepTimerTotalMin,
+                    onSelectMinutes = { mins ->
+                        viewModel.setSleepTimerMinutes(mins)
+                        showSleepDialog = false
+                    },
+                    onDismiss = { showSleepDialog = false }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerQuickDialog(
+    remainingMsFlow: StateFlow<Long?>,
+    selectedMinFlow: StateFlow<Int?>,
+    onSelectMinutes: (Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val remainingMs by remainingMsFlow.collectAsStateWithLifecycle()
+    val selectedMin by selectedMinFlow.collectAsStateWithLifecycle()
+    val activeLabel = remainingMs?.let { rem ->
+        val s = (rem / 1000L).coerceAtLeast(0L)
+        String.format(Locale.US, "ACTIVE // %02d:%02d REMAINING", s / 60L, s % 60L)
+    } ?: "AUTO-PAUSE WITH SMOOTH 15S GAIN FADE-OUT"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChassisDark,
+        titleContentColor = CyberYellow,
+        textContentColor = BoneWhite,
+        title = {
+            Text(text = "SLEEP TIMER", style = MaterialTheme.typography.headlineMedium)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = activeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (remainingMs != null) KatanaCrimson else MutedSteel
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val options = listOf(null to "OFF", 15 to "15M", 30 to "30M", 45 to "45M", 60 to "60M")
+                    options.forEach { (mins, label) ->
+                        val active = (mins == null && remainingMs == null) ||
+                            (mins != null && selectedMin == mins && remainingMs != null)
+                        val shape = CutCornerShape(4.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(shape)
+                                .background(if (active) KatanaCrimson else PanelElevated)
+                                .border(1.dp, if (active) BoneWhite else SteelBorder, shape)
+                                .clickable { onSelectMinutes(mins) }
+                                .testTag("dialog_sleep_${mins ?: 0}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = if (active) VoidBlack else BoneWhite,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    )
+}
+
+@Composable
+private fun NeoTabContent(
+    currentTab: KuroTab,
+    uiState: com.example.viewmodel.KuroDeckUiState,
+    dspConfig: com.example.model.DspConfig,
+    telemetryFlow: StateFlow<com.example.model.AudioTelemetry>,
+    positionMsFlow: StateFlow<Long>,
+    viewModel: KuroDeckViewModel,
+    bottomClearanceForMiniBar: Boolean,
+    onNavigateToTab: (KuroTab) -> Unit,
+    onOpenScope: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenAbBookmarks: () -> Unit,
+    onOpenCarHud: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onEditTrackTags: (AudioTrack) -> Unit,
+    onImportAutoEq: () -> Unit,
+    onAttachLrcForTrack: (AudioTrack) -> Unit,
+    onRequestStorageOrRescan: () -> Unit,
+    onImportFiles: () -> Unit,
+    onScanFolder: () -> Unit
+) {
+    val nonDeckBottomPad = if (bottomClearanceForMiniBar) 74.dp else 0.dp
+    AnimatedContent(
+        targetState = currentTab,
+        transitionSpec = {
+            fadeIn(tween(150)) togetherWith fadeOut(tween(110))
+        },
+        label = "tab_content"
+    ) { tab ->
+        when (tab) {
+            KuroTab.DECK -> {
+                val activeQueue = uiState.queueTracks
+                val activeIndex = activeQueue.indexOfFirst { it.id == uiState.currentTrack?.id }
+                val activeBookmarks = remember(uiState.bookmarks, uiState.currentTrackId) {
+                    val id = uiState.currentTrackId ?: return@remember emptyList<Long>()
+                    uiState.bookmarks.filter { it.trackId == id }.map { it.positionMs }
+                }
+                DeckScreen(
+                    currentTrack = uiState.currentTrack,
+                    trackIndex = activeIndex,
+                    totalTracks = activeQueue.size,
+                    trackChangeDirection = uiState.trackChangeDirection,
+                    isPlaying = uiState.isPlaying,
+                    positionMsFlow = positionMsFlow,
+                    durationMs = uiState.durationMs,
+                    shuffleEnabled = uiState.shuffleEnabled,
+                    repeatMode = uiState.repeatMode,
+                    hasStoragePermission = uiState.hasStoragePermission,
+                    hasLyrics = uiState.activeLyrics.isNotEmpty(),
+                    loopPointAMs = uiState.loopPointAMs,
+                    loopPointBMs = uiState.loopPointBMs,
+                    trackBookmarkPositionsMs = activeBookmarks,
+                    sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
+                    dspConfig = dspConfig,
+                    telemetryFlow = telemetryFlow,
+                    onPlayPause = viewModel::togglePlayPause,
+                    onPrevious = viewModel::skipPrevious,
+                    onNext = viewModel::skipNext,
+                    onSeekTo = viewModel::seekTo,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleChronos = viewModel::toggleChronos,
+                    onTogglePureDirect = viewModel::togglePureDirect,
+                    onOpenDspCore = { onNavigateToTab(KuroTab.DSP) },
+                    onOpenScope = onOpenScope,
+                    onOpenLyrics = onOpenLyrics,
+                    onOpenAbBookmarks = onOpenAbBookmarks,
+                    onOpenCarHud = onOpenCarHud,
+                    onOpenStats = onOpenStats,
+                    onOpenSleepTimer = onOpenSleepTimer,
+                    onOpenSettings = onOpenSettings,
+                    onRequestStoragePermission = onRequestStorageOrRescan,
+                    onImportFiles = onImportFiles
+                )
+            }
+
+            KuroTab.VAULT -> VaultScreen(
+                tracks = uiState.tracks,
+                playlists = uiState.playlists,
+                playStats = uiState.playStats,
+                currentTrackId = uiState.currentTrackId,
+                isPlaying = uiState.isPlaying,
+                isScanning = uiState.isScanning,
+                hasStoragePermission = uiState.hasStoragePermission,
+                statusBanner = uiState.statusBanner,
+                onSelectTrack = { track ->
+                    viewModel.selectAndPlayTrack(track)
+                    onNavigateToTab(KuroTab.DECK)
+                },
+                onSelectTrackFromSubset = { subset, startTrack ->
+                    viewModel.playTrackList(subset, startTrack)
+                    onNavigateToTab(KuroTab.DECK)
+                },
+                onPlayNext = viewModel::playNext,
+                onAddToQueue = viewModel::addToQueue,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onRemoveImportedTrack = viewModel::removeImportedTrack,
+                onCreatePlaylist = viewModel::createPlaylist,
+                onDeletePlaylist = viewModel::deletePlaylist,
+                onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                onAttachLrcForTrack = onAttachLrcForTrack,
+                onEditTrackTags = onEditTrackTags,
+                onOpenStats = onOpenStats,
+                onRequestStorageOrRescan = onRequestStorageOrRescan,
+                onImportFilesClick = onImportFiles,
+                onScanFolderClick = onScanFolder,
+                modifier = Modifier.padding(bottom = nonDeckBottomPad)
+            )
+
+            KuroTab.DSP -> DspConsoleScreen(
+                dspConfig = dspConfig,
+                telemetryFlow = telemetryFlow,
+                isPlaying = uiState.isPlaying,
+                onChannelBalanceChange = viewModel::updateChannelBalance,
+                onToggleMonoDownmix = viewModel::toggleMonoDownmix,
+                onToggleParametricEq = viewModel::toggleParametricEq,
+                onSelectAutoEqProfile = viewModel::selectAutoEqProfile,
+                onUpdateParametricBand = viewModel::updateParametricBand,
+                onImportAutoEqClick = onImportAutoEq,
+                onTogglePureDirect = viewModel::togglePureDirect,
+                onToggleEqEnabled = viewModel::toggleEqEnabled,
+                onSelectPreset = viewModel::selectPreset,
+                onBandGainChange = viewModel::updateEqBand,
+                onPreampChange = viewModel::updatePreamp,
+                onStereoWidthChange = viewModel::updateStereoWidth,
+                onTapeWarmthChange = viewModel::updateTapeWarmth,
+                onCrossfeedChange = viewModel::updateCrossfeed,
+                onToggleLimiter = viewModel::toggleSoftClipLimiter,
+                onToggleChronos = viewModel::toggleChronos,
+                onSpeedChange = viewModel::updateSpeed,
+                onPitchChange = viewModel::updatePitch,
+                onResetFlat = viewModel::resetDspFlat,
+                onOpenSettings = onOpenSettings,
+                modifier = Modifier.padding(bottom = nonDeckBottomPad)
+            )
+
+            KuroTab.QUEUE -> QueueScreen(
+                queue = uiState.queueTracks,
+                currentTrackId = uiState.currentTrackId,
+                isPlaying = uiState.isPlaying,
+                shuffleEnabled = uiState.shuffleEnabled,
+                repeatMode = uiState.repeatMode,
+                onJumpToTrack = { track ->
+                    viewModel.selectAndPlayTrack(track)
+                    onNavigateToTab(KuroTab.DECK)
+                },
+                onMoveQueueItem = viewModel::moveQueueItem,
+                onRemoveFromQueue = viewModel::removeFromQueue,
+                onToggleShuffle = viewModel::toggleShuffle,
+                onCycleRepeat = viewModel::cycleRepeatMode,
+                modifier = Modifier.padding(bottom = nonDeckBottomPad)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniDeckBar(
+    track: AudioTrack,
+    isPlaying: Boolean,
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    chronosActive: Boolean,
+    onTapExpand: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit
+) {
+    val accent = if (chronosActive) KatanaCrimson else CyberYellow
+    val reelDeg = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_reel")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+            label = "mini_reel_deg"
+        ).value
+    } else {
+        0f
+    }
+
+    CyberPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .clickable(onClick = onTapExpand)
+            .testTag("mini_deck_bar"),
+        borderColor = accent.copy(alpha = 0.78f),
+        backgroundColor = PanelElevated,
+        pulseBorder = isPlaying,
+        cutSize = 8.dp
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(cyberCutShape(6.dp))
+                        .border(1.dp, accent, cyberCutShape(6.dp))
+                ) {
+                    if (track.artworkUri != null) {
+                        val ctx = LocalContext.current
+                        val req = remember(track.artworkUri) {
+                            ImageRequest.Builder(ctx)
+                                .data(track.artworkUri)
+                                .size(160)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = req,
+                            contentDescription = stringResource(R.string.cd_album_art),
+                            error = painterResource(
+                                id = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
+                            ),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(
+                                id = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
+                            ),
+                            contentDescription = stringResource(R.string.cd_album_art),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    CyberMarqueeText(
+                        text = track.title.uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BoneWhite
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        CassetteSpindleIcon(
+                            rotationDeg = reelDeg,
+                            accentColor = accent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        CyberMarqueeText(
+                            text = "${track.artist} // ${track.formatLabel}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("mini_play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                        tint = accent
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("mini_next_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipNext,
+                        contentDescription = stringResource(R.string.cd_next),
+                        tint = BoneWhite
+                    )
+                }
+            }
+
+            MiniDeckProgressBar(
+                positionMsFlow = positionMsFlow,
+                durationMs = durationMs,
+                accent = accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniDeckProgressBar(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    accent: androidx.compose.ui.graphics.Color
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val progress = (positionMs.toFloat() / durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+        color = accent,
+        trackColor = SteelBorder
+    )
+}

@@ -1,0 +1,418 @@
+package com.example.audio
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.example.MainActivity
+import com.example.util.HardwareProfile
+import com.example.widget.NeoPlayerWidgetProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Background audiophile playback service powered by Jetpack Media3 ExoPlayer & MediaSessionService.
+ * Aligns AudioTrack output to the device's native hardware sample rate (typically 48 kHz) and configures
+ * generous PCM buffer sizes + aligned 32-bit float DSP buffers to eliminate clipping, screeching, and underruns.
+ */
+@OptIn(UnstableApi::class)
+class CyberPlaybackService : MediaSessionService() {
+
+    companion object {
+        const val ACTION_WIDGET_PLAY_PAUSE = "com.example.neoplayer.action.WIDGET_PLAY_PAUSE"
+        const val ACTION_WIDGET_NEXT = "com.example.neoplayer.action.WIDGET_NEXT"
+        const val ACTION_WIDGET_PREV = "com.example.neoplayer.action.WIDGET_PREV"
+    }
+
+    private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var dspProcessor: CyberDspAudioProcessor? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var consecutiveErrors = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        HardwareProfile.init(this)
+        val hw = HardwareProfile.current
+
+        val nativeSampleRateHz = resolveNativeAudioTrackSampleRate()
+        val preferredDspBlockFrames = resolveAlignedDspBlockFrames()
+        val activeDsp = CyberDspAudioProcessor(
+            preferFloatOutput = false,
+            targetOutputSampleRateHz = nativeSampleRateHz,
+            preferredBlockFrames = preferredDspBlockFrames
+        )
+        dspProcessor = activeDsp
+
+        val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+            .setMinPcmBufferDurationUs(hw.pcmMinBufferUs) // 400ms standard, 500ms on Low-RAM/ECO devices
+            .setMaxPcmBufferDurationUs(1_000_000)         // 1000ms max buffer headroom for Hi-Res & Bluetooth
+            .setPcmBufferMultiplicationFactor(4)          // 4x hardware minBufferSize margin
+            .build()
+
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioTrackBufferSizeProvider(bufferSizeProvider)
+                    .setAudioProcessors(arrayOf(activeDsp))
+                    .build()
+            }
+        }
+
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000,            // minBufferMs: smooth headroom for 24-bit/192kHz FLAC
+                hw.exoMaxBufferMs, // RAM-scaled maxBufferMs (30s Low-RAM / 60s standard)
+                600,               // bufferForPlaybackMs: snappy start & track skip
+                1_200              // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
+            .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    consecutiveErrors = 0
+                }
+                syncHomeWidget(player)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                syncHomeWidget(player)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                syncHomeWidget(player)
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                for (group in tracks.groups) {
+                    if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
+                        val format = group.getTrackFormat(0)
+                        val baseCodec = mapMimeToCodec(format.sampleMimeType)
+                        val isLossy = baseCodec in setOf("MP3", "AAC", "OGG", "OPUS")
+                        AudioEngineBus.activeTrackIsLossy = isLossy
+                        val kbps = (format.bitrate / 1000).takeIf { it in 32..512 }
+                        val codecLabel = if (baseCodec == "MP3" && kbps != null) {
+                            "MP3 ${kbps}K"
+                        } else {
+                            baseCodec
+                        }
+                        AudioEngineBus.publishCodecInfo(
+                            codecLabel = codecLabel,
+                            sampleRateHz = format.sampleRate.takeIf { it > 0 },
+                            channels = format.channelCount.takeIf { it > 0 }
+                        )
+                        syncHomeWidget(player)
+                        break
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                AudioEngineBus.publishCodecInfo(codecLabel = "ERR")
+                consecutiveErrors++
+                if (consecutiveErrors <= 3 && player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                }
+            }
+        })
+
+        val sessionActivityPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        exoPlayer = player
+        player.skipSilenceEnabled = AudioEngineBus.currentConfigSnapshot.skipSilenceEnabled
+        applyAudioOffloadPreference(player, canUseHardwareOffload(AudioEngineBus.currentConfigSnapshot))
+        serviceScope.launch {
+            AudioEngineBus.dspConfig
+                .map { Triple(it.skipSilenceEnabled, canUseHardwareOffload(it), it.pureDirectBypass) }
+                .distinctUntilChanged()
+                .collect { (skipSilence, offloadAllowed, _) ->
+                    exoPlayer?.let { p ->
+                        p.skipSilenceEnabled = skipSilence
+                        applyAudioOffloadPreference(p, offloadAllowed)
+                    }
+                }
+        }
+
+        registerDynamicAudioRouteWatcher()
+
+        mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivityPendingIntent)
+            .build()
+    }
+
+    private fun canUseHardwareOffload(cfg: com.example.model.DspConfig): Boolean {
+        // Offload only when Pure Direct bypass is active and no software speed/crossfade/fine-volume scaling is needed
+        return cfg.pureDirectBypass &&
+            !cfg.chronosActive &&
+            cfg.crossfadeSeconds == 0 &&
+            cfg.fineVolumeGain >= 0.99f &&
+            !cfg.skipSilenceEnabled &&
+            !AudioEngineBus.uiTelemetryActive
+    }
+
+    private fun applyAudioOffloadPreference(player: ExoPlayer, allowOffload: Boolean) {
+        runCatching {
+            val offloadMode = if (allowOffload) {
+                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+            } else {
+                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+            }
+            val prefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                .setAudioOffloadMode(offloadMode)
+                .setIsGaplessSupportRequired(true)
+                .build()
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setAudioOffloadPreferences(prefs)
+                .build()
+        }
+    }
+
+    private fun registerDynamicAudioRouteWatcher() {
+        runCatching {
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    dspProcessor?.updateTargetOutputSampleRate(resolveNativeAudioTrackSampleRate())
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    dspProcessor?.updateTargetOutputSampleRate(resolveNativeAudioTrackSampleRate())
+                }
+            }
+            audioDeviceCallback = callback
+            audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val player = exoPlayer
+        when (intent?.action) {
+            ACTION_WIDGET_PLAY_PAUSE -> {
+                if (player == null || player.mediaItemCount == 0) {
+                    launchMainActivity()
+                } else if (player.isPlaying) {
+                    player.pause()
+                } else {
+                    AudioEngineBus.sleepFadeGain = 1.0f
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
+                player?.let { syncHomeWidget(it) }
+            }
+            ACTION_WIDGET_NEXT -> {
+                if (player != null && player.mediaItemCount > 0) {
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                    } else {
+                        player.seekToDefaultPosition(0)
+                    }
+                    player.play()
+                    syncHomeWidget(player)
+                } else {
+                    launchMainActivity()
+                }
+            }
+            ACTION_WIDGET_PREV -> {
+                if (player != null && player.mediaItemCount > 0) {
+                    if (player.currentPosition > 3500L) {
+                        player.seekTo(0L)
+                    } else if (player.hasPreviousMediaItem()) {
+                        player.seekToPreviousMediaItem()
+                    } else {
+                        player.seekToDefaultPosition(player.mediaItemCount - 1)
+                    }
+                    player.play()
+                    syncHomeWidget(player)
+                } else {
+                    launchMainActivity()
+                }
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun launchMainActivity() {
+        runCatching {
+            val openIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(openIntent)
+        }
+    }
+
+    private fun syncHomeWidget(player: ExoPlayer) {
+        val meta = player.currentMediaItem?.mediaMetadata
+        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "NEO PLAYER"
+        val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "TAP DECK TO LOAD"
+        val t = AudioEngineBus.telemetry.value
+        val spec = "${t.activeCodec} // ${t.activeSampleRateHz / 1000}KHZ"
+        NeoPlayerWidgetProvider.updateAllWidgets(
+            context = this,
+            title = title,
+            artist = artist,
+            spec = spec,
+            isPlaying = player.isPlaying
+        )
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        return mediaSession
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        audioDeviceCallback?.let { cb ->
+            runCatching {
+                val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+                audioManager?.unregisterAudioDeviceCallback(cb)
+            }
+        }
+        audioDeviceCallback = null
+        mediaSession?.run {
+            player.release()
+            release()
+        }
+        mediaSession = null
+        exoPlayer = null
+        dspProcessor = null
+        super.onDestroy()
+    }
+
+    /**
+     * Queries connected Hi-Res USB DACs first, falling back to Android's hardware mixer native sample rate
+     * (typically 48000 Hz) so ExoPlayer's AudioTrack avoids AudioFlinger resampling glitches across devices.
+     */
+    private fun resolveNativeAudioTrackSampleRate(): Int {
+        return runCatching {
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+            // If an external Hi-Res USB DAC is attached, allow up to 96kHz/192kHz native alignment
+            val usbDacRate = audioManager
+                ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                ?.firstOrNull { dev ->
+                    dev.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                        dev.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+                }
+                ?.sampleRates
+                ?.filter { it in 44100..192000 }
+                ?.maxOrNull()
+            if (usbDacRate != null && usbDacRate >= 48000) {
+                return usbDacRate
+            }
+
+            val propRate = audioManager
+                ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+                ?.toIntOrNull()
+            val candidate = propRate
+                ?.takeIf { it > 0 }
+                ?: AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC)
+            when {
+                candidate == 44100 -> 44100
+                candidate in 47000..49000 -> 48000
+                else -> 48000
+            }
+        }.getOrDefault(48000)
+    }
+
+    /**
+     * Aligns internal 32-bit float DSP buffer sizing to a safe multiple (8x, min 2048 frames)
+     * of the device's hardware burst size to prevent audio-thread reallocations and underruns.
+     */
+    private fun resolveAlignedDspBlockFrames(): Int {
+        return runCatching {
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+            val framesPerBurst = audioManager
+                ?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
+                ?.toIntOrNull()
+                ?.coerceIn(64, 2048)
+                ?: 256
+            (framesPerBurst * 8).coerceIn(2048, 8192)
+        }.getOrDefault(2048)
+    }
+
+    private fun mapMimeToCodec(mime: String?): String {
+        return when (mime) {
+            MimeTypes.AUDIO_FLAC -> "FLAC"
+            MimeTypes.AUDIO_RAW -> "PCM WAV"
+            MimeTypes.AUDIO_ALAC -> "ALAC"
+            MimeTypes.AUDIO_OPUS -> "OPUS"
+            MimeTypes.AUDIO_VORBIS -> "OGG"
+            MimeTypes.AUDIO_MPEG -> "MP3"
+            MimeTypes.AUDIO_AAC -> "AAC"
+            else -> mime?.substringAfter("/")?.uppercase() ?: "AUDIO"
+        }
+    }
+}

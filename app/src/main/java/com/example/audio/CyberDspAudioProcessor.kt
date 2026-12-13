@@ -1,0 +1,969 @@
+package com.example.audio
+
+import android.os.Process
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import com.example.model.DspConfig
+import com.example.util.HardwareProfile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Audiophile 32-bit Floating-Point / 64-bit Double Internal DSP AudioProcessor for Media3.
+ *
+ * Key audio integrity & performance features:
+ * - Pre-allocated, power-of-two aligned 32-bit Float DSP working buffers (zero per-block GC stalls)
+ * - Optional native AudioTrack sample-rate alignment (e.g., 48000 Hz) using a 2-pole Butterworth
+ *   anti-aliasing filter + 4-point Hermite cubic interpolator with continuous cross-buffer state
+ * - Residual partial-frame byte buffering so 16/24/32-bit PCM alignment can never drift
+ * - Stereo-linked true-peak brickwall limiter + asymptotic soft-knee preventing clipping/screeching
+ * - Zero-gain EQ band skipping, Pure Direct fast-path, and lifecycle-gated FFT/oscilloscope telemetry
+ */
+@OptIn(UnstableApi::class)
+class CyberDspAudioProcessor(
+    private val preferFloatOutput: Boolean = false,
+    @Volatile private var targetOutputSampleRateHz: Int = 0,
+    preferredBlockFrames: Int = 2048
+) : BaseAudioProcessor() {
+
+    @Volatile
+    private var audioThreadBoosted = false
+
+    fun updateTargetOutputSampleRate(rateHz: Int) {
+        if (rateHz == 0 || rateHz in 44100..192000) {
+            targetOutputSampleRateHz = rateHz
+        }
+    }
+
+    private val numBands = DspConfig.EQ_FREQUENCIES_HZ.size
+    private val leftFilters = Array(numBands) { BiquadFilter() }
+    private val rightFilters = Array(numBands) { BiquadFilter() }
+    private val activeBandIndices = IntArray(numBands)
+    private var activeBandCount = 0
+
+    // 5-band 64-bit Parametric / AutoEQ headphone calibration filters
+    private val maxParametricBands = 5
+    private val paraLeftFilters = Array(maxParametricBands) { BiquadFilter() }
+    private val paraRightFilters = Array(maxParametricBands) { BiquadFilter() }
+    private val activeParaIndices = IntArray(maxParametricBands)
+    private var activeParaCount = 0
+    private var lastConfiguredParaBands: List<com.example.model.ParametricBand> = emptyList()
+
+    // 2-pole Butterworth anti-aliasing low-pass filters for clean downsampling (e.g., 96/192kHz -> 48kHz)
+    private val antiAliasL = BiquadFilter()
+    private val antiAliasR = BiquadFilter()
+
+    private var lastConfiguredGains: List<Float> = emptyList()
+    private var inputSampleRate: Int = 48000
+    private var outputSampleRate: Int = 48000
+    private var outputEncoding: Int = C.ENCODING_PCM_16BIT
+
+    // Aligned 32-bit Float DSP working buffers (power-of-two sized, reused across blocks)
+    private var initialFloatCapacity = nextPowerOfTwo(preferredBlockFrames.coerceIn(512, 16384))
+    private var paddedInL = FloatArray(initialFloatCapacity + 4)
+    private var paddedInR = FloatArray(initialFloatCapacity + 4)
+    private var workL = FloatArray(initialFloatCapacity)
+    private var workR = FloatArray(initialFloatCapacity)
+
+    // Exact rational phase accumulator for drift-free 4-point Hermite sample-rate alignment
+    private var resamplePhaseNum: Long = 0L
+    private var resampleInStep: Long = 1L
+    private var resampleOutDenom: Long = 1L
+
+    // Residual byte guard for unaligned incoming PCM chunks (max 8 ch * 4 bytes = 32 bytes)
+    private val residualBytes = ByteArray(64)
+    private var residualByteCount = 0
+    private val residualScratch = ByteBuffer.allocate(64).order(ByteOrder.nativeOrder())
+
+    private var crossfeedLpL = 0f
+    private var crossfeedLpR = 0f
+
+    // Fast LCG for TPDF triangular dithering when outputting PCM_16BIT
+    private var ditherSeed = 0x1234567
+
+    private val fft = RealTimeFft(fftSize = 512, bandCount = 32)
+    private val fftRing = FloatArray(512)
+    private val fftOrdered = FloatArray(512)
+    private var fftWriteIndex = 0
+
+    // Real-time stereo oscilloscope capture rings (256 samples for rising zero-crossing trigger)
+    private val oscRingL = FloatArray(256)
+    private val oscRingR = FloatArray(256)
+    private var oscWriteIndex = 0
+    private var oscDecimCounter = 0
+
+    private var lastPublishNs = 0L
+
+    private var smoothedVuL = 0f
+    private var smoothedVuR = 0f
+
+    // Smooth DSP parameter followers to eliminate zipper noise during live slider adjustments
+    private var currentPreamp = 1f
+    private var currentWidth = 1f
+    private var currentWarmth = 0f
+    private var currentReplayGainLinear = 1f
+    private var currentReplayGainDb = 0f
+    private var adaptiveRmsEnvelope = 0.18f
+    private var currentSleepFade = 1f
+    private var currentCrossfade = 1f
+    private var currentFineVolume = 1f
+    private var currentBalance = 0f
+    private var limiterGain = 1f
+    private var smoothedPhaseCorr = 1f
+
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        val encoding = inputAudioFormat.encoding
+        if (encoding != C.ENCODING_PCM_16BIT &&
+            encoding != C.ENCODING_PCM_24BIT &&
+            encoding != C.ENCODING_PCM_32BIT &&
+            encoding != C.ENCODING_PCM_FLOAT
+        ) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+
+        val newInputRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+        val newOutputRate = if (targetOutputSampleRateHz > 0 && inputAudioFormat.channelCount == 2) {
+            targetOutputSampleRateHz.coerceIn(44100, 192000)
+        } else {
+            newInputRate
+        }
+
+        if (newInputRate != inputSampleRate || newOutputRate != outputSampleRate) {
+            inputSampleRate = newInputRate
+            outputSampleRate = newOutputRate
+            val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
+            resampleInStep = inputSampleRate.toLong() / g
+            resampleOutDenom = outputSampleRate.toLong() / g
+            onFlush()
+        } else {
+            val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
+            resampleInStep = inputSampleRate.toLong() / g
+            resampleOutDenom = outputSampleRate.toLong() / g
+        }
+
+        if (inputSampleRate > outputSampleRate) {
+            val aaCutoff = outputSampleRate * 0.44
+            antiAliasL.configure(BiquadFilter.FilterType.LOW_PASS, inputSampleRate.toDouble(), aaCutoff, 0.0, 0.70710678)
+            antiAliasR.configure(BiquadFilter.FilterType.LOW_PASS, inputSampleRate.toDouble(), aaCutoff, 0.0, 0.70710678)
+        } else {
+            antiAliasL.reset()
+            antiAliasR.reset()
+        }
+
+        recomputeFilters(AudioEngineBus.currentConfigSnapshot, force = true)
+
+        outputEncoding = if (preferFloatOutput) C.ENCODING_PCM_FLOAT else C.ENCODING_PCM_16BIT
+        return AudioFormat(
+            outputSampleRate,
+            inputAudioFormat.channelCount,
+            outputEncoding
+        )
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        if (!audioThreadBoosted) {
+            audioThreadBoosted = true
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+        }
+        val encoding = inputAudioFormat.encoding
+        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        val bytesPerSample = when (encoding) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_24BIT -> 3
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+            else -> {
+                inputBuffer.position(inputBuffer.limit())
+                return
+            }
+        }
+
+        val remainingBytes = inputBuffer.remaining()
+        if (remainingBytes <= 0) return
+
+        val frameSizeBytes = bytesPerSample * channels
+        val totalAvailableBytes = residualByteCount + remainingBytes
+        val frameCount = totalAvailableBytes / frameSizeBytes
+        if (frameCount <= 0) {
+            if (residualByteCount + remainingBytes <= residualBytes.size) {
+                inputBuffer.get(residualBytes, residualByteCount, remainingBytes)
+                residualByteCount += remainingBytes
+            } else {
+                inputBuffer.position(inputBuffer.limit())
+            }
+            return
+        }
+
+        val config = AudioEngineBus.currentConfigSnapshot
+        recomputeFilters(config, force = false)
+
+        if (channels == 2) {
+            processStereoAligned(inputBuffer, encoding, frameSizeBytes, frameCount, config)
+        } else {
+            processMultiOrMonoChannel(inputBuffer, encoding, channels, frameSizeBytes, frameCount, config)
+        }
+    }
+
+    private fun processStereoAligned(
+        inputBuffer: ByteBuffer,
+        encoding: Int,
+        frameSizeBytes: Int,
+        frameCount: Int,
+        config: DspConfig
+    ) {
+        val needsResample = inputSampleRate != outputSampleRate
+        val maxOutFrames = if (needsResample) {
+            ceil(frameCount.toDouble() * outputSampleRate.toDouble() / inputSampleRate.toDouble()).toInt() + 4
+        } else {
+            frameCount
+        }
+        ensureFloatBuffers(frameCount, maxOutFrames)
+
+        // Stage 1: Decode PCM (16/24/32-bit/Float) into aligned 32-bit Float buffer [3 .. 3+frameCount)
+        val decodeOffset = 3
+        var framesDecoded = 0
+
+        if (residualByteCount > 0) {
+            val needed = frameSizeBytes - residualByteCount
+            if (needed in 1..inputBuffer.remaining() && frameSizeBytes <= residualBytes.size) {
+                inputBuffer.get(residualBytes, residualByteCount, needed)
+                residualScratch.clear()
+                residualScratch.put(residualBytes, 0, frameSizeBytes)
+                residualScratch.flip()
+                paddedInL[decodeOffset] = sanitize(readNormalizedFloat(residualScratch, encoding))
+                paddedInR[decodeOffset] = sanitize(readNormalizedFloat(residualScratch, encoding))
+                framesDecoded = 1
+            }
+            residualByteCount = 0
+        }
+
+        val downsampleAa = inputSampleRate > outputSampleRate
+        for (f in framesDecoded until frameCount) {
+            val rawL = sanitize(readNormalizedFloat(inputBuffer, encoding))
+            val rawR = sanitize(readNormalizedFloat(inputBuffer, encoding))
+            paddedInL[decodeOffset + f] = rawL
+            paddedInR[decodeOffset + f] = rawR
+        }
+
+        // Preserve any trailing partial-frame bytes cleanly for the next buffer
+        val leftover = inputBuffer.remaining()
+        if (leftover > 0 && leftover < frameSizeBytes && leftover <= residualBytes.size) {
+            inputBuffer.get(residualBytes, 0, leftover)
+            residualByteCount = leftover
+        } else if (leftover > 0) {
+            inputBuffer.position(inputBuffer.limit())
+        }
+
+        // Apply Butterworth anti-aliasing filter prior to downsampling (e.g. 96/192kHz -> 48kHz)
+        if (downsampleAa) {
+            for (f in 0 until frameCount) {
+                val idx = decodeOffset + f
+                paddedInL[idx] = sanitize(antiAliasL.process(paddedInL[idx]))
+                paddedInR[idx] = sanitize(antiAliasR.process(paddedInR[idx]))
+            }
+        }
+
+        // Stage 2: Exact rational sample-rate alignment into 32-bit float DSP buffer `workL`/`workR`
+        val outFrames: Int
+        if (needsResample) {
+            val den = resampleOutDenom
+            val invDen = 1.0f / den.toFloat()
+            val step = resampleInStep
+            val limitNum = frameCount.toLong() * den
+            var pNum = resamplePhaseNum
+            var outIdx = 0
+            val lightResample = HardwareProfile.current.useLightweightResampler
+            if (lightResample) {
+                while (pNum < limitNum && outIdx < workL.size) {
+                    val i = 1 + (pNum / den).toInt()
+                    val t = (pNum % den).toFloat() * invDen
+                    val l0 = paddedInL[i]
+                    val r0 = paddedInR[i]
+                    workL[outIdx] = l0 + (paddedInL[i + 1] - l0) * t
+                    workR[outIdx] = r0 + (paddedInR[i + 1] - r0) * t
+                    outIdx++
+                    pNum += step
+                }
+            } else {
+                while (pNum < limitNum && outIdx < workL.size) {
+                    val i = 1 + (pNum / den).toInt()
+                    val t = (pNum % den).toFloat() * invDen
+                    workL[outIdx] = hermite4(paddedInL[i - 1], paddedInL[i], paddedInL[i + 1], paddedInL[i + 2], t)
+                    workR[outIdx] = hermite4(paddedInR[i - 1], paddedInR[i], paddedInR[i + 1], paddedInR[i + 2], t)
+                    outIdx++
+                    pNum += step
+                }
+            }
+            resamplePhaseNum = pNum - limitNum
+            paddedInL[0] = paddedInL[frameCount]
+            paddedInL[1] = paddedInL[frameCount + 1]
+            paddedInL[2] = paddedInL[frameCount + 2]
+            paddedInR[0] = paddedInR[frameCount]
+            paddedInR[1] = paddedInR[frameCount + 1]
+            paddedInR[2] = paddedInR[frameCount + 2]
+            outFrames = outIdx
+        } else {
+            System.arraycopy(paddedInL, decodeOffset, workL, 0, frameCount)
+            System.arraycopy(paddedInR, decodeOffset, workR, 0, frameCount)
+            outFrames = frameCount
+        }
+
+        if (outFrames <= 0) return
+
+        // Stage 3: 32-bit Float / 64-bit Double DSP processing + Stereo-Linked Brickwall Limiter
+        val bypass = config.pureDirectBypass
+        val eqOn = !bypass && config.eqEnabled && activeBandCount > 0
+        val paraOn = !bypass && config.parametricEnabled && activeParaCount > 0
+        val targetPreamp = if (bypass) 1f else 10.0.pow(config.preampDb / 20.0).toFloat()
+        val targetWidth = if (bypass) 1f else config.stereoWidth.coerceIn(0f, 1.8f)
+        val targetWarmth = if (bypass) 0f else config.tapeWarmth.coerceIn(0f, 1f)
+        val targetBalance = if (bypass) 0f else config.channelBalance.coerceIn(-1f, 1f)
+        val monoDownmix = !bypass && config.monoDownmix
+        val targetFineVol = config.fineVolumeGain.coerceIn(0.05f, 1f)
+        val crossfeed = if (bypass) 0f else config.crossfeedAmount.coerceIn(0f, 1f)
+        val limiter = !bypass && config.softClipLimiter
+        val replayGainOn = !bypass && config.replayGainEnabled
+        val explicitRgDb = AudioEngineBus.activeTrackReplayGainDb
+        val targetSleepFade = AudioEngineBus.sleepFadeGain.coerceIn(0f, 1f)
+        val targetCrossfade = AudioEngineBus.crossfadeGain.coerceIn(0f, 1f)
+        val telemetryOn = AudioEngineBus.uiTelemetryActive
+        val scopeOn = telemetryOn && AudioEngineBus.oscilloscopeActive
+        val outputFloat = outputEncoding == C.ENCODING_PCM_FLOAT
+
+        val targetRgDb = if (!replayGainOn) {
+            0f
+        } else if (explicitRgDb != null) {
+            (explicitRgDb + (config.replayGainTargetDb + 14.0f)).coerceIn(-10f, 10f)
+        } else {
+            val envDb = (20.0 * log10(adaptiveRmsEnvelope.coerceAtLeast(0.004f).toDouble())).toFloat()
+            (config.replayGainTargetDb - envDb).coerceIn(-8f, 8f)
+        }
+        val targetRgLinear = if (replayGainOn) 10.0.pow(targetRgDb / 20.0).toFloat() else 1f
+
+        val isLossyTrack = AudioEngineBus.activeTrackIsLossy
+        val lossyIspHeadroom = if (!bypass && isLossyTrack) 0.93325f else 1.0f // -0.6 dB ISP guard for MP3/lossy masters
+        val lpAlpha = (4398.0 / (outputSampleRate + 4398.0)).toFloat().coerceIn(0.02f, 0.35f)
+        val rampStep = 0.008f
+        val rgRampStep = 0.0008f
+        val limiterRelease = (1.0 - exp(-1.0 / (0.080 * outputSampleRate))).toFloat().coerceIn(0.0001f, 0.01f)
+        val limiterCeiling = 0.96f
+        val oscDecimFactor = (outputSampleRate / 22050).coerceIn(1, 4)
+
+        var sumSqIn = 0f
+        var sumSqL = 0f
+        var sumSqR = 0f
+        var sumProdLR = 0f
+        var peakL = 0f
+        var peakR = 0f
+
+        for (i in 0 until outFrames) {
+            currentPreamp += (targetPreamp - currentPreamp) * rampStep
+            currentWidth += (targetWidth - currentWidth) * rampStep
+            currentWarmth += (targetWarmth - currentWarmth) * rampStep
+            currentBalance += (targetBalance - currentBalance) * rampStep
+            currentFineVolume += (targetFineVol - currentFineVolume) * rampStep
+            currentReplayGainLinear += (targetRgLinear - currentReplayGainLinear) * rgRampStep
+            currentReplayGainDb += (targetRgDb - currentReplayGainDb) * rgRampStep
+            currentSleepFade += (targetSleepFade - currentSleepFade) * 0.004f
+            currentCrossfade += (targetCrossfade - currentCrossfade) * 0.006f
+
+            var l = workL[i]
+            var r = workR[i]
+
+            if (replayGainOn && explicitRgDb == null) {
+                sumSqIn += 0.5f * (l * l + r * r)
+            }
+
+            if (!bypass) {
+                val combinedGain = currentPreamp * currentReplayGainLinear * lossyIspHeadroom
+                l *= combinedGain
+                r *= combinedGain
+
+                if (eqOn) {
+                    for (idx in 0 until activeBandCount) {
+                        val b = activeBandIndices[idx]
+                        l = leftFilters[b].process(l)
+                        r = rightFilters[b].process(r)
+                    }
+                    l = sanitize(l)
+                    r = sanitize(r)
+                }
+
+                if (paraOn) {
+                    for (idx in 0 until activeParaCount) {
+                        val b = activeParaIndices[idx]
+                        l = paraLeftFilters[b].process(l)
+                        r = paraRightFilters[b].process(r)
+                    }
+                    l = sanitize(l)
+                    r = sanitize(r)
+                }
+
+                if (monoDownmix) {
+                    val m = (l + r) * 0.5f
+                    l = m
+                    r = m
+                } else {
+                    if (crossfeed > 0.005f) {
+                        crossfeedLpL += lpAlpha * (l - crossfeedLpL)
+                        crossfeedLpR += lpAlpha * (r - crossfeedLpR)
+                        val blend = crossfeed * 0.28f
+                        val newL = l * (1f - blend * 0.5f) + crossfeedLpR * blend
+                        val newR = r * (1f - blend * 0.5f) + crossfeedLpL * blend
+                        l = newL
+                        r = newR
+                    }
+
+                    if (abs(currentWidth - 1f) > 0.005f) {
+                        val mid = (l + r) * 0.5f
+                        val side = (l - r) * 0.5f * currentWidth
+                        l = mid + side
+                        r = mid - side
+                    }
+                }
+
+                if (abs(currentBalance) > 0.005f) {
+                    // Equal-power / smooth channel balance (-1 = Left, +1 = Right)
+                    val gainL = if (currentBalance > 0f) (1f - currentBalance).coerceIn(0f, 1f) else 1f
+                    val gainR = if (currentBalance < 0f) (1f + currentBalance).coerceIn(0f, 1f) else 1f
+                    l *= gainL
+                    r *= gainR
+                }
+
+                if (currentWarmth > 0.005f) {
+                    val drive = 1.0f + currentWarmth * 2.4f
+                    val normTanh = 1.0f / fastTanh(drive)
+                    val bias = 0.04f * currentWarmth
+                    val dcOffset = fastTanh(bias) * normTanh
+                    val satL = fastTanh(l * drive + bias) * normTanh - dcOffset
+                    val satR = fastTanh(r * drive + bias) * normTanh - dcOffset
+                    val mix = currentWarmth * 0.65f
+                    val invMix = 1f - mix
+                    l = l * invMix + satL * mix
+                    r = r * invMix + satR * mix
+                }
+
+                if (limiter) {
+                    // Stereo-linked true-peak brickwall limiter (instant attack, 80ms smooth release)
+                    val linkedPeak = max(abs(l), abs(r))
+                    val targetLimGain = if (linkedPeak > limiterCeiling) limiterCeiling / linkedPeak else 1f
+                    limiterGain = if (targetLimGain < limiterGain) {
+                        targetLimGain
+                    } else {
+                        limiterGain + (targetLimGain - limiterGain) * limiterRelease
+                    }
+                    l = softKneeGuard(l * limiterGain)
+                    r = softKneeGuard(r * limiterGain)
+                } else {
+                    limiterGain = 1f
+                    l = l.coerceIn(-1f, 1f)
+                    r = r.coerceIn(-1f, 1f)
+                }
+            } else {
+                limiterGain = 1f
+                l = l.coerceIn(-1f, 1f)
+                r = r.coerceIn(-1f, 1f)
+            }
+
+            val masterEnv = currentSleepFade * currentCrossfade * currentFineVolume
+            if (masterEnv < 0.9995f) {
+                l = sanitize(l * masterEnv)
+                r = sanitize(r * masterEnv)
+            }
+
+            workL[i] = l
+            workR[i] = r
+
+            if (telemetryOn) {
+                val absL = abs(l)
+                val absR = abs(r)
+                if (absL > peakL) peakL = absL
+                if (absR > peakR) peakR = absR
+                sumSqL += l * l
+                sumSqR += r * r
+                sumProdLR += l * r
+
+                fftRing[fftWriteIndex] = (l + r) * 0.5f
+                fftWriteIndex = (fftWriteIndex + 1) and 511
+
+                if (scopeOn) {
+                    oscDecimCounter++
+                    if (oscDecimCounter >= oscDecimFactor) {
+                        oscDecimCounter = 0
+                        oscRingL[oscWriteIndex] = l
+                        oscRingR[oscWriteIndex] = r
+                        oscWriteIndex = (oscWriteIndex + 1) and 255
+                    }
+                }
+            }
+        }
+
+        // Stage 4: Write cleanly to Media3 output ByteBuffer (exact outFrames * 2 * outBytesPerSample)
+        val outBytesPerSample = if (outputFloat) 4 else 2
+        val outputBuffer = replaceOutputBuffer(outFrames * 2 * outBytesPerSample)
+        val bitExactPassThrough = !outputFloat && !needsResample && bypass &&
+            encoding == C.ENCODING_PCM_16BIT &&
+            currentSleepFade >= 0.9995f &&
+            currentCrossfade >= 0.9995f &&
+            currentFineVolume >= 0.9995f
+
+        if (outputFloat) {
+            for (i in 0 until outFrames) {
+                outputBuffer.putFloat(workL[i])
+                outputBuffer.putFloat(workR[i])
+            }
+        } else if (bitExactPassThrough) {
+            for (i in 0 until outFrames) {
+                outputBuffer.putShort((workL[i] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
+                outputBuffer.putShort((workR[i] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
+            }
+        } else {
+            for (i in 0 until outFrames) {
+                outputBuffer.putShort(floatToPcm16Dithered(workL[i]))
+                outputBuffer.putShort(floatToPcm16Dithered(workR[i]))
+            }
+        }
+        outputBuffer.flip()
+
+        if (replayGainOn && explicitRgDb == null) {
+            val blockInRms = sqrt((sumSqIn / outFrames).coerceAtLeast(0f))
+            if (blockInRms > 0.012f) {
+                val envAlpha = if (blockInRms > adaptiveRmsEnvelope) 0.035f else 0.008f
+                adaptiveRmsEnvelope = (adaptiveRmsEnvelope + envAlpha * (blockInRms - adaptiveRmsEnvelope))
+                    .coerceIn(0.015f, 0.95f)
+            }
+        }
+
+        if (telemetryOn) {
+            val denom = sqrt((sumSqL * sumSqR).coerceAtLeast(0f))
+            val rawCorr = if (denom > 1e-6f) (sumProdLR / denom).coerceIn(-1f, 1f) else 1f
+            smoothedPhaseCorr = (smoothedPhaseCorr * 0.72f + rawCorr * 0.28f).coerceIn(-1f, 1f)
+            publishTelemetryThrottled(
+                config = config,
+                channels = 2,
+                frameCount = outFrames,
+                sumSqL = sumSqL,
+                sumSqR = sumSqR,
+                peakL = peakL,
+                peakR = peakR,
+                replayGainOn = replayGainOn,
+                scopeOn = scopeOn,
+                outputFloat = outputFloat,
+                phaseCorrelation = smoothedPhaseCorr
+            )
+        }
+    }
+
+    private fun processMultiOrMonoChannel(
+        inputBuffer: ByteBuffer,
+        encoding: Int,
+        channels: Int,
+        frameSizeBytes: Int,
+        frameCount: Int,
+        config: DspConfig
+    ) {
+        val bypass = config.pureDirectBypass
+        val eqOn = !bypass && config.eqEnabled && activeBandCount > 0
+        val targetPreamp = if (bypass) 1f else 10.0.pow(config.preampDb / 20.0).toFloat()
+        val limiter = !bypass && config.softClipLimiter
+        val replayGainOn = !bypass && config.replayGainEnabled
+        val explicitRgDb = AudioEngineBus.activeTrackReplayGainDb
+        val targetSleepFade = AudioEngineBus.sleepFadeGain.coerceIn(0f, 1f)
+        val telemetryOn = AudioEngineBus.uiTelemetryActive
+        val scopeOn = telemetryOn && AudioEngineBus.oscilloscopeActive
+        val outputFloat = outputEncoding == C.ENCODING_PCM_FLOAT
+
+        val targetRgDb = if (!replayGainOn) {
+            0f
+        } else if (explicitRgDb != null) {
+            (explicitRgDb + (config.replayGainTargetDb + 14.0f)).coerceIn(-10f, 10f)
+        } else {
+            val envDb = (20.0 * log10(adaptiveRmsEnvelope.coerceAtLeast(0.004f).toDouble())).toFloat()
+            (config.replayGainTargetDb - envDb).coerceIn(-8f, 8f)
+        }
+        val targetRgLinear = if (replayGainOn) 10.0.pow(targetRgDb / 20.0).toFloat() else 1f
+        val oscDecimFactor = (outputSampleRate / 22050).coerceIn(1, 4)
+
+        val outBytesPerSample = if (outputFloat) 4 else 2
+        val outputBuffer = replaceOutputBuffer(frameCount * channels * outBytesPerSample)
+
+        var sumSqIn = 0f
+        var sumSqL = 0f
+        var peakL = 0f
+
+        residualByteCount = 0
+        for (frame in 0 until frameCount) {
+            currentPreamp += (targetPreamp - currentPreamp) * 0.008f
+            currentReplayGainLinear += (targetRgLinear - currentReplayGainLinear) * 0.0008f
+            currentReplayGainDb += (targetRgDb - currentReplayGainDb) * 0.0008f
+            currentSleepFade += (targetSleepFade - currentSleepFade) * 0.004f
+
+            var monoSum = 0f
+            for (ch in 0 until channels) {
+                val raw = sanitize(readNormalizedFloat(inputBuffer, encoding))
+                if (ch == 0 && replayGainOn && explicitRgDb == null) sumSqIn += raw * raw
+                var s = raw
+                if (!bypass) {
+                    s *= currentPreamp * currentReplayGainLinear
+                    if (eqOn && ch == 0) {
+                        for (idx in 0 until activeBandCount) {
+                            s = leftFilters[activeBandIndices[idx]].process(s)
+                        }
+                        s = sanitize(s)
+                    }
+                    s = if (limiter) softKneeGuard(s) else s.coerceIn(-1f, 1f)
+                } else {
+                    s = s.coerceIn(-1f, 1f)
+                }
+                if (currentSleepFade < 0.9995f) {
+                    s = sanitize(s * currentSleepFade)
+                }
+                if (outputFloat) {
+                    outputBuffer.putFloat(s)
+                } else {
+                    outputBuffer.putShort(floatToPcm16Dithered(s))
+                }
+                monoSum += s
+            }
+            if (telemetryOn) {
+                val mono = monoSum / channels
+                val absM = abs(mono)
+                if (absM > peakL) peakL = absM
+                sumSqL += mono * mono
+                fftRing[fftWriteIndex] = mono
+                fftWriteIndex = (fftWriteIndex + 1) and 511
+
+                if (scopeOn) {
+                    oscDecimCounter++
+                    if (oscDecimCounter >= oscDecimFactor) {
+                        oscDecimCounter = 0
+                        oscRingL[oscWriteIndex] = mono
+                        oscRingR[oscWriteIndex] = mono
+                        oscWriteIndex = (oscWriteIndex + 1) and 255
+                    }
+                }
+            }
+        }
+
+        if (inputBuffer.hasRemaining()) {
+            val leftover = inputBuffer.remaining()
+            if (leftover < frameSizeBytes && leftover <= residualBytes.size) {
+                inputBuffer.get(residualBytes, 0, leftover)
+                residualByteCount = leftover
+            } else {
+                inputBuffer.position(inputBuffer.limit())
+            }
+        }
+        outputBuffer.flip()
+
+        if (replayGainOn && explicitRgDb == null) {
+            val blockInRms = sqrt((sumSqIn / frameCount).coerceAtLeast(0f))
+            if (blockInRms > 0.012f) {
+                val envAlpha = if (blockInRms > adaptiveRmsEnvelope) 0.035f else 0.008f
+                adaptiveRmsEnvelope = (adaptiveRmsEnvelope + envAlpha * (blockInRms - adaptiveRmsEnvelope))
+                    .coerceIn(0.015f, 0.95f)
+            }
+        }
+
+        if (telemetryOn) {
+            publishTelemetryThrottled(
+                config = config,
+                channels = channels,
+                frameCount = frameCount,
+                sumSqL = sumSqL,
+                sumSqR = sumSqL,
+                peakL = peakL,
+                peakR = peakL,
+                replayGainOn = replayGainOn,
+                scopeOn = scopeOn,
+                outputFloat = outputFloat
+            )
+        }
+    }
+
+    private fun publishTelemetryThrottled(
+        config: DspConfig,
+        channels: Int,
+        frameCount: Int,
+        sumSqL: Float,
+        sumSqR: Float,
+        peakL: Float,
+        peakR: Float,
+        replayGainOn: Boolean,
+        scopeOn: Boolean,
+        outputFloat: Boolean,
+        phaseCorrelation: Float = 1f
+    ) {
+        val nowNs = System.nanoTime()
+        val hwIntervalMs = HardwareProfile.current.telemetryIntervalMs
+        val effectiveIntervalMs = if (scopeOn) hwIntervalMs.coerceAtMost(33L) else hwIntervalMs
+        val publishIntervalNs = effectiveIntervalMs * 1_000_000L
+        if (nowNs - lastPublishNs < publishIntervalNs) return
+        lastPublishNs = nowNs
+
+        try {
+            val rmsL = sqrt((sumSqL / frameCount).coerceAtLeast(0f)).coerceIn(0f, 1f)
+            val rmsR = sqrt((sumSqR / frameCount).coerceAtLeast(0f)).coerceIn(0f, 1f)
+            val meterL = max(rmsL * 1.45f, peakL * 0.85f).coerceIn(0f, 1f)
+            val meterR = max(rmsR * 1.45f, peakR * 0.85f).coerceIn(0f, 1f)
+            smoothedVuL = (if (meterL > smoothedVuL) meterL else smoothedVuL * 0.72f + meterL * 0.28f).coerceIn(0f, 1f)
+            smoothedVuR = (if (meterR > smoothedVuR) meterR else smoothedVuR * 0.72f + meterR * 0.28f).coerceIn(0f, 1f)
+
+            val tailLen = 512 - fftWriteIndex
+            System.arraycopy(fftRing, fftWriteIndex, fftOrdered, 0, tailLen)
+            if (fftWriteIndex > 0) {
+                System.arraycopy(fftRing, 0, fftOrdered, tailLen, fftWriteIndex)
+            }
+            val (bands, peaks, bass) = fft.analyze(fftOrdered, outputSampleRate)
+            val oscPair = if (scopeOn) extractTriggeredOscilloscope() else null
+
+            val pathLabel = when {
+                config.pureDirectBypass && outputFloat -> "DIRECT FLOAT32"
+                config.pureDirectBypass -> "PURE DIRECT"
+                config.chronosActive -> "CHRONOS DSP"
+                config.parametricEnabled -> "AUTOEQ + F32"
+                config.replayGainEnabled -> "FLOAT32 + RG"
+                outputFloat -> "HI-RES FLOAT32"
+                else -> "FLOAT32 DSP"
+            }
+
+            AudioEngineBus.publishAnalysis(
+                spectrum = bands,
+                peaks = peaks,
+                oscLeft = oscPair?.first,
+                oscRight = oscPair?.second,
+                vuLeft = smoothedVuL,
+                vuRight = smoothedVuR,
+                clipLeft = peakL >= 0.985f,
+                clipRight = peakR >= 0.985f,
+                bassEnergy = bass.coerceIn(0f, 1f),
+                sampleRateHz = inputSampleRate,
+                channels = channels,
+                processingPath = pathLabel,
+                appliedReplayGainDb = if (replayGainOn) currentReplayGainDb else 0f,
+                phaseCorrelation = phaseCorrelation
+            )
+        } catch (_: Exception) {
+            // Never allow telemetry failure to interrupt audio rendering
+        }
+    }
+
+    private fun ensureFloatBuffers(inFrames: Int, maxOutFrames: Int) {
+        val requiredPadded = inFrames + 4
+        if (paddedInL.size < requiredPadded) {
+            val nextSize = nextPowerOfTwo(requiredPadded)
+            val newL = FloatArray(nextSize)
+            val newR = FloatArray(nextSize)
+            System.arraycopy(paddedInL, 0, newL, 0, 3)
+            System.arraycopy(paddedInR, 0, newR, 0, 3)
+            paddedInL = newL
+            paddedInR = newR
+        }
+        if (workL.size < maxOutFrames) {
+            val nextSize = nextPowerOfTwo(maxOutFrames)
+            workL = FloatArray(nextSize)
+            workR = FloatArray(nextSize)
+        }
+    }
+
+    private fun nextPowerOfTwo(n: Int): Int {
+        var v = n.coerceAtLeast(256) - 1
+        v = v or (v shr 1)
+        v = v or (v shr 2)
+        v = v or (v shr 4)
+        v = v or (v shr 8)
+        v = v or (v shr 16)
+        return v + 1
+    }
+
+    private fun hermite4(y0: Float, y1: Float, y2: Float, y3: Float, t: Float): Float {
+        val c0 = y1
+        val c1 = 0.5f * (y2 - y0)
+        val c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3
+        val c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2)
+        return ((c3 * t + c2) * t + c1) * t + c0
+    }
+
+    private fun extractTriggeredOscilloscope(): Pair<List<Float>, List<Float>> {
+        val sampleCount = 96
+        var triggerOffset = 0
+        for (i in 1 until 140) {
+            val prevIdx = (oscWriteIndex + i - 1) and 255
+            val currIdx = (oscWriteIndex + i) and 255
+            if (oscRingL[prevIdx] <= 0f && oscRingL[currIdx] > 0f) {
+                triggerOffset = i
+                break
+            }
+        }
+        val outL = ArrayList<Float>(sampleCount)
+        val outR = ArrayList<Float>(sampleCount)
+        for (k in 0 until sampleCount) {
+            val idx = (oscWriteIndex + triggerOffset + k) and 255
+            outL.add(oscRingL[idx])
+            outR.add(oscRingR[idx])
+        }
+        return outL to outR
+    }
+
+    private fun readNormalizedFloat(buf: ByteBuffer, encoding: Int): Float {
+        return when (encoding) {
+            C.ENCODING_PCM_16BIT -> buf.short.toFloat() * (1f / 32768f)
+            C.ENCODING_PCM_24BIT -> {
+                val b0 = buf.get().toInt() and 0xFF
+                val b1 = buf.get().toInt() and 0xFF
+                val b2 = buf.get().toInt()
+                val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                sample24.toFloat() * (1f / 8388608f)
+            }
+            C.ENCODING_PCM_32BIT -> buf.int.toFloat() * (1f / 2147483648f)
+            C.ENCODING_PCM_FLOAT -> buf.float
+            else -> 0f
+        }
+    }
+
+    private fun floatToPcm16Dithered(sample: Float): Short {
+        ditherSeed = ditherSeed * 1664525 + 1013904223
+        val r1 = ((ditherSeed ushr 16) and 0x7FFF) * (1f / 32768f)
+        ditherSeed = ditherSeed * 1664525 + 1013904223
+        val r2 = ((ditherSeed ushr 16) and 0x7FFF) * (1f / 32768f)
+        val tpdf = (r1 - r2) * 0.5f
+        val scaled = (sample * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767)
+        return scaled.toShort()
+    }
+
+    private fun sanitize(x: Float): Float = if (x.isFinite()) x else 0f
+
+    private fun fastTanh(x: Float): Float {
+        if (x < -3f) return -1f
+        if (x > 3f) return 1f
+        val x2 = x * x
+        return x * (27f + x2) / (27f + 9f * x2)
+    }
+
+    /**
+     * Smooth asymptotic soft-knee safety clipper strictly bounded within [-0.995f, +0.995f].
+     * Unlike hard clamps, has continuous first derivative and never produces flat-top aliasing screech.
+     */
+    private fun softKneeGuard(x: Float): Float {
+        val threshold = 0.94f
+        val ceiling = 0.995f
+        val headroom = ceiling - threshold
+        val ax = abs(x)
+        if (ax <= threshold) return x
+        val excess = ax - threshold
+        val shaped = threshold + headroom * (excess / (excess + headroom))
+        return if (x >= 0f) shaped else -shaped
+    }
+
+    private fun recomputeFilters(config: DspConfig, force: Boolean) {
+        val gains = config.bandGainsDb
+        val sr = outputSampleRate.toDouble()
+        if (force || gains != lastConfiguredGains) {
+            lastConfiguredGains = gains
+            var activeCount = 0
+            for (i in 0 until numBands) {
+                val freq = DspConfig.EQ_FREQUENCIES_HZ[i].toDouble()
+                val gain = gains.getOrElse(i) { 0f }.toDouble()
+                val type = when (i) {
+                    0 -> BiquadFilter.FilterType.LOW_SHELF
+                    numBands - 1 -> BiquadFilter.FilterType.HIGH_SHELF
+                    else -> BiquadFilter.FilterType.PEAKING
+                }
+                val q = if (i == 0 || i == numBands - 1) 0.72 else 1.41
+                leftFilters[i].configure(type, sr, freq, gain, q)
+                rightFilters[i].configure(type, sr, freq, gain, q)
+                if (abs(gain) > 0.05 && freq < sr * 0.46) {
+                    activeBandIndices[activeCount++] = i
+                }
+            }
+            activeBandCount = activeCount
+        }
+
+        val pBands = config.parametricBands
+        if (force || pBands != lastConfiguredParaBands) {
+            lastConfiguredParaBands = pBands
+            var pCount = 0
+            for (i in 0 until maxParametricBands) {
+                val band = pBands.getOrNull(i)
+                if (band != null && band.enabled && abs(band.gainDb) > 0.05f && band.freqHz.toDouble() < sr * 0.46) {
+                    paraLeftFilters[i].configure(
+                        BiquadFilter.FilterType.PEAKING,
+                        sr,
+                        band.freqHz.toDouble(),
+                        band.gainDb.toDouble(),
+                        band.q.toDouble()
+                    )
+                    paraRightFilters[i].configure(
+                        BiquadFilter.FilterType.PEAKING,
+                        sr,
+                        band.freqHz.toDouble(),
+                        band.gainDb.toDouble(),
+                        band.q.toDouble()
+                    )
+                    activeParaIndices[pCount++] = i
+                } else {
+                    paraLeftFilters[i].configure(BiquadFilter.FilterType.PEAKING, sr, 1000.0, 0.0, 1.41)
+                    paraRightFilters[i].configure(BiquadFilter.FilterType.PEAKING, sr, 1000.0, 0.0, 1.41)
+                }
+            }
+            activeParaCount = pCount
+        }
+    }
+
+    private fun gcd(a: Long, b: Long): Long {
+        var x = abs(a)
+        var y = abs(b)
+        while (y != 0L) {
+            val t = x % y
+            x = y
+            y = t
+        }
+        return if (x == 0L) 1L else x
+    }
+
+    override fun onFlush() {
+        for (i in 0 until numBands) {
+            leftFilters[i].reset()
+            rightFilters[i].reset()
+        }
+        for (i in 0 until maxParametricBands) {
+            paraLeftFilters[i].reset()
+            paraRightFilters[i].reset()
+        }
+        antiAliasL.reset()
+        antiAliasR.reset()
+        paddedInL[0] = 0f; paddedInL[1] = 0f; paddedInL[2] = 0f
+        paddedInR[0] = 0f; paddedInR[1] = 0f; paddedInR[2] = 0f
+        resamplePhaseNum = 0L
+        residualByteCount = 0
+        crossfeedLpL = 0f
+        crossfeedLpR = 0f
+        limiterGain = 1f
+    }
+
+    override fun onReset() {
+        onFlush()
+        fftRing.fill(0f)
+        oscRingL.fill(0f)
+        oscRingR.fill(0f)
+        fftWriteIndex = 0
+        oscWriteIndex = 0
+        smoothedVuL = 0f
+        smoothedVuR = 0f
+        adaptiveRmsEnvelope = 0.18f
+        currentSleepFade = 1f
+        currentCrossfade = 1f
+        smoothedPhaseCorr = 1f
+    }
+}

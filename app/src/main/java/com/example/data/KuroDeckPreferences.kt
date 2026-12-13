@@ -1,0 +1,417 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AudioOutputRoute
+import com.example.model.DspConfig
+import com.example.model.NeoThemeMode
+import com.example.model.ParametricBand
+import com.example.model.TrackBookmark
+import com.example.model.TrackPlayStat
+import com.example.model.TrackTagOverride
+import com.example.model.UserPlaylist
+import com.example.util.PerformanceMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
+
+class KuroDeckPreferences(private val context: Context) {
+
+    private object Keys {
+        val PURE_DIRECT = booleanPreferencesKey("dsp_pure_direct")
+        val EQ_ENABLED = booleanPreferencesKey("dsp_eq_enabled")
+        val EQ_PRESET_ID = stringPreferencesKey("dsp_eq_preset_id")
+        val EQ_BANDS_CSV = stringPreferencesKey("dsp_eq_bands_csv")
+        val PREAMP_DB = floatPreferencesKey("dsp_preamp_db")
+        val STEREO_WIDTH = floatPreferencesKey("dsp_stereo_width")
+        val TAPE_WARMTH = floatPreferencesKey("dsp_tape_warmth")
+        val CROSSFEED = floatPreferencesKey("dsp_crossfeed")
+        val SOFT_LIMITER = booleanPreferencesKey("dsp_soft_limiter")
+        val REPLAY_GAIN_ENABLED = booleanPreferencesKey("dsp_replay_gain_enabled")
+        val REPLAY_GAIN_TARGET_DB = floatPreferencesKey("dsp_replay_gain_target_db")
+        val AUTO_DEVICE_PROFILES = booleanPreferencesKey("dsp_auto_device_profiles")
+        val CHANNEL_BALANCE = floatPreferencesKey("dsp_channel_balance")
+        val MONO_DOWNMIX = booleanPreferencesKey("dsp_mono_downmix")
+        val CROSSFADE_SEC = intPreferencesKey("dsp_crossfade_sec")
+        val SKIP_SILENCE = booleanPreferencesKey("dsp_skip_silence")
+        val FINE_VOLUME = floatPreferencesKey("dsp_fine_volume")
+        val PARAMETRIC_ENABLED = booleanPreferencesKey("dsp_parametric_enabled")
+        val AUTO_EQ_PROFILE_ID = stringPreferencesKey("dsp_auto_eq_profile_id")
+        val PARAMETRIC_BANDS_RAW = stringPreferencesKey("dsp_parametric_bands_raw")
+        val HAPTICS_ENABLED = booleanPreferencesKey("ui_haptics_enabled")
+        val PERFORMANCE_MODE = stringPreferencesKey("hw_performance_mode")
+        val THEME_MODE_ID = stringPreferencesKey("neo_theme_mode_id")
+        val IMPORTED_URIS = stringSetPreferencesKey("imported_audio_uris")
+        val FAVORITE_IDS = stringSetPreferencesKey("favorite_track_ids")
+        val USER_PLAYLISTS = stringSetPreferencesKey("user_playlists_v1")
+        val BOOKMARKS = stringSetPreferencesKey("track_bookmarks_v1")
+        val TAG_OVERRIDES = stringSetPreferencesKey("track_tag_overrides_v1")
+        val PLAY_STATS = stringSetPreferencesKey("track_play_stats_v1")
+        val LAST_TRACK_ID = stringPreferencesKey("last_played_track_id")
+        val LAST_POSITION_MS = longPreferencesKey("last_played_position_ms")
+
+        fun deviceProfileKey(route: AudioOutputRoute) =
+            stringPreferencesKey("device_profile_${route.id}")
+
+        fun customLyricsKey(trackId: String) =
+            stringPreferencesKey("track_lyrics_${trackId.hashCode()}")
+    }
+
+    val dspConfigFlow: Flow<DspConfig> = context.kuroDeckDataStore.data.map { prefs ->
+        val bands = prefs[Keys.EQ_BANDS_CSV]
+            ?.split(",")
+            ?.mapNotNull { it.toFloatOrNull() }
+            ?.takeIf { it.size == 10 }
+            ?: DspConfig.DEFAULT_BANDS
+
+        val parametricBands = prefs[Keys.PARAMETRIC_BANDS_RAW]
+            ?.let { deserializeParametricBands(it) }
+            ?.takeIf { it.size == 5 }
+            ?: DspConfig.DEFAULT_PARAMETRIC_BANDS
+
+        DspConfig(
+            pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: false,
+            eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
+            eqPresetId = prefs[Keys.EQ_PRESET_ID] ?: "cyber_ref",
+            bandGainsDb = bands,
+            preampDb = prefs[Keys.PREAMP_DB] ?: -1.5f,
+            stereoWidth = prefs[Keys.STEREO_WIDTH] ?: 1.12f,
+            tapeWarmth = prefs[Keys.TAPE_WARMTH] ?: 0.14f,
+            crossfeedAmount = prefs[Keys.CROSSFEED] ?: 0.15f,
+            softClipLimiter = prefs[Keys.SOFT_LIMITER] ?: true,
+            replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: false,
+            replayGainTargetDb = prefs[Keys.REPLAY_GAIN_TARGET_DB] ?: -14.0f,
+            autoDeviceProfiles = prefs[Keys.AUTO_DEVICE_PROFILES] ?: true,
+            channelBalance = prefs[Keys.CHANNEL_BALANCE] ?: 0f,
+            monoDownmix = prefs[Keys.MONO_DOWNMIX] ?: false,
+            crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
+            skipSilenceEnabled = prefs[Keys.SKIP_SILENCE] ?: false,
+            fineVolumeGain = prefs[Keys.FINE_VOLUME] ?: 1.0f,
+            parametricEnabled = prefs[Keys.PARAMETRIC_ENABLED] ?: false,
+            autoEqProfileId = prefs[Keys.AUTO_EQ_PROFILE_ID] ?: "none",
+            parametricBands = parametricBands
+        )
+    }
+
+    val hapticsEnabledFlow: Flow<Boolean> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.HAPTICS_ENABLED] ?: true
+    }
+
+    val performanceModeFlow: Flow<PerformanceMode> = context.kuroDeckDataStore.data.map { prefs ->
+        PerformanceMode.fromId(prefs[Keys.PERFORMANCE_MODE])
+    }
+
+    val themeModeFlow: Flow<NeoThemeMode> = context.kuroDeckDataStore.data.map { prefs ->
+        val saved = prefs[Keys.THEME_MODE_ID]
+        NeoThemeMode.entries.firstOrNull { it.id == saved } ?: NeoThemeMode.REPLACED_EMBER
+    }
+
+    val importedUrisFlow: Flow<Set<String>> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.IMPORTED_URIS] ?: emptySet()
+    }
+
+    val favoriteIdsFlow: Flow<Set<String>> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.FAVORITE_IDS] ?: emptySet()
+    }
+
+    val userPlaylistsFlow: Flow<List<UserPlaylist>> = context.kuroDeckDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.USER_PLAYLISTS] ?: emptySet()
+        rawSet.mapNotNull { deserializePlaylist(it) }.sortedBy { it.name.lowercase() }
+    }
+
+    val bookmarksFlow: Flow<List<TrackBookmark>> = context.kuroDeckDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.BOOKMARKS] ?: emptySet()
+        rawSet.mapNotNull { deserializeBookmark(it) }.sortedBy { it.positionMs }
+    }
+
+    val tagOverridesFlow: Flow<Map<String, TrackTagOverride>> = context.kuroDeckDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.TAG_OVERRIDES] ?: emptySet()
+        rawSet.mapNotNull { deserializeTagOverride(it) }.associateBy { it.trackId }
+    }
+
+    val playStatsFlow: Flow<Map<String, TrackPlayStat>> = context.kuroDeckDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.PLAY_STATS] ?: emptySet()
+        rawSet.mapNotNull { deserializePlayStat(it) }.associateBy { it.trackId }
+    }
+
+    val lastTrackIdFlow: Flow<String?> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.LAST_TRACK_ID]
+    }
+
+    val lastPositionMsFlow: Flow<Long> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.LAST_POSITION_MS] ?: 0L
+    }
+
+    suspend fun saveDspConfig(config: DspConfig) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.PURE_DIRECT] = config.pureDirectBypass
+            prefs[Keys.EQ_ENABLED] = config.eqEnabled
+            prefs[Keys.EQ_PRESET_ID] = config.eqPresetId
+            prefs[Keys.EQ_BANDS_CSV] = config.bandGainsDb.joinToString(",")
+            prefs[Keys.PREAMP_DB] = config.preampDb
+            prefs[Keys.STEREO_WIDTH] = config.stereoWidth
+            prefs[Keys.TAPE_WARMTH] = config.tapeWarmth
+            prefs[Keys.CROSSFEED] = config.crossfeedAmount
+            prefs[Keys.SOFT_LIMITER] = config.softClipLimiter
+            prefs[Keys.REPLAY_GAIN_ENABLED] = config.replayGainEnabled
+            prefs[Keys.REPLAY_GAIN_TARGET_DB] = config.replayGainTargetDb
+            prefs[Keys.AUTO_DEVICE_PROFILES] = config.autoDeviceProfiles
+            prefs[Keys.CHANNEL_BALANCE] = config.channelBalance
+            prefs[Keys.MONO_DOWNMIX] = config.monoDownmix
+            prefs[Keys.CROSSFADE_SEC] = config.crossfadeSeconds
+            prefs[Keys.SKIP_SILENCE] = config.skipSilenceEnabled
+            prefs[Keys.FINE_VOLUME] = config.fineVolumeGain
+            prefs[Keys.PARAMETRIC_ENABLED] = config.parametricEnabled
+            prefs[Keys.AUTO_EQ_PROFILE_ID] = config.autoEqProfileId
+            prefs[Keys.PARAMETRIC_BANDS_RAW] = serializeParametricBands(config.parametricBands)
+        }
+    }
+
+    suspend fun saveHapticsEnabled(enabled: Boolean) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveDeviceProfile(route: AudioOutputRoute, config: DspConfig) {
+        val encoded = listOf(
+            config.pureDirectBypass.toString(),
+            config.eqEnabled.toString(),
+            config.eqPresetId,
+            config.bandGainsDb.joinToString(","),
+            config.preampDb.toString(),
+            config.stereoWidth.toString(),
+            config.tapeWarmth.toString(),
+            config.crossfeedAmount.toString(),
+            config.softClipLimiter.toString(),
+            config.replayGainEnabled.toString(),
+            config.replayGainTargetDb.toString()
+        ).joinToString("|")
+
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.deviceProfileKey(route)] = encoded
+        }
+    }
+
+    suspend fun loadDeviceProfile(route: AudioOutputRoute, fallbackBase: DspConfig): DspConfig? {
+        val raw = context.kuroDeckDataStore.data.first()[Keys.deviceProfileKey(route)] ?: return null
+        val parts = raw.split("|")
+        if (parts.size < 9) return null
+        val bands = parts[3].split(",").mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 10 }
+            ?: fallbackBase.bandGainsDb
+        return fallbackBase.copy(
+            pureDirectBypass = parts[0].toBooleanStrictOrNull() ?: fallbackBase.pureDirectBypass,
+            eqEnabled = parts[1].toBooleanStrictOrNull() ?: fallbackBase.eqEnabled,
+            eqPresetId = parts[2].ifBlank { fallbackBase.eqPresetId },
+            bandGainsDb = bands,
+            preampDb = parts[4].toFloatOrNull() ?: fallbackBase.preampDb,
+            stereoWidth = parts[5].toFloatOrNull() ?: fallbackBase.stereoWidth,
+            tapeWarmth = parts[6].toFloatOrNull() ?: fallbackBase.tapeWarmth,
+            crossfeedAmount = parts[7].toFloatOrNull() ?: fallbackBase.crossfeedAmount,
+            softClipLimiter = parts[8].toBooleanStrictOrNull() ?: fallbackBase.softClipLimiter,
+            replayGainEnabled = parts.getOrNull(9)?.toBooleanStrictOrNull() ?: fallbackBase.replayGainEnabled,
+            replayGainTargetDb = parts.getOrNull(10)?.toFloatOrNull() ?: fallbackBase.replayGainTargetDb
+        )
+    }
+
+    suspend fun saveThemeMode(mode: NeoThemeMode) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE_ID] = mode.id
+        }
+    }
+
+    suspend fun saveUserPlaylists(playlists: List<UserPlaylist>) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.USER_PLAYLISTS] = playlists.map { serializePlaylist(it) }.toSet()
+        }
+    }
+
+    suspend fun saveBookmarks(bookmarks: List<TrackBookmark>) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.BOOKMARKS] = bookmarks.map { serializeBookmark(it) }.toSet()
+        }
+    }
+
+    suspend fun saveTagOverride(override: TrackTagOverride) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val current = (prefs[Keys.TAG_OVERRIDES] ?: emptySet())
+                .mapNotNull { deserializeTagOverride(it) }
+                .filterNot { it.trackId == override.trackId }
+            prefs[Keys.TAG_OVERRIDES] = (current + override).map { serializeTagOverride(it) }.toSet()
+        }
+    }
+
+    suspend fun clearTagOverride(trackId: String) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val current = (prefs[Keys.TAG_OVERRIDES] ?: emptySet())
+                .mapNotNull { deserializeTagOverride(it) }
+                .filterNot { it.trackId == trackId }
+            prefs[Keys.TAG_OVERRIDES] = current.map { serializeTagOverride(it) }.toSet()
+        }
+    }
+
+    suspend fun recordTrackPlayStat(trackId: String, incrementPlay: Boolean, addListenedMs: Long) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val map = (prefs[Keys.PLAY_STATS] ?: emptySet())
+                .mapNotNull { deserializePlayStat(it) }
+                .associateBy { it.trackId }
+                .toMutableMap()
+            val prev = map[trackId] ?: TrackPlayStat(trackId = trackId)
+            val updated = prev.copy(
+                playCount = prev.playCount + if (incrementPlay) 1 else 0,
+                totalListenedMs = prev.totalListenedMs + addListenedMs.coerceAtLeast(0L),
+                lastPlayedEpochMs = if (incrementPlay || prev.lastPlayedEpochMs == 0L) {
+                    System.currentTimeMillis()
+                } else {
+                    prev.lastPlayedEpochMs
+                }
+            )
+            map[trackId] = updated
+            prefs[Keys.PLAY_STATS] = map.values.map { serializePlayStat(it) }.toSet()
+        }
+    }
+
+    suspend fun saveCustomLyrics(trackId: String, lrcText: String) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.customLyricsKey(trackId)] = lrcText
+        }
+    }
+
+    suspend fun loadCustomLyrics(trackId: String): String? {
+        return context.kuroDeckDataStore.data.first()[Keys.customLyricsKey(trackId)]
+    }
+
+    suspend fun addImportedUris(uris: Collection<String>) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val current = prefs[Keys.IMPORTED_URIS]?.toMutableSet() ?: mutableSetOf()
+            current.addAll(uris)
+            prefs[Keys.IMPORTED_URIS] = current
+        }
+    }
+
+    suspend fun removeImportedUri(uri: String) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val current = prefs[Keys.IMPORTED_URIS]?.toMutableSet() ?: mutableSetOf()
+            current.remove(uri)
+            prefs[Keys.IMPORTED_URIS] = current
+        }
+    }
+
+    suspend fun toggleFavorite(trackId: String) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_IDS]?.toMutableSet() ?: mutableSetOf()
+            if (!current.add(trackId)) {
+                current.remove(trackId)
+            }
+            prefs[Keys.FAVORITE_IDS] = current
+        }
+    }
+
+    suspend fun saveLastTrackId(trackId: String) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.LAST_TRACK_ID] = trackId
+        }
+    }
+
+    suspend fun saveLastPositionMs(positionMs: Long) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.LAST_POSITION_MS] = positionMs.coerceAtLeast(0L)
+        }
+    }
+
+    private fun serializeParametricBands(bands: List<ParametricBand>): String {
+        return bands.joinToString(";") { b ->
+            "${b.freqHz},${b.gainDb},${b.q},${if (b.enabled) 1 else 0}"
+        }
+    }
+
+    private fun deserializeParametricBands(raw: String): List<ParametricBand> {
+        return raw.split(";").mapNotNull { entry ->
+            val p = entry.split(",")
+            if (p.size < 3) return@mapNotNull null
+            val f = p[0].toFloatOrNull() ?: return@mapNotNull null
+            val g = p[1].toFloatOrNull() ?: return@mapNotNull null
+            val q = p[2].toFloatOrNull() ?: 1.41f
+            val on = p.getOrNull(3) != "0"
+            ParametricBand(f.coerceIn(20f, 18000f), g.coerceIn(-12f, 12f), q.coerceIn(0.3f, 8f), on)
+        }
+    }
+
+    private fun serializePlaylist(playlist: UserPlaylist): String {
+        val safeName = playlist.name.replace("::", " ").replace("||", " ").trim()
+        val ids = playlist.trackIds.joinToString(",")
+        return "${playlist.id}||$safeName||$ids"
+    }
+
+    suspend fun savePerformanceMode(mode: PerformanceMode) {
+        context.kuroDeckDataStore.edit { it[Keys.PERFORMANCE_MODE] = mode.id }
+    }
+
+    private fun deserializePlaylist(raw: String): UserPlaylist? {
+        val parts = raw.split("||")
+        if (parts.size < 2) return null
+        val id = parts[0].ifBlank { return null }
+        val name = parts[1].ifBlank { return null }
+        val ids = parts.getOrNull(2)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+        return UserPlaylist(id = id, name = name, trackIds = ids)
+    }
+
+    private fun serializeBookmark(bm: TrackBookmark): String {
+        val safeLabel = bm.label.replace("||", " ").trim().ifBlank { "MARK" }
+        return "${bm.id}||${bm.trackId}||${bm.positionMs}||$safeLabel"
+    }
+
+    private fun deserializeBookmark(raw: String): TrackBookmark? {
+        val parts = raw.split("||")
+        if (parts.size < 4) return null
+        val pos = parts[2].toLongOrNull() ?: return null
+        return TrackBookmark(id = parts[0], trackId = parts[1], positionMs = pos, label = parts[3])
+    }
+
+    private fun serializeTagOverride(o: TrackTagOverride): String {
+        fun clean(s: String) = s.replace("||", " ").trim()
+        return "${o.trackId}||${clean(o.title)}||${clean(o.artist)}||${clean(o.album)}||${o.customArtworkUri.orEmpty()}"
+    }
+
+    private fun deserializeTagOverride(raw: String): TrackTagOverride? {
+        val parts = raw.split("||")
+        if (parts.size < 4) return null
+        val art = parts.getOrNull(4)?.takeIf { it.isNotBlank() }
+        return TrackTagOverride(
+            trackId = parts[0],
+            title = parts[1],
+            artist = parts[2],
+            album = parts[3],
+            customArtworkUri = art
+        )
+    }
+
+    private fun serializePlayStat(stat: TrackPlayStat): String {
+        return "${stat.trackId}||${stat.playCount}||${stat.totalListenedMs}||${stat.lastPlayedEpochMs}"
+    }
+
+    private fun deserializePlayStat(raw: String): TrackPlayStat? {
+        val parts = raw.split("||")
+        if (parts.size < 4) return null
+        return TrackPlayStat(
+            trackId = parts[0],
+            playCount = parts[1].toIntOrNull() ?: 0,
+            totalListenedMs = parts[2].toLongOrNull() ?: 0L,
+            lastPlayedEpochMs = parts[3].toLongOrNull() ?: 0L
+        )
+    }
+}

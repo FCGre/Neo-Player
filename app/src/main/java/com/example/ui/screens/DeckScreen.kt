@@ -1,0 +1,1217 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import com.example.R
+import com.example.model.AudioTelemetry
+import com.example.model.AudioTrack
+import com.example.model.DspConfig
+import com.example.ui.components.CyberGlitchText
+import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberPanel
+import com.example.ui.components.CyberPixelHeartButton
+import com.example.ui.components.CyberTacticalButton
+import com.example.ui.components.DualStereoVuBar
+import com.example.ui.components.HoloCassetteArtwork
+import com.example.ui.components.PixelLedSpectrumVisualizer
+import com.example.ui.components.TacticalWaveformScrubber
+import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.CyberYellow
+import com.example.ui.theme.KatanaCrimson
+import com.example.ui.theme.MutedSteel
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PanelElevated
+import com.example.ui.theme.SignalGreen
+import com.example.ui.theme.SteelBorder
+import com.example.ui.theme.VoidBlack
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
+
+@Composable
+fun DeckScreen(
+    currentTrack: AudioTrack?,
+    trackIndex: Int,
+    totalTracks: Int,
+    trackChangeDirection: Int,
+    isPlaying: Boolean,
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    hasStoragePermission: Boolean,
+    hasLyrics: Boolean,
+    loopPointAMs: Long? = null,
+    loopPointBMs: Long? = null,
+    trackBookmarkPositionsMs: List<Long> = emptyList(),
+    sleepTimerRemainingMsFlow: StateFlow<Long?>,
+    dspConfig: DspConfig,
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onToggleChronos: () -> Unit,
+    onTogglePureDirect: () -> Unit,
+    onOpenDspCore: () -> Unit,
+    onOpenScope: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenAbBookmarks: () -> Unit,
+    onOpenCarHud: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRequestStoragePermission: () -> Unit,
+    onImportFiles: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accentColor by animateColorAsState(
+        targetValue = when {
+            dspConfig.chronosActive -> KatanaCrimson
+            dspConfig.pureDirectBypass -> NeonCyan
+            else -> CyberYellow
+        },
+        animationSpec = tween(240),
+        label = "deck_accent"
+    )
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        // 420.dp catches Galaxy Note 10 (360dp–411dp logical width) cleanly
+        val isCompactWidth = maxWidth < 420.dp
+        val isCompactHeight = maxHeight < 660.dp
+        val isWideLandscape = maxWidth >= 600.dp && maxHeight < 540.dp
+
+        if (isWideLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.44f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DeckHeaderBar(
+                        telemetryFlow = telemetryFlow,
+                        isPlaying = isPlaying,
+                        trackIndex = trackIndex,
+                        totalTracks = totalTracks,
+                        accentColor = accentColor,
+                        compactWidth = true,
+                        onOpenSettings = onOpenSettings
+                    )
+                    DeckHudUtilityStrip(
+                        hasLyrics = hasLyrics,
+                        hasAbOrBookmarks = loopPointAMs != null || trackBookmarkPositionsMs.isNotEmpty(),
+                        sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
+                        compactHeight = true,
+                        onOpenScope = onOpenScope,
+                        onOpenLyrics = onOpenLyrics,
+                        onOpenAbBookmarks = onOpenAbBookmarks,
+                        onOpenCarHud = onOpenCarHud,
+                        onOpenStats = onOpenStats,
+                        onOpenSleepTimer = onOpenSleepTimer
+                    )
+                    DeckArtworkArea(
+                        currentTrack = currentTrack,
+                        trackChangeDirection = trackChangeDirection,
+                        isPlaying = isPlaying,
+                        telemetryFlow = telemetryFlow,
+                        chronosActive = dspConfig.chronosActive,
+                        hasStoragePermission = hasStoragePermission,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        onRequestStoragePermission = onRequestStoragePermission,
+                        onImportFiles = onImportFiles,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(0.56f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    DeckTitleAndFavoriteRow(
+                        currentTrack = currentTrack,
+                        chronosActive = dspConfig.chronosActive,
+                        compact = true,
+                        onToggleFavorite = onToggleFavorite
+                    )
+                    DeckFftPanel(
+                        telemetryFlow = telemetryFlow,
+                        dspConfig = dspConfig,
+                        isPlaying = isPlaying,
+                        accentColor = accentColor,
+                        compactWidth = false,
+                        compactHeight = true,
+                        onOpenDspCore = onOpenDspCore,
+                        onOpenScope = onOpenScope
+                    )
+                    DeckWaveformSection(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = durationMs.takeIf { it > 0L } ?: (currentTrack?.durationMs ?: 1000L),
+                        waveformPeaks = currentTrack?.waveformPeaks.orEmpty(),
+                        chronosActive = dspConfig.chronosActive,
+                        loopPointAMs = loopPointAMs,
+                        loopPointBMs = loopPointBMs,
+                        bookmarkPositionsMs = trackBookmarkPositionsMs,
+                        onSeekTo = onSeekTo,
+                        compact = true
+                    )
+                    DeckTransportRow(
+                        isPlaying = isPlaying,
+                        shuffleEnabled = shuffleEnabled,
+                        repeatMode = repeatMode,
+                        accentColor = accentColor,
+                        telemetryFlow = telemetryFlow,
+                        compact = true,
+                        onToggleShuffle = onToggleShuffle,
+                        onPrevious = onPrevious,
+                        onPlayPause = onPlayPause,
+                        onNext = onNext,
+                        onCycleRepeat = onCycleRepeat
+                    )
+                    DeckQuickSwitchesRow(
+                        dspConfig = dspConfig,
+                        compactWidth = false,
+                        compactHeight = true,
+                        onToggleChronos = onToggleChronos,
+                        onTogglePureDirect = onTogglePureDirect,
+                        onOpenDspCore = onOpenDspCore
+                    )
+                }
+            }
+        } else {
+            val spacing = if (isCompactHeight) 5.dp else 7.dp
+            val horizontalPad = if (isCompactWidth) 10.dp else 14.dp
+            val verticalPad = if (isCompactHeight) 4.dp else 7.dp
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp)
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
+                verticalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                // 1. Clean Tactical Header (Title + Codec/Route + Track Counter — zero crowding on Note 10)
+                DeckHeaderBar(
+                    telemetryFlow = telemetryFlow,
+                    isPlaying = isPlaying,
+                    trackIndex = trackIndex,
+                    totalTracks = totalTracks,
+                    accentColor = accentColor,
+                    compactWidth = isCompactWidth,
+                    onOpenSettings = onOpenSettings
+                )
+
+                // 2. Horizontally Scrollable Tactical HUD Utility Strip (zero crowding on Note 10)
+                DeckHudUtilityStrip(
+                    hasLyrics = hasLyrics,
+                    hasAbOrBookmarks = loopPointAMs != null || trackBookmarkPositionsMs.isNotEmpty(),
+                    sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
+                    compactHeight = isCompactHeight,
+                    onOpenScope = onOpenScope,
+                    onOpenLyrics = onOpenLyrics,
+                    onOpenAbBookmarks = onOpenAbBookmarks,
+                    onOpenCarHud = onOpenCarHud,
+                    onOpenStats = onOpenStats,
+                    onOpenSleepTimer = onOpenSleepTimer
+                )
+
+                // 3. Flexible Center Artwork (exact square clamp prevents cutoffs across all aspect ratios)
+                DeckArtworkArea(
+                    currentTrack = currentTrack,
+                    trackChangeDirection = trackChangeDirection,
+                    isPlaying = isPlaying,
+                    telemetryFlow = telemetryFlow,
+                    chronosActive = dspConfig.chronosActive,
+                    hasStoragePermission = hasStoragePermission,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onRequestStoragePermission = onRequestStoragePermission,
+                    onImportFiles = onImportFiles,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+
+                // 4. Track Title & Artist (Michroma + glitch + delayed marquee scrolling) + Pixel Heart Favorite
+                DeckTitleAndFavoriteRow(
+                    currentTrack = currentTrack,
+                    chronosActive = dspConfig.chronosActive,
+                    compact = isCompactHeight,
+                    onToggleFavorite = onToggleFavorite
+                )
+
+                // 5. Compact Live 32-Band FFT + Dual Stereo VU Panel (isolated telemetry collector)
+                DeckFftPanel(
+                    telemetryFlow = telemetryFlow,
+                    dspConfig = dspConfig,
+                    isPlaying = isPlaying,
+                    accentColor = accentColor,
+                    compactWidth = isCompactWidth,
+                    compactHeight = isCompactHeight,
+                    onOpenDspCore = onOpenDspCore,
+                    onOpenScope = onOpenScope
+                )
+
+                // 6. Compact Interactive Waveform Scrubber (isolated position collector + A-B & bookmark markers)
+                DeckWaveformSection(
+                    positionMsFlow = positionMsFlow,
+                    durationMs = durationMs.takeIf { it > 0L } ?: (currentTrack?.durationMs ?: 1000L),
+                    waveformPeaks = currentTrack?.waveformPeaks.orEmpty(),
+                    chronosActive = dspConfig.chronosActive,
+                    loopPointAMs = loopPointAMs,
+                    loopPointBMs = loopPointBMs,
+                    bookmarkPositionsMs = trackBookmarkPositionsMs,
+                    onSeekTo = onSeekTo,
+                    compact = isCompactHeight
+                )
+
+                // 7. Mechanical Transport Deck Controls
+                DeckTransportRow(
+                    isPlaying = isPlaying,
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
+                    accentColor = accentColor,
+                    telemetryFlow = telemetryFlow,
+                    compact = isCompactHeight,
+                    onToggleShuffle = onToggleShuffle,
+                    onPrevious = onPrevious,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onCycleRepeat = onCycleRepeat
+                )
+
+                // 8. Hardware Quick Switches (responsive single-line Minecraft Pixel labels)
+                DeckQuickSwitchesRow(
+                    dspConfig = dspConfig,
+                    compactWidth = isCompactWidth,
+                    compactHeight = isCompactHeight,
+                    onToggleChronos = onToggleChronos,
+                    onTogglePureDirect = onTogglePureDirect,
+                    onOpenDspCore = onOpenDspCore
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckHeaderBar(
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    isPlaying: Boolean,
+    trackIndex: Int,
+    totalTracks: Int,
+    accentColor: Color,
+    compactWidth: Boolean,
+    onOpenSettings: () -> Unit
+) {
+    // Only animate LED when actually playing to save idle battery/GPU cycles
+    val ledAlpha = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "deck_live_led")
+        infinite.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+            label = "deck_led_alpha"
+        ).value
+    } else {
+        0.45f
+    }
+
+    val counterLabel = if (totalTracks > 0 && trackIndex >= 0) {
+        String.format(Locale.US, "%02d/%02d", trackIndex + 1, totalTracks)
+    } else {
+        "IDLE"
+    }
+    val pillShape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "NEO PLAYER",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = if (compactWidth) 15.5.sp else 17.5.sp
+                ),
+                color = CyberYellow,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            DeckHeaderCodecSubtitle(
+                telemetryFlow = telemetryFlow,
+                compactWidth = compactWidth
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .height(32.dp)
+                .clip(pillShape)
+                .background(PanelElevated)
+                .border(1.dp, if (isPlaying) accentColor.copy(alpha = 0.78f) else SteelBorder, pillShape)
+                .padding(horizontal = 9.dp)
+                .testTag("deck_track_counter"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isPlaying) accentColor.copy(alpha = ledAlpha.coerceIn(0f, 1f))
+                        else MutedSteel.copy(alpha = 0.45f)
+                    )
+            )
+            Text(
+                text = counterLabel,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
+                color = if (isPlaying) BoneWhite else MutedSteel,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("deck_open_settings_button")
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(pillShape)
+                    .background(PanelElevated)
+                    .border(1.dp, SteelBorder, pillShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = stringResource(R.string.cd_settings),
+                    tint = CyberYellow,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckHeaderCodecSubtitle(
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    compactWidth: Boolean
+) {
+    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    val rateKhz = String.format(Locale.US, "%.1f", telemetry.activeSampleRateHz / 1000.0)
+    CyberMarqueeText(
+        text = "${telemetry.activeCodec} // ${rateKhz}KHZ // ${telemetry.outputDeviceLabel}",
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontSize = if (compactWidth) 9.5.sp else 10.5.sp
+        ),
+        color = MutedSteel
+    )
+}
+
+@Composable
+private fun DeckHudUtilityStrip(
+    hasLyrics: Boolean,
+    hasAbOrBookmarks: Boolean,
+    sleepTimerRemainingMsFlow: StateFlow<Long?>,
+    compactHeight: Boolean,
+    onOpenScope: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenAbBookmarks: () -> Unit,
+    onOpenCarHud: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenSleepTimer: () -> Unit
+) {
+    val sleepTimerRemainingMs by sleepTimerRemainingMsFlow.collectAsStateWithLifecycle()
+    val sleepActive = sleepTimerRemainingMs != null
+    val sleepLabel = sleepTimerRemainingMs?.let { rem ->
+        val totalSec = (rem / 1000L).coerceAtLeast(0L)
+        String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L)
+    } ?: "SLEEP"
+    val stripHeight = if (compactHeight) 28.dp else 31.dp
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DeckHudUtilityChip(
+            label = "SCOPE",
+            icon = Icons.AutoMirrored.Filled.ShowChart,
+            accentColor = NeonCyan,
+            highlighted = false,
+            height = stripHeight,
+            testTag = "deck_open_scope_button",
+            onClick = onOpenScope
+        )
+        DeckHudUtilityChip(
+            label = "LYRICS",
+            icon = Icons.Filled.Lyrics,
+            accentColor = if (hasLyrics) CyberYellow else MutedSteel,
+            highlighted = hasLyrics,
+            height = stripHeight,
+            testTag = "deck_open_lyrics_button",
+            onClick = onOpenLyrics
+        )
+        DeckHudUtilityChip(
+            label = "A-B / BM",
+            icon = Icons.Filled.Bookmark,
+            accentColor = if (hasAbOrBookmarks) SignalGreen else MutedSteel,
+            highlighted = hasAbOrBookmarks,
+            height = stripHeight,
+            testTag = "deck_ab_bookmarks_button",
+            onClick = onOpenAbBookmarks
+        )
+        DeckHudUtilityChip(
+            label = "CAR HUD",
+            icon = Icons.Filled.DirectionsCar,
+            accentColor = CyberYellow,
+            highlighted = false,
+            height = stripHeight,
+            testTag = "deck_car_hud_button",
+            onClick = onOpenCarHud
+        )
+        DeckHudUtilityChip(
+            label = "STATS",
+            icon = Icons.Filled.BarChart,
+            accentColor = NeonCyan,
+            highlighted = false,
+            height = stripHeight,
+            testTag = "deck_stats_button",
+            onClick = onOpenStats
+        )
+        DeckHudUtilityChip(
+            label = sleepLabel,
+            icon = Icons.Filled.Bedtime,
+            accentColor = if (sleepActive) KatanaCrimson else MutedSteel,
+            highlighted = sleepActive,
+            height = stripHeight,
+            testTag = "deck_sleep_timer_button",
+            onClick = onOpenSleepTimer
+        )
+    }
+}
+
+@Composable
+private fun DeckHudUtilityChip(
+    label: String,
+    icon: ImageVector,
+    accentColor: Color,
+    highlighted: Boolean,
+    height: androidx.compose.ui.unit.Dp,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
+    Row(
+        modifier = modifier
+            .height(height)
+            .clip(shape)
+            .background(if (highlighted) accentColor.copy(alpha = 0.16f) else PanelElevated)
+            .border(
+                width = 1.dp,
+                color = if (highlighted) accentColor else accentColor.copy(alpha = 0.45f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = accentColor,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = " $label",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = if (highlighted) accentColor else BoneWhite.copy(alpha = 0.85f),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DeckArtworkArea(
+    currentTrack: AudioTrack?,
+    trackChangeDirection: Int,
+    isPlaying: Boolean,
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    chronosActive: Boolean,
+    hasStoragePermission: Boolean,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onRequestStoragePermission: () -> Unit,
+    onImportFiles: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        if (currentTrack != null) {
+            val artSize = minOf(maxWidth, maxHeight, 296.dp).coerceAtLeast(108.dp)
+            DeckReactiveArtwork(
+                track = currentTrack,
+                direction = trackChangeDirection,
+                isPlaying = isPlaying,
+                telemetryFlow = telemetryFlow,
+                chronosActive = chronosActive,
+                onSwipeNext = onNext,
+                onSwipePrevious = onPrevious,
+                modifier = Modifier.size(artSize)
+            )
+        } else {
+            CyberPanel(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = CyberYellow.copy(alpha = 0.7f),
+                glowAccent = KatanaCrimson,
+                pulseBorder = true
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (hasStoragePermission) "NO INTERNAL AUDIO" else "STORAGE ACCESS LOCKED",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = CyberYellow,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (hasStoragePermission) {
+                            "Add MP3, FLAC, or WAV files to internal storage or import manually."
+                        } else {
+                            "Grant internal audio permission to load your music library."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MutedSteel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CyberTacticalButton(
+                            onClick = onRequestStoragePermission,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            containerColor = CyberYellow,
+                            borderColor = BoneWhite,
+                            testTag = "deck_grant_storage_button"
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    tint = VoidBlack,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (hasStoragePermission) "RESCAN" else "GRANT",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = VoidBlack,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        CyberTacticalButton(
+                            onClick = onImportFiles,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            containerColor = PanelElevated,
+                            borderColor = NeonCyan,
+                            testTag = "deck_import_flac_button"
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AudioFile,
+                                    contentDescription = null,
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "IMPORT",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = NeonCyan,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckReactiveArtwork(
+    track: AudioTrack,
+    direction: Int,
+    isPlaying: Boolean,
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    chronosActive: Boolean,
+    onSwipeNext: () -> Unit,
+    onSwipePrevious: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    HoloCassetteArtwork(
+        track = track,
+        direction = direction,
+        isPlaying = isPlaying,
+        bassEnergy = telemetry.bassEnergy,
+        chronosActive = chronosActive,
+        onSwipeNext = onSwipeNext,
+        onSwipePrevious = onSwipePrevious,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun DeckTitleAndFavoriteRow(
+    currentTrack: AudioTrack?,
+    chronosActive: Boolean,
+    compact: Boolean,
+    onToggleFavorite: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            CyberGlitchText(
+                text = currentTrack?.title?.uppercase() ?: "STANDBY // EMPTY DECK",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = if (compact) 14.5.sp else 16.sp
+                ),
+                color = BoneWhite,
+                chronosActive = chronosActive,
+                maxLines = 1,
+                enableMarquee = true
+            )
+            CyberMarqueeText(
+                text = if (currentTrack != null) {
+                    "${currentTrack.artist}  //  ${currentTrack.album}"
+                } else {
+                    "LOAD TRACKS FROM INTERNAL STORAGE"
+                },
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = if (compact) 10.sp else 11.sp
+                ),
+                color = MutedSteel
+            )
+        }
+
+        if (currentTrack != null) {
+            CyberPixelHeartButton(
+                isFavorite = currentTrack.isFavorite,
+                onClick = { onToggleFavorite(currentTrack.id) },
+                heartSize = 24.dp,
+                touchSize = 48.dp,
+                testTag = "deck_favorite_button"
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckFftPanel(
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    dspConfig: DspConfig,
+    isPlaying: Boolean,
+    accentColor: Color,
+    compactWidth: Boolean,
+    compactHeight: Boolean,
+    onOpenDspCore: () -> Unit,
+    onOpenScope: () -> Unit
+) {
+    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+
+    CyberPanel(
+        modifier = Modifier.fillMaxWidth(),
+        borderColor = accentColor.copy(alpha = 0.58f),
+        glowAccent = accentColor,
+        pulseBorder = isPlaying,
+        cutSize = 8.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = if (compactWidth) 8.dp else 10.dp,
+                vertical = if (compactHeight) 5.dp else 7.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 4.dp else 5.dp)
+        ) {
+            val activePresetName = DspConfig.PRESETS
+                .firstOrNull { it.id == dspConfig.eqPresetId }
+                ?.name
+                ?: if (dspConfig.eqPresetId == "custom") "CUSTOM" else null
+            val engineStatusLabel = when {
+                dspConfig.pureDirectBypass -> "PURE DIRECT"
+                dspConfig.chronosActive -> "CHRONOS DSP"
+                !compactWidth && dspConfig.eqEnabled && activePresetName != null -> "DSP // $activePresetName"
+                else -> telemetry.processingPath
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (compactWidth) "FFT // TAP SCOPE" else "FFT // 32B (TAP FOR SCOPE)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 9.sp else 10.sp),
+                    color = NeonCyan,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpenScope)
+                )
+                Text(
+                    text = engineStatusLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 9.sp else 10.sp),
+                    color = accentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clickable { onOpenDspCore() }
+                        .testTag("deck_dsp_path_label")
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenScope)
+            ) {
+                PixelLedSpectrumVisualizer(
+                    bands = telemetry.spectrumBands,
+                    peaks = telemetry.peakHoldBands,
+                    chronosActive = dspConfig.chronosActive,
+                    barHeight = if (compactHeight) 30.dp else 42.dp
+                )
+            }
+
+            DualStereoVuBar(
+                vuLeft = telemetry.vuLeft,
+                vuRight = telemetry.vuRight,
+                clipLeft = telemetry.peakClipLeft,
+                clipRight = telemetry.peakClipRight
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckWaveformSection(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    waveformPeaks: List<Float>,
+    chronosActive: Boolean,
+    loopPointAMs: Long?,
+    loopPointBMs: Long?,
+    bookmarkPositionsMs: List<Long>,
+    onSeekTo: (Long) -> Unit,
+    compact: Boolean
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    TacticalWaveformScrubber(
+        positionMs = positionMs,
+        durationMs = durationMs,
+        waveformPeaks = waveformPeaks,
+        chronosActive = chronosActive,
+        loopPointAMs = loopPointAMs,
+        loopPointBMs = loopPointBMs,
+        bookmarkPositionsMs = bookmarkPositionsMs,
+        onSeekToMs = onSeekTo,
+        compact = compact
+    )
+}
+
+@Composable
+private fun DeckTransportRow(
+    isPlaying: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    accentColor: Color,
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    compact: Boolean,
+    onToggleShuffle: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onCycleRepeat: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onToggleShuffle,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("transport_shuffle_button")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Shuffle,
+                contentDescription = stringResource(R.string.cd_shuffle),
+                tint = if (shuffleEnabled) NeonCyan else MutedSteel
+            )
+        }
+
+        CyberTacticalButton(
+            onClick = onPrevious,
+            modifier = Modifier.size(if (compact) 48.dp else 50.dp),
+            borderColor = SteelBorder,
+            testTag = "transport_prev_button"
+        ) {
+            Icon(
+                imageVector = Icons.Filled.SkipPrevious,
+                contentDescription = stringResource(R.string.cd_previous),
+                tint = BoneWhite,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+
+        DeckPlayPauseButton(
+            isPlaying = isPlaying,
+            accentColor = accentColor,
+            telemetryFlow = telemetryFlow,
+            compact = compact,
+            onPlayPause = onPlayPause
+        )
+
+        CyberTacticalButton(
+            onClick = onNext,
+            modifier = Modifier.size(if (compact) 48.dp else 50.dp),
+            borderColor = SteelBorder,
+            testTag = "transport_next_button"
+        ) {
+            Icon(
+                imageVector = Icons.Filled.SkipNext,
+                contentDescription = stringResource(R.string.cd_next),
+                tint = BoneWhite,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+
+        IconButton(
+            onClick = onCycleRepeat,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("transport_repeat_button")
+        ) {
+            val repeatIcon = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                Icons.Filled.RepeatOne
+            } else {
+                Icons.Filled.Repeat
+            }
+            Icon(
+                imageVector = repeatIcon,
+                contentDescription = stringResource(R.string.cd_repeat),
+                tint = if (repeatMode != Player.REPEAT_MODE_OFF) CyberYellow else MutedSteel
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckPlayPauseButton(
+    isPlaying: Boolean,
+    accentColor: Color,
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    compact: Boolean,
+    onPlayPause: () -> Unit
+) {
+    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    CyberTacticalButton(
+        onClick = onPlayPause,
+        modifier = Modifier.size(
+            width = if (compact) 80.dp else 86.dp,
+            height = if (compact) 48.dp else 54.dp
+        ),
+        containerColor = accentColor,
+        borderColor = BoneWhite.copy(alpha = 0.8f),
+        cutSize = 12.dp,
+        pulseGlowColor = accentColor,
+        pulseIntensity = if (isPlaying) (0.35f + telemetry.bassEnergy * 0.65f) else 0f,
+        testTag = "transport_play_pause_button"
+    ) {
+        AnimatedContent(
+            targetState = isPlaying,
+            transitionSpec = {
+                scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) togetherWith
+                    scaleOut(tween(110))
+            },
+            label = "play_pause_icon"
+        ) { playing ->
+            Icon(
+                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = stringResource(
+                    if (playing) R.string.cd_pause else R.string.cd_play
+                ),
+                tint = VoidBlack,
+                modifier = Modifier.size(if (compact) 30.dp else 34.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckQuickSwitchesRow(
+    dspConfig: DspConfig,
+    compactWidth: Boolean,
+    compactHeight: Boolean,
+    onToggleChronos: () -> Unit,
+    onTogglePureDirect: () -> Unit,
+    onOpenDspCore: () -> Unit
+) {
+    val btnHeight = if (compactHeight) 38.dp else 43.dp
+    val labelSize = if (compactWidth) 12.5.sp else 14.5.sp
+    val labelSpacing = if (compactWidth) 0.3.sp else 0.85.sp
+    val iconSize = if (compactWidth) 14.dp else 15.dp
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 6.dp else 8.dp)
+    ) {
+        CyberTacticalButton(
+            onClick = onToggleChronos,
+            modifier = Modifier
+                .weight(1f)
+                .height(btnHeight),
+            containerColor = if (dspConfig.chronosActive) KatanaCrimson else PanelElevated,
+            borderColor = if (dspConfig.chronosActive) BoneWhite else KatanaCrimson.copy(alpha = 0.6f),
+            cutSize = 7.dp,
+            testTag = "deck_chronos_button"
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Speed,
+                    contentDescription = null,
+                    tint = if (dspConfig.chronosActive) VoidBlack else KatanaCrimson,
+                    modifier = Modifier.size(iconSize)
+                )
+                Text(
+                    text = when {
+                        dspConfig.chronosActive && compactWidth -> "0.65X"
+                        dspConfig.chronosActive -> "0.65X ON"
+                        else -> stringResource(R.string.deck_chronos_label)
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = labelSize,
+                        letterSpacing = labelSpacing
+                    ),
+                    color = if (dspConfig.chronosActive) VoidBlack else KatanaCrimson,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        CyberTacticalButton(
+            onClick = onTogglePureDirect,
+            modifier = Modifier
+                .weight(1f)
+                .height(btnHeight),
+            containerColor = if (dspConfig.pureDirectBypass) NeonCyan else PanelElevated,
+            borderColor = if (dspConfig.pureDirectBypass) BoneWhite else NeonCyan.copy(alpha = 0.6f),
+            cutSize = 7.dp,
+            testTag = "deck_direct_button"
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.GraphicEq,
+                    contentDescription = null,
+                    tint = if (dspConfig.pureDirectBypass) VoidBlack else NeonCyan,
+                    modifier = Modifier.size(iconSize)
+                )
+                Text(
+                    text = "DIRECT",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = labelSize,
+                        letterSpacing = labelSpacing
+                    ),
+                    color = if (dspConfig.pureDirectBypass) VoidBlack else NeonCyan,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        CyberTacticalButton(
+            onClick = onOpenDspCore,
+            modifier = Modifier
+                .weight(1f)
+                .height(btnHeight),
+            containerColor = PanelElevated,
+            borderColor = CyberYellow.copy(alpha = 0.65f),
+            cutSize = 7.dp,
+            testTag = "deck_open_dsp_button"
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Equalizer,
+                    contentDescription = null,
+                    tint = CyberYellow,
+                    modifier = Modifier.size(iconSize)
+                )
+                Text(
+                    text = "10B EQ",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = labelSize,
+                        letterSpacing = labelSpacing
+                    ),
+                    color = CyberYellow,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
