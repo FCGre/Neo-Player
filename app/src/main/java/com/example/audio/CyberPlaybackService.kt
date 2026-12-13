@@ -260,14 +260,17 @@ class CyberPlaybackService : MediaSessionService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                val baseResult = super.onConnect(session, controller)
-                val sessionCommands = baseResult.availableSessionCommands
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                     .buildUpon()
                     .add(COMMAND_TOGGLE_SHUFFLE)
                     .add(COMMAND_CYCLE_REPEAT)
                     .build()
+                val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                    .buildUpon()
+                    .addAllCommands()
+                    .build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailablePlayerCommands(baseResult.availablePlayerCommands)
+                    .setAvailablePlayerCommands(playerCommands)
                     .setAvailableSessionCommands(sessionCommands)
                     .setMediaButtonPreferences(buildNotificationMediaButtons(player))
                     .build()

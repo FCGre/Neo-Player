@@ -396,142 +396,167 @@ fun VaultScreen(
                     )
                 }
 
-                val searchActive = searchExpanded || searchQuery.isNotEmpty()
-                IconButton(
-                    onClick = {
-                        if (searchExpanded) {
-                            searchQuery = ""
-                            searchExpanded = false
-                        } else {
-                            searchExpanded = true
-                        }
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CutCornerShape(6.dp))
-                        .background(if (searchActive) CyberYellow else PanelElevated)
-                        .border(
-                            1.dp,
-                            if (searchActive) BoneWhite else SteelBorder,
-                            CutCornerShape(6.dp)
-                        )
-                        .testTag("vault_toggle_search_button")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (searchExpanded) Icons.Filled.Close else Icons.Filled.Search,
-                        contentDescription = stringResource(R.string.cd_vault_search),
-                        tint = if (searchActive) VoidBlack else BoneWhite,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                    val searchActive = searchExpanded || searchQuery.isNotEmpty()
+                    val headerBtnShape = CutCornerShape(6.dp)
 
-                Box {
                     IconButton(
-                        onClick = { showVaultActionsMenu = true },
+                        onClick = {
+                            if (searchExpanded) {
+                                searchQuery = ""
+                                searchExpanded = false
+                            } else {
+                                searchExpanded = true
+                            }
+                        },
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CutCornerShape(6.dp))
-                            .background(PanelElevated)
-                            .border(1.dp, CyberYellow.copy(alpha = 0.65f), CutCornerShape(6.dp))
-                            .testTag("vault_actions_menu_button")
+                            .size(48.dp)
+                            .testTag("vault_toggle_search_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = stringResource(R.string.cd_vault_actions),
-                            tint = CyberYellow,
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(headerBtnShape)
+                                .background(if (searchActive) CyberYellow else PanelElevated)
+                                .border(
+                                    1.dp,
+                                    if (searchActive) BoneWhite else SteelBorder,
+                                    headerBtnShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Filled.Close else Icons.Filled.Search,
+                                contentDescription = stringResource(R.string.cd_vault_search),
+                                tint = if (searchActive) VoidBlack else BoneWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
-                    DropdownMenu(
-                        expanded = showVaultActionsMenu,
-                        onDismissRequest = { showVaultActionsMenu = false },
-                        containerColor = ChassisDark
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (hasStoragePermission) "RESCAN STORAGE" else "GRANT STORAGE ACCESS",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = CyberYellow
-                                )
-                            },
-                            leadingIcon = {
+                    Box {
+                        IconButton(
+                            onClick = { showVaultActionsMenu = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("vault_actions_menu_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(headerBtnShape)
+                                    .background(PanelElevated)
+                                    .border(1.dp, CyberYellow.copy(alpha = 0.65f), headerBtnShape),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = null,
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = stringResource(R.string.cd_vault_actions),
                                     tint = CyberYellow,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
-                            },
-                            onClick = {
-                                showVaultActionsMenu = false
-                                onRequestStorageOrRescan()
-                            },
-                            modifier = Modifier.testTag("vault_rescan_storage_button")
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "IMPORT AUDIO / FLAC",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = NeonCyan
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.AudioFile,
-                                    contentDescription = null,
-                                    tint = NeonCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                showVaultActionsMenu = false
-                                onImportFilesClick()
-                            },
-                            modifier = Modifier.testTag("vault_import_files_button")
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "SCAN FOLDER",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = BoneWhite
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.FolderOpen,
-                                    contentDescription = null,
-                                    tint = BoneWhite,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                showVaultActionsMenu = false
-                                onScanFolderClick()
-                            },
-                            modifier = Modifier.testTag("vault_scan_folder_button")
-                        )
-                    }
-                }
+                            }
+                        }
 
-                IconButton(
-                    onClick = onOpenStats,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CutCornerShape(6.dp))
-                        .background(PanelElevated)
-                        .border(1.dp, NeonCyan.copy(alpha = 0.6f), CutCornerShape(6.dp))
-                        .testTag("vault_open_stats_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.BarChart,
-                        contentDescription = "Listening Stats",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
+                        DropdownMenu(
+                            expanded = showVaultActionsMenu,
+                            onDismissRequest = { showVaultActionsMenu = false },
+                            containerColor = ChassisDark
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (hasStoragePermission) "RESCAN STORAGE" else "GRANT STORAGE ACCESS",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = CyberYellow
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        tint = CyberYellow,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showVaultActionsMenu = false
+                                    onRequestStorageOrRescan()
+                                },
+                                modifier = Modifier.testTag("vault_rescan_storage_button")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "IMPORT AUDIO / FLAC",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = NeonCyan
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.AudioFile,
+                                        contentDescription = null,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showVaultActionsMenu = false
+                                    onImportFilesClick()
+                                },
+                                modifier = Modifier.testTag("vault_import_files_button")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "SCAN FOLDER",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = BoneWhite
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.FolderOpen,
+                                        contentDescription = null,
+                                        tint = BoneWhite,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showVaultActionsMenu = false
+                                    onScanFolderClick()
+                                },
+                                modifier = Modifier.testTag("vault_scan_folder_button")
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onOpenStats,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("vault_open_stats_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(headerBtnShape)
+                                .background(PanelElevated)
+                                .border(1.dp, NeonCyan.copy(alpha = 0.6f), headerBtnShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.BarChart,
+                                contentDescription = "Listening Stats",
+                                tint = NeonCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
 
