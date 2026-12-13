@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Zero Player</string>
+    <string name="app_name">Walkman</string>
 
     <!-- Navigation & Tabs -->
     <string name="nav_deck">DECK</string>
@@ -57,9 +57,9 @@
     <string name="cd_settings">Open Settings</string>
 
     <!-- Mechanical Cassette Home Widget -->
-    <string name="widget_description">Zero Player mechanical cassette playback controller</string>
-    <string name="widget_header_tag">ZERO DECK // CASSETTE HUD</string>
-    <string name="widget_default_title">ZERO PLAYER</string>
+    <string name="widget_description">Walkman mechanical cassette playback controller</string>
+    <string name="widget_header_tag">WALKMAN // CASSETTE HUD</string>
+    <string name="widget_default_title">WALKMAN</string>
     <string name="widget_default_artist">TAP DECK TO LOAD</string>
     <string name="widget_default_spec">FLOAT32 DSP</string>
 

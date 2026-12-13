@@ -831,20 +831,14 @@ fun HoloCassetteArtwork(
                 AsyncImage(
                     model = req,
                     contentDescription = stringResource(R.string.cd_album_art),
-                    error = painterResource(
-                        id = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
-                    ),
-                    placeholder = painterResource(
-                        id = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
-                    ),
+                    error = painterResource(id = R.drawable.img_walkman_cover_hd),
+                    placeholder = painterResource(id = R.drawable.img_walkman_cover_hd),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
                 Image(
-                    painter = painterResource(
-                        id = track?.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
-                    ),
+                    painter = painterResource(id = R.drawable.img_walkman_cover_hd),
                     contentDescription = stringResource(R.string.cd_album_art),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

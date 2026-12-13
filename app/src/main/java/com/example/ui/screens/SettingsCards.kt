@@ -945,7 +945,7 @@ internal fun FcgreCreatorSignatureFooter(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CyberBadge(label = "ZERO PLAYER", accentColor = CyberYellow, filled = false)
+                CyberBadge(label = "WALKMAN", accentColor = CyberYellow, filled = false)
                 CyberBadge(label = "64B DSP", accentColor = NeonCyan, filled = false)
                 CyberBadge(label = "TAP PULSE", accentColor = KatanaCrimson, filled = false)
             }

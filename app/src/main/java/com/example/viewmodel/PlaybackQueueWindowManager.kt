@@ -5,6 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import com.example.audio.AudioEngineBus
+import com.example.audio.WalkmanBitmapLoader
 import com.example.model.AudioTrack
 
 /**
@@ -27,9 +28,10 @@ class PlaybackQueueWindowManager {
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
-        track.artworkUri?.let { artStr ->
-            runCatching { artStr.toUri() }.getOrNull()?.let { metadataBuilder.setArtworkUri(it) }
-        }
+        val resolvedArtUri = track.artworkUri
+            ?.let { artStr -> runCatching { artStr.toUri() }.getOrNull() }
+            ?: WalkmanBitmapLoader.DEFAULT_COVER_URI
+        metadataBuilder.setArtworkUri(resolvedArtUri)
         val itemBuilder = MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(track.uri)

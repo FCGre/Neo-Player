@@ -86,15 +86,15 @@ jobs:
         run: |
           gradle :app:assembleDebug -PenableAbiSplits=true --no-daemon --stacktrace
           mkdir -p ci-apks
-          cp "$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -n 1)" ci-apks/ZeroPlayer-debug-arm64-v8a.apk
-          cp "$(ls app/build/outputs/apk/debug/*armeabi-v7a*.apk | head -n 1)" ci-apks/ZeroPlayer-debug-armeabi-v7a.apk
+          cp "$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -n 1)" ci-apks/Walkman-debug-arm64-v8a.apk
+          cp "$(ls app/build/outputs/apk/debug/*armeabi-v7a*.apk | head -n 1)" ci-apks/Walkman-debug-armeabi-v7a.apk
           ls -lh ci-apks/
 
       - name: Upload Standalone V8A Debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: ZeroPlayer-debug-arm64-v8a.apk
-          path: ci-apks/ZeroPlayer-debug-arm64-v8a.apk
+          name: Walkman-debug-arm64-v8a.apk
+          path: ci-apks/Walkman-debug-arm64-v8a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -102,8 +102,8 @@ jobs:
       - name: Upload Standalone V7A Debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: ZeroPlayer-debug-armeabi-v7a.apk
-          path: ci-apks/ZeroPlayer-debug-armeabi-v7a.apk
+          name: Walkman-debug-armeabi-v7a.apk
+          path: ci-apks/Walkman-debug-armeabi-v7a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14

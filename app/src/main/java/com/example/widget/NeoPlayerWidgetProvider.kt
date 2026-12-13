@@ -14,7 +14,7 @@ import com.example.R
 import com.example.audio.CyberPlaybackService
 
 /**
- * Mechanical Cassette Android Home Screen Widget for Neo Player.
+ * Mechanical Cassette Android Home Screen Widget for Walkman.
  * Displays active track metadata, codec/sample-rate spec, and wired Prev / Play-Pause / Next controls.
  */
 class NeoPlayerWidgetProvider : AppWidgetProvider() {
@@ -25,7 +25,7 @@ class NeoPlayerWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-        val title = prefs.getString(KEY_TITLE, "ZERO PLAYER") ?: "ZERO PLAYER"
+        val title = prefs.getString(KEY_TITLE, "WALKMAN") ?: "WALKMAN"
         val artist = prefs.getString(KEY_ARTIST, "TAP DECK TO LOAD") ?: "TAP DECK TO LOAD"
         val spec = prefs.getString(KEY_SPEC, "FLOAT32 DSP") ?: "FLOAT32 DSP"
         val isPlaying = prefs.getBoolean(KEY_PLAYING, false)

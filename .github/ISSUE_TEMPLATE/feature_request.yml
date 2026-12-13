@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Have an idea for **Zero Player**? Share the details below!
+        Have an idea for **Walkman**? Share the details below!
 
   - type: dropdown
     id: area
@@ -34,6 +34,6 @@ body:
     id: proposal
     attributes:
       label: Proposed Solution
-      description: Describe how you envision this working in Zero Player.
+      description: Describe how you envision this working in Walkman.
     validations:
       required: true

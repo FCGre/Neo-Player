@@ -1,12 +1,12 @@
 name: Bug Report
-description: Report an audio, DSP, UI, or hardware issue in Zero Player
+description: Report an audio, DSP, UI, or hardware issue in Walkman
 title: "[BUG] "
 labels: ["bug", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve **Zero Player**! Please fill in the audio and device telemetry below so we can reproduce the issue quickly.
+        Thanks for helping improve **Walkman**! Please fill in the audio and device telemetry below so we can reproduce the issue quickly.
 
   - type: textarea
     id: summary
@@ -23,7 +23,7 @@ body:
       label: Steps to reproduce
       description: Exact steps to trigger the issue.
       placeholder: |
-        1. Open Zero Player and play a track...
+        1. Open Walkman and play a track...
         2. Go to DSP Core / System Config...
         3. Toggle...
     validations:

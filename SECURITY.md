@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest release of **Zero Player**:
+Security fixes are applied to the latest release of **Walkman**:
 
 | Version | Supported |
 | :--- | :--- |

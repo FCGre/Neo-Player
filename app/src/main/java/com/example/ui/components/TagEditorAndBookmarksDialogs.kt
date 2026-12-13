@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.model.AudioTrack
 import com.example.model.TrackBookmark
 import com.example.ui.theme.BoneWhite
@@ -331,18 +333,22 @@ fun TagAndCoverEditorDialog(
                             .border(1.dp, CyberYellow, CutCornerShape(6.dp)),
                         contentAlignment = Alignment.Center
                     ) {
+                        val fallbackCover = painterResource(R.drawable.img_walkman_cover_thumb)
                         if (effectiveArtwork != null) {
                             AsyncImage(
                                 model = effectiveArtwork,
                                 contentDescription = "Track Cover",
                                 contentScale = ContentScale.Crop,
+                                placeholder = fallbackCover,
+                                error = fallbackCover,
                                 modifier = Modifier.matchParentSize()
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Filled.Image,
-                                contentDescription = null,
-                                tint = MutedSteel
+                            Image(
+                                painter = fallbackCover,
+                                contentDescription = "Track Cover",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize()
                             )
                         }
                     }

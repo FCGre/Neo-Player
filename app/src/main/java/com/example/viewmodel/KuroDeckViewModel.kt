@@ -665,7 +665,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             if (mediaController == null || mediaController?.mediaItemCount == 0) {
                 NeoPlayerWidgetProvider.updateAllWidgets(
                     context = context,
-                    title = activeTrack?.title ?: "ZERO PLAYER",
+                    title = activeTrack?.title ?: "WALKMAN",
                     artist = activeTrack?.artist ?: "TAP DECK TO LOAD",
                     spec = activeTrack?.techSpecSummary ?: "FLOAT32 DSP",
                     isPlaying = _uiState.value.isPlaying
@@ -736,7 +736,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 val extracted = DynamicPaletteExtractor.extractFromTrack(
                     context = getApplication(),
                     artworkUri = track.artworkUri,
-                    fallbackResId = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
+                    fallbackResId = track.coverResId ?: R.drawable.img_walkman_cover_notif
                 )
                 if (extracted != null) {
                     _uiState.update { it.copy(dynamicPalette = extracted) }

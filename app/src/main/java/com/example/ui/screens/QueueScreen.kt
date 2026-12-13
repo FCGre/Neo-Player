@@ -198,17 +198,14 @@ fun QueueScreen(
                                     AsyncImage(
                                         model = req,
                                         contentDescription = stringResource(R.string.cd_album_art),
-                                        error = painterResource(
-                                            id = track.coverResId ?: R.drawable.img_cover_neon_rain_1797107785339
-                                        ),
+                                        error = painterResource(id = R.drawable.img_walkman_cover_thumb),
+                                        placeholder = painterResource(id = R.drawable.img_walkman_cover_thumb),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
                                     Image(
-                                        painter = painterResource(
-                                            id = track.coverResId ?: R.drawable.img_cover_neon_rain_1797107785339
-                                        ),
+                                        painter = painterResource(id = R.drawable.img_walkman_cover_thumb),
                                         contentDescription = stringResource(R.string.cd_album_art),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()

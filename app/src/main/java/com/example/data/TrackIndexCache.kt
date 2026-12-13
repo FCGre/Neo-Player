@@ -13,7 +13,7 @@ import kotlin.math.sin
 
 /**
  * Lightweight binary cold-start library index cache (`neo_track_index_v1.bin`).
- * Allows Neo Player to render the full Deck & Vault immediately (<40ms) on eMMC / SD-card devices
+ * Allows Walkman to render the full Deck & Vault immediately (<40ms) on eMMC / SD-card devices
  * before Android's MediaStore finishes its background delta scan.
  */
 object TrackIndexCache {
@@ -23,9 +23,7 @@ object TrackIndexCache {
     private const val MAX_TRACKS = 5000
 
     private val FALLBACK_COVERS = listOf(
-        R.drawable.img_cover_chronos_tape_1797107786283,
-        R.drawable.img_cover_neon_rain_1797107785339,
-        R.drawable.img_cover_chrome_overdrive_1797107786284
+        R.drawable.img_walkman_cover_hd
     )
 
     fun loadCachedTracks(context: Context): List<AudioTrack> {

@@ -814,25 +814,36 @@ fun VaultScreen(
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (group.artworkUri != null && !group.isSmart) {
-                                            val ctx = LocalContext.current
-                                            val req = remember(group.artworkUri) {
-                                                ImageRequest.Builder(ctx)
-                                                    .data(group.artworkUri)
-                                                    .size(160)
-                                                    .build()
+                                        if (!group.isSmart) {
+                                            if (group.artworkUri != null) {
+                                                val ctx = LocalContext.current
+                                                val req = remember(group.artworkUri) {
+                                                    ImageRequest.Builder(ctx)
+                                                        .data(group.artworkUri)
+                                                        .size(160)
+                                                        .build()
+                                                }
+                                                AsyncImage(
+                                                    model = req,
+                                                    contentDescription = null,
+                                                    error = painterResource(id = R.drawable.img_walkman_cover_thumb),
+                                                    placeholder = painterResource(id = R.drawable.img_walkman_cover_thumb),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.img_walkman_cover_thumb),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
                                             }
-                                            AsyncImage(
-                                                model = req,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
                                         } else {
                                             Icon(
-                                                imageVector = if (group.isSmart) Icons.Filled.AutoAwesome else groupIcon,
+                                                imageVector = Icons.Filled.AutoAwesome,
                                                 contentDescription = null,
-                                                tint = if (group.isSmart) NeonCyan else CyberYellow,
+                                                tint = NeonCyan,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
@@ -1218,17 +1229,14 @@ private fun VaultTrackCard(
                     AsyncImage(
                         model = req,
                         contentDescription = stringResource(R.string.cd_album_art),
-                        error = painterResource(
-                            id = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
-                        ),
+                        error = painterResource(id = R.drawable.img_walkman_cover_thumb),
+                        placeholder = painterResource(id = R.drawable.img_walkman_cover_thumb),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Image(
-                        painter = painterResource(
-                            id = track.coverResId ?: R.drawable.img_cover_chronos_tape_1797107786283
-                        ),
+                        painter = painterResource(id = R.drawable.img_walkman_cover_thumb),
                         contentDescription = stringResource(R.string.cd_album_art),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

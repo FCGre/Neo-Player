@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -274,6 +275,7 @@ class CyberPlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setBitmapLoader(CacheBitmapLoader(WalkmanBitmapLoader(this)))
             .setCallback(sessionCallback)
             .setMediaButtonPreferences(buildNotificationMediaButtons(player))
             .build()
@@ -442,7 +444,7 @@ class CyberPlaybackService : MediaSessionService() {
 
     private fun syncHomeWidget(player: ExoPlayer) {
         val meta = player.currentMediaItem?.mediaMetadata
-        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "ZERO PLAYER"
+        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "WALKMAN"
         val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "TAP DECK TO LOAD"
         val t = AudioEngineBus.telemetry.value
         val spec = "${t.activeCodec} // ${t.activeSampleRateHz / 1000}KHZ"

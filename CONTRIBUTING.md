@@ -1,10 +1,10 @@
-# Contributing to Zero Player
+# Contributing to Walkman
 
-Thank you for your interest in contributing to **Zero Player**!
+Thank you for your interest in contributing to **Walkman**!
 
 ## Development Setup
 
-1. **JDK 21** (Temurin / OpenJDK 21) and **Android SDK 36 (minor 1)** are required.
+1. **JDK 21** (Temurin / OpenJDK 21) and **Android SDK 37 (minor 1)** are required.
 2. Copy `.env.example` to `.env` before building locally:
    ```bash
    cp .env.example .env

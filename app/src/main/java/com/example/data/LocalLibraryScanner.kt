@@ -26,9 +26,7 @@ object LocalLibraryScanner {
     )
 
     private val FALLBACK_COVERS = listOf(
-        R.drawable.img_cover_neon_rain_1797107785339,
-        R.drawable.img_cover_chronos_tape_1797107786283,
-        R.drawable.img_cover_chrome_overdrive_1797107786284
+        R.drawable.img_walkman_cover_hd
     )
 
     suspend fun importAudioUris(context: Context, uris: List<Uri>): List<AudioTrack> =

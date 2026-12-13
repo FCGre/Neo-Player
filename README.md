@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/zero-player-banner.svg" alt="Zero Player — Retro-Futuristic Audiophile Music Player by FCGRE" width="100%" />
+  <img src="docs/assets/walkman-banner.svg" alt="Walkman — Retro-Futuristic Audiophile Music Player by FCGRE" width="100%" />
 
   <br />
   <br />
@@ -51,7 +51,7 @@
         <li><strong>Real PCM Waveform Scrubber</strong> with instant seek &amp; double-tap quick-seek step control.</li>
         <li><strong>Dedicated Overlays:</strong> CRT Oscilloscope mode, minimalist Car HUD, Listening Stats, and Synced <code>.lrc</code> Lyrics Terminal.</li>
         <li><strong>Frosted-Glass System Config:</strong> GPU backdrop blur (API 31+), optional CRT scanlines, Keep Screen On, and <strong>FCGRE</strong> PCB plate.</li>
-        <li><strong>Mechanical Cassette Home Widget</strong> for instant lock/home-screen playback control.</li>
+        <li><strong>Mechanical Cassette Home Widget &amp; Rich Media Notification</strong> with dynamic Shuffle/Repeat controls and bespoke multi-resolution fallback cover artwork.</li>
       </ul>
     </td>
   </tr>
@@ -81,7 +81,7 @@
 ## 🔊 DSP Signal Architecture
 
 <div align="center">
-  <img src="docs/assets/dsp-pipeline.svg" alt="Zero Player 32-Bit Float Audio DSP Signal Pipeline" width="100%" />
+  <img src="docs/assets/dsp-pipeline.svg" alt="Walkman 32-Bit Float Audio DSP Signal Pipeline" width="100%" />
 </div>
 
 ---
@@ -92,8 +92,8 @@ Pre-built signed releases are published automatically in the repository's **Rele
 
 | Architecture | File Pattern | Recommended For |
 | :--- | :--- | :--- |
-| **arm64-v8a (V8A)** | `ZeroPlayer-v*-arm64-v8a.apk` | **Recommended** — Modern 64-bit Android smartphones &amp; tablets (2017+). |
-| **armeabi-v7a (V7A)** | `ZeroPlayer-v*-armeabi-v7a.apk` | Older 32-bit Android devices and legacy ARMv7 hardware. |
+| **arm64-v8a (V8A)** | `Walkman-v*-arm64-v8a.apk` | **Recommended** — Modern 64-bit Android smartphones &amp; tablets (2017+). |
+| **armeabi-v7a (V7A)** | `Walkman-v*-armeabi-v7a.apk` | Older 32-bit Android devices and legacy ARMv7 hardware. |
 
 > Each GitHub Release also includes a `SHA256SUMS.txt` file so you can verify APK integrity before installing.
 
@@ -182,5 +182,5 @@ Released under the [MIT License](LICENSE).
 
 <div align="center">
   <br />
-  <sub><strong>ZERO PLAYER</strong> // Engineered by <strong>FCGRE</strong></sub>
+  <sub><strong>WALKMAN</strong> // Engineered by <strong>FCGRE</strong></sub>
 </div>

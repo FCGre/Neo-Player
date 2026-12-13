@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **Zero Player** are documented in this file.
+All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Retro-Futuristic HUD & Overlays:**
   - Crimson & amber Jetpack Compose Material 3 Deck with pixel typography, custom animated heart control, real PCM waveform scrubber, and live FFT spectrum analyzer (`RealTimeFft`) with Peak Hold and tunable sensitivity.
   - Dedicated CRT Oscilloscope overlay, minimalist Car HUD, Listening Stats overlay, Synced `.lrc` Lyrics Terminal, Tag Editor, and Bookmarks.
-  - Mechanical Cassette Home Screen Widget (`widget/`).
+  - Mechanical Cassette Home Screen Widget (`widget/`), rich system media notification controls (Shuffle & Repeat), and bespoke multi-resolution fallback cover artwork across Deck, Notification, Lockscreen, Vault, Queue, Mini-Player, and Tag Editor.
 - **Audiophile Vault & Parsers:**
   - Native FLAC header parser & metadata cache (`FlacHeaderParser`, `FlacMetadataCache`).
   - `.cue` sheet parser (`CueSheetParser`), `.lrc` lyrics parser (`LrcLyricsParser`), and real PCM waveform extractor (`RealWaveformExtractor`).
