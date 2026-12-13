@@ -23,8 +23,7 @@
     <a href="#-dsp-signal-architecture">DSP Architecture</a> &nbsp;•&nbsp;
     <a href="#-downloads-v8a--v7a">Downloads (V8A &amp; V7A)</a> &nbsp;•&nbsp;
     <a href="#-build--release">Build &amp; Release</a> &nbsp;•&nbsp;
-    <a href="#-project-structure">Architecture</a> &nbsp;•&nbsp;
-    <a href="#-معرفی-سریع-فارسی">فارسی</a>
+    <a href="#-project-structure">Architecture</a>
   </p>
 </div>
 
@@ -172,17 +171,6 @@ app/src/main/java/com/example/
 - **Persistence:** Jetpack DataStore Preferences + Local Metadata/Index Caches
 - **Artwork:** Coil Compose
 - **Testing:** JUnit 4, Coroutines Test, Robolectric
-
----
-
-## 🇮🇷 معرفی سریع فارسی
-
-**نئو پلیر (Neo Player)** یک موزیک‌پلیر حرفه‌ای و آدیوفایل برای اندروید با طراحی رترو-فیوچریستیک (قرمز و کهربایی) ساخته **FCGRE** است:
-
-- **موتور پردازش صدای ۳۲ بیتی Float DSP:** اکولایزر پارامتریک ۱۰ بانده، حالت Pure Direct Bypass، گرمای آنالوگ Tape، عرض استریو، کراس‌فید هدفون، محافظ MP3 ISP Guard و لیمیتر بدون کلیپینگ.
-- **پشتیبانی کامل فرمت‌های باکیفیت:** FLAC (با پارس دقیق هدر و بیت‌ریت)، WAV، MP3، OPUS، فایل‌های `.cue` و متن آهنگ همگام `.lrc`.
-- **نمایشگر زنده و تنظیمات حرفه‌ای:** طیف‌سنج زنده FFT با Peak Hold، ویوفرم واقعی PCM، پنل تنظیمات با پس‌زمینه بلور شیشه‌ای، بازخورد لرزشی حرفه‌ای (Pro Haptics)، ویجت کاست مکانیکی و انتخاب سطح سخت‌افزار (`ULTRA` / `BALANCED` / `ECO`).
-- **انتشار خودکار دو نسخه V8A و V7A:** از بخش **Releases** در گیت‌هاب می‌توانید نسخه مناسب دستگاه خود (`arm64-v8a` برای گوشی‌های جدید ۶۴ بیتی یا `armeabi-v7a` برای دستگاه‌های ۳۲ بیتی) را مستقیم دانلود کنید.
 
 ---
 
