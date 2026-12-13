@@ -124,10 +124,16 @@ class CyberDspAudioProcessor(
     private var smoothedPhaseCorr = 1f
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0) {
+            return AudioFormat.NOT_SET
+        }
         val encoding = inputAudioFormat.encoding
-        if (encoding != C.ENCODING_PCM_16BIT &&
+        if (encoding != C.ENCODING_PCM_8BIT &&
+            encoding != C.ENCODING_PCM_16BIT &&
             encoding != C.ENCODING_PCM_24BIT &&
+            encoding != C.ENCODING_PCM_24BIT_BIG_ENDIAN &&
             encoding != C.ENCODING_PCM_32BIT &&
+            encoding != C.ENCODING_PCM_32BIT_BIG_ENDIAN &&
             encoding != C.ENCODING_PCM_FLOAT
         ) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
@@ -180,9 +186,10 @@ class CyberDspAudioProcessor(
         val encoding = inputAudioFormat.encoding
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
         val bytesPerSample = when (encoding) {
+            C.ENCODING_PCM_8BIT -> 1
             C.ENCODING_PCM_16BIT -> 2
-            C.ENCODING_PCM_24BIT -> 3
-            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+            C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 3
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 4
             else -> {
                 inputBuffer.position(inputBuffer.limit())
                 return
@@ -821,6 +828,7 @@ class CyberDspAudioProcessor(
 
     private fun readNormalizedFloat(buf: ByteBuffer, encoding: Int): Float {
         return when (encoding) {
+            C.ENCODING_PCM_8BIT -> (((buf.get().toInt() and 0xFF) - 128).toFloat()) * (1f / 128f)
             C.ENCODING_PCM_16BIT -> buf.short.toFloat() * (1f / 32768f)
             C.ENCODING_PCM_24BIT -> {
                 val b0 = buf.get().toInt() and 0xFF
@@ -829,7 +837,22 @@ class CyberDspAudioProcessor(
                 val sample24 = (b2 shl 16) or (b1 shl 8) or b0
                 sample24.toFloat() * (1f / 8388608f)
             }
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
+                val b2 = buf.get().toInt()
+                val b1 = buf.get().toInt() and 0xFF
+                val b0 = buf.get().toInt() and 0xFF
+                val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                sample24.toFloat() * (1f / 8388608f)
+            }
             C.ENCODING_PCM_32BIT -> buf.int.toFloat() * (1f / 2147483648f)
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> {
+                val b3 = buf.get().toInt()
+                val b2 = buf.get().toInt() and 0xFF
+                val b1 = buf.get().toInt() and 0xFF
+                val b0 = buf.get().toInt() and 0xFF
+                val sample32 = (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
+                sample32.toFloat() * (1f / 2147483648f)
+            }
             C.ENCODING_PCM_FLOAT -> buf.float
             else -> 0f
         }

@@ -93,6 +93,7 @@ fun SettingsScreen(
     telemetryFlow: StateFlow<AudioTelemetry>,
     themeMode: NeoThemeMode,
     hapticStrength: HapticStrength,
+    mechanicalSfxEnabled: Boolean,
     crtScanlinesEnabled: Boolean,
     keepScreenOn: Boolean,
     pauseOnHeadsetDisconnect: Boolean,
@@ -114,6 +115,7 @@ fun SettingsScreen(
     sleepTimerTotalMinFlow: StateFlow<Int?>,
     onSelectThemeMode: (NeoThemeMode) -> Unit,
     onSelectHapticStrength: (HapticStrength) -> Unit,
+    onToggleMechanicalSfx: () -> Unit,
     onToggleCrtScanlines: () -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onSelectPerformanceMode: (PerformanceMode) -> Unit,
@@ -340,6 +342,12 @@ fun SettingsScreen(
                     SettingsProHapticsCard(
                         hapticStrength = hapticStrength,
                         onSelectHapticStrength = onSelectHapticStrength
+                    )
+
+                    // 2b. Walkman Mechanical Cassette Sound Effects Toggle + Foley Preview Pads
+                    SettingsMechanicalSfxCard(
+                        mechanicalSfxEnabled = mechanicalSfxEnabled,
+                        onToggleMechanicalSfx = onToggleMechanicalSfx
                     )
 
                     // 3. Hardware-Adaptive Performance Engine & OEM Battery Protection

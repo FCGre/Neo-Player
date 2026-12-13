@@ -33,6 +33,7 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         HardwareProfile.init(this)
+        com.example.audio.WalkmanSfxEngine.init(this)
     }
 
     override fun newImageLoader(): ImageLoader {

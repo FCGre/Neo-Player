@@ -42,6 +42,9 @@ object AudioEngineBus {
     var hapticStrength: com.example.ui.components.HapticStrength = com.example.ui.components.HapticStrength.MEDIUM
 
     @Volatile
+    var mechanicalSfxEnabled: Boolean = true
+
+    @Volatile
     var pauseOnHeadsetDisconnect: Boolean = true
 
     @Volatile

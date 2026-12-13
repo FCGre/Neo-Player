@@ -134,4 +134,72 @@ class ExampleRobolectricTest {
     assertEquals("Remastered tape", restored[0].comment)
     assertEquals("Various", restored[0].albumArtist)
   }
+
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+  @Test
+  fun `media3 ipc stripped media item uri is restored by cyber playback service`() {
+    val track = com.example.model.AudioTrack(
+      id = "ms_404",
+      title = "Your Painted Death",
+      artist = "Lorien Testard",
+      album = "Expedition 33",
+      uri = "content://media/external/audio/media/404",
+      durationMs = 258_000L,
+      formatLabel = "FLAC",
+      sampleRateHz = 44100,
+      bitDepth = 16,
+      bitrateKbps = 920,
+      isLossless = true
+    )
+    val manager = com.example.viewmodel.PlaybackQueueWindowManager()
+    val built = manager.buildMediaItem(track)
+    // Simulate Media3 MediaController -> MediaSession Binder IPC serialization, which strips localConfiguration!
+    val ipcRoundTripped = androidx.media3.common.MediaItem.fromBundle(built.toBundle())
+    org.junit.Assert.assertNull(ipcRoundTripped.localConfiguration)
+    val resolved = com.example.audio.CyberPlaybackService.resolveMediaItem(ipcRoundTripped)
+    org.junit.Assert.assertNotNull(resolved.localConfiguration)
+    assertEquals(track.uri, resolved.localConfiguration?.uri?.toString())
+  }
+
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+  @Test
+  fun `cyber dsp processor resamples 44100hz pcm16 stereo to 48000hz cleanly`() {
+    val dsp = com.example.audio.CyberDspAudioProcessor(
+      preferFloatOutput = false,
+      targetOutputSampleRateHz = 48000,
+      preferredBlockFrames = 1024
+    )
+    val outFmt = dsp.configure(
+      androidx.media3.common.audio.AudioProcessor.AudioFormat(
+        44100,
+        2,
+        androidx.media3.common.C.ENCODING_PCM_16BIT
+      )
+    )
+    assertEquals(48000, outFmt.sampleRate)
+    assertEquals(2, outFmt.channelCount)
+    dsp.flush()
+
+    val frames = 512
+    val inBuf = java.nio.ByteBuffer.allocateDirect(frames * 4).order(java.nio.ByteOrder.nativeOrder())
+    for (i in 0 until frames) {
+      val s = (kotlin.math.sin(2.0 * Math.PI * 440.0 * i / 44100.0) * 16000.0).toInt().toShort()
+      inBuf.putShort(s)
+      inBuf.putShort(s)
+    }
+    inBuf.flip()
+    dsp.queueInput(inBuf)
+    val outBuf = dsp.output
+    org.junit.Assert.assertTrue("Expected non-empty resampled output", outBuf.remaining() > frames * 4)
+  }
+
+  @Test
+  fun `walkman sfx engine synthesizes non-empty bounded mechanical pcm waveforms`() {
+    for (type in com.example.audio.WalkmanSfxEngine.SfxType.entries) {
+      val pcm = com.example.audio.WalkmanSfxEngine.synthesizePcm(type)
+      org.junit.Assert.assertTrue("Expected samples for $type", pcm.size >= 1000)
+      val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+      org.junit.Assert.assertTrue("Expected audible transient for $type", peak in 1000..32767)
+    }
+  }
 }

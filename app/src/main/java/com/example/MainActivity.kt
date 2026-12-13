@@ -645,6 +645,7 @@ private fun NeoPlayerApp(
                     telemetryFlow = viewModel.telemetry,
                     themeMode = uiState.themeMode,
                     hapticStrength = uiState.hapticStrength,
+                    mechanicalSfxEnabled = uiState.mechanicalSfxEnabled,
                     crtScanlinesEnabled = uiState.crtScanlinesEnabled,
                     keepScreenOn = uiState.keepScreenOn,
                     pauseOnHeadsetDisconnect = uiState.pauseOnHeadsetDisconnect,
@@ -666,6 +667,7 @@ private fun NeoPlayerApp(
                     sleepTimerTotalMinFlow = viewModel.sleepTimerTotalMin,
                     onSelectThemeMode = viewModel::setThemeMode,
                     onSelectHapticStrength = viewModel::setHapticStrength,
+                    onToggleMechanicalSfx = viewModel::toggleMechanicalSfx,
                     onToggleCrtScanlines = viewModel::toggleCrtScanlines,
                     onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
                     onSelectPerformanceMode = viewModel::setPerformanceMode,
@@ -945,6 +947,7 @@ private fun NeoTabContent(
                 isScanning = uiState.isScanning,
                 hasStoragePermission = uiState.hasStoragePermission,
                 statusBanner = uiState.statusBanner,
+                onDismissStatusBanner = viewModel::dismissStatusBanner,
                 onSelectTrack = { track ->
                     viewModel.selectAndPlayTrack(track)
                     onNavigateToTab(KuroTab.DECK)

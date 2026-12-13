@@ -70,4 +70,10 @@
     <string name="notif_repeat_off">Repeat Off</string>
     <string name="notif_repeat_all">Repeat All</string>
     <string name="notif_repeat_one">Repeat One</string>
+
+    <!-- Vault & Mechanical SFX -->
+    <string name="cd_vault_search">Toggle search</string>
+    <string name="cd_vault_actions">Library import and scan actions</string>
+    <string name="settings_mechanical_sfx_title">WALKMAN MECHANICAL SFX</string>
+    <string name="settings_mechanical_sfx_subtitle">Cassette deck Play latch, Stop release &amp; transport clicks</string>
 </resources>

@@ -50,6 +50,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +147,7 @@ fun VaultScreen(
     isScanning: Boolean,
     hasStoragePermission: Boolean,
     statusBanner: String?,
+    onDismissStatusBanner: () -> Unit = {},
     onSelectTrack: (AudioTrack) -> Unit,
     onSelectTrackFromSubset: (List<AudioTrack>, AudioTrack) -> Unit,
     onPlayNext: (AudioTrack) -> Unit,
@@ -162,6 +167,8 @@ fun VaultScreen(
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var showVaultActionsMenu by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf(VaultFilter.ALL) }
     var activeSort by remember { mutableStateOf(VaultSort.RECENT) }
     var browseMode by remember { mutableStateOf(VaultBrowseMode.TRACKS) }
@@ -340,42 +347,180 @@ fun VaultScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val compactWidth = maxWidth < 420.dp
+        val showBannerInVault = statusBanner != null &&
+            !statusBanner.startsWith("PLAYBACK SPEED", ignoreCase = true) &&
+            !statusBanner.startsWith("VISUAL MODE", ignoreCase = true) &&
+            !statusBanner.startsWith("HARDWARE TIER", ignoreCase = true)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
-                .padding(horizontal = if (compactWidth) 10.dp else 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = if (compactWidth) 10.dp else 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            // Streamlined Single-Row Vault Header (Title + Inline Count + 3 Unified Tactical Icons)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.vault_title),
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = if (compactWidth) 18.5.sp else 21.sp
+                        ),
                         color = CyberYellow,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
-                    CyberMarqueeText(
-                        text = stringResource(R.string.vault_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MutedSteel
+                    Text(
+                        text = if (tracks.isNotEmpty()) {
+                            if (losslessCount > 0) {
+                                "${tracks.size} TRACKS  ·  $losslessCount LOSSLESS"
+                            } else {
+                                "${tracks.size} LOCAL TRACKS"
+                            }
+                        } else {
+                            stringResource(R.string.vault_subtitle)
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MutedSteel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                CyberBadge(
-                    label = if (compactWidth) "${tracks.size} TRK" else "${tracks.size} TRK // $losslessCount HIRES",
-                    accentColor = NeonCyan
-                )
+
+                val searchActive = searchExpanded || searchQuery.isNotEmpty()
+                IconButton(
+                    onClick = {
+                        if (searchExpanded) {
+                            searchQuery = ""
+                            searchExpanded = false
+                        } else {
+                            searchExpanded = true
+                        }
+                    },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CutCornerShape(6.dp))
+                        .background(if (searchActive) CyberYellow else PanelElevated)
+                        .border(
+                            1.dp,
+                            if (searchActive) BoneWhite else SteelBorder,
+                            CutCornerShape(6.dp)
+                        )
+                        .testTag("vault_toggle_search_button")
+                ) {
+                    Icon(
+                        imageVector = if (searchExpanded) Icons.Filled.Close else Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.cd_vault_search),
+                        tint = if (searchActive) VoidBlack else BoneWhite,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showVaultActionsMenu = true },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CutCornerShape(6.dp))
+                            .background(PanelElevated)
+                            .border(1.dp, CyberYellow.copy(alpha = 0.65f), CutCornerShape(6.dp))
+                            .testTag("vault_actions_menu_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.cd_vault_actions),
+                            tint = CyberYellow,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showVaultActionsMenu,
+                        onDismissRequest = { showVaultActionsMenu = false },
+                        containerColor = ChassisDark
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (hasStoragePermission) "RESCAN STORAGE" else "GRANT STORAGE ACCESS",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = CyberYellow
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    tint = CyberYellow,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showVaultActionsMenu = false
+                                onRequestStorageOrRescan()
+                            },
+                            modifier = Modifier.testTag("vault_rescan_storage_button")
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "IMPORT AUDIO / FLAC",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = NeonCyan
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.AudioFile,
+                                    contentDescription = null,
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showVaultActionsMenu = false
+                                onImportFilesClick()
+                            },
+                            modifier = Modifier.testTag("vault_import_files_button")
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "SCAN FOLDER",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = BoneWhite
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.FolderOpen,
+                                    contentDescription = null,
+                                    tint = BoneWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showVaultActionsMenu = false
+                                onScanFolderClick()
+                            },
+                            modifier = Modifier.testTag("vault_scan_folder_button")
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onOpenStats,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CutCornerShape(6.dp))
                         .background(PanelElevated)
                         .border(1.dp, NeonCyan.copy(alpha = 0.6f), CutCornerShape(6.dp))
@@ -390,93 +535,37 @@ fun VaultScreen(
                 }
             }
 
-            // Internal Storage Scan / Permission + Manual FLAC/CUE Import Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 6.dp else 8.dp)
-            ) {
+            // Compact permission callout shown ONLY when storage access has not yet been granted
+            if (!hasStoragePermission) {
                 CyberTacticalButton(
                     onClick = onRequestStorageOrRescan,
                     modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
+                        .fillMaxWidth()
+                        .height(38.dp),
                     containerColor = CyberYellow,
                     borderColor = BoneWhite.copy(alpha = 0.7f),
-                    cutSize = 8.dp,
-                    testTag = "vault_rescan_storage_button"
+                    cutSize = 7.dp,
+                    testTag = "vault_grant_storage_banner_button"
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Scan internal storage",
+                            contentDescription = null,
                             tint = VoidBlack,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = when {
-                                hasStoragePermission && compactWidth -> "RESCAN"
-                                hasStoragePermission -> "RESCAN STORAGE"
-                                compactWidth -> "GRANT"
-                                else -> "GRANT STORAGE"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "GRANT AUDIO ACCESS TO SCAN DEVICE",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                             color = VoidBlack,
                             maxLines = 1,
-                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-
-                CyberTacticalButton(
-                    onClick = onImportFilesClick,
-                    modifier = Modifier
-                        .weight(0.65f)
-                        .height(44.dp),
-                    containerColor = PanelElevated,
-                    borderColor = NeonCyan.copy(alpha = 0.7f),
-                    cutSize = 8.dp,
-                    testTag = "vault_import_files_button"
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AudioFile,
-                            contentDescription = stringResource(R.string.cd_import_files),
-                            tint = NeonCyan,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "FLAC",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = NeonCyan,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                CyberTacticalButton(
-                    onClick = onScanFolderClick,
-                    modifier = Modifier.size(44.dp),
-                    containerColor = PanelElevated,
-                    borderColor = SteelBorder,
-                    cutSize = 8.dp,
-                    testTag = "vault_scan_folder_button"
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = stringResource(R.string.cd_import_folder),
-                        tint = BoneWhite,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
 
@@ -484,44 +573,14 @@ fun VaultScreen(
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp),
+                        .height(2.5.dp),
                     color = CyberYellow,
                     trackColor = SteelBorder
                 )
             }
 
-            if (statusBanner != null) {
-                Text(
-                    text = ">> $statusBanner",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NeonCyan,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Browse Mode Strip: TRACKS | ALBUMS | ARTISTS | FOLDERS | PLAYLISTS
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                VaultBrowseMode.entries.forEach { mode ->
-                    val selected = browseMode == mode
-                    VaultFilterChip(
-                        label = mode.label,
-                        selected = selected,
-                        onClick = {
-                            browseMode = mode
-                            selectedGroupKey = null
-                        },
-                        tag = "browse_${mode.name.lowercase()}"
-                    )
-                }
-            }
-
-            if (activeGroup == null) {
+            // Collapsible Search Bar (zero vertical clutter until tapped)
+            AnimatedVisibility(visible = searchExpanded && activeGroup == null) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -566,22 +625,80 @@ fun VaultScreen(
                 )
             }
 
+            // Dismissible library status strip (hides unrelated Deck/Speed/Theme notices)
+            AnimatedVisibility(visible = showBannerInVault) {
+                statusBanner?.let { msg ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp))
+                            .background(PanelElevated.copy(alpha = 0.72f))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.35f), CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp))
+                            .padding(start = 8.dp, end = 2.dp, top = 3.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = ">> $msg",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = NeonCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissStatusBanner,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Dismiss notice",
+                                tint = MutedSteel,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Browse Mode Strip: TRACKS | ALBUMS | ARTISTS | FOLDERS | PLAYLISTS
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VaultBrowseMode.entries.forEach { mode ->
+                    val selected = browseMode == mode
+                    VaultFilterChip(
+                        label = mode.label,
+                        selected = selected,
+                        onClick = {
+                            browseMode = mode
+                            selectedGroupKey = null
+                        },
+                        tag = "browse_${mode.name.lowercase()}"
+                    )
+                }
+            }
+
             if (browseMode == VaultBrowseMode.TRACKS) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     VaultFilter.entries.forEach { filter ->
-                        VaultFilterChip(
+                        VaultSecondaryFilterChip(
                             label = filter.label,
                             selected = activeFilter == filter,
                             onClick = { activeFilter = filter },
                             tag = "filter_${filter.name.lowercase()}"
                         )
                     }
-                    VaultFilterChip(
+                    VaultSecondaryFilterChip(
                         label = "SORT: ${activeSort.label}",
                         selected = activeSort != VaultSort.RECENT,
                         onClick = {
@@ -591,6 +708,11 @@ fun VaultScreen(
                         tag = "vault_sort_cycle"
                     )
                 }
+
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = SteelBorder.copy(alpha = 0.45f)
+                )
 
                 if (filteredTracks.isEmpty()) {
                     VaultEmptyState(hasStoragePermission = hasStoragePermission)
@@ -1172,6 +1294,39 @@ private fun VaultFilterChip(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) VoidBlack else BoneWhite
+        )
+    }
+}
+
+@Composable
+private fun VaultSecondaryFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String
+) {
+    val shape = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
+    Box(
+        modifier = Modifier
+            .height(28.dp)
+            .clip(shape)
+            .background(if (selected) NeonCyan.copy(alpha = 0.2f) else ChassisDark)
+            .border(
+                1.dp,
+                if (selected) NeonCyan else SteelBorder.copy(alpha = 0.7f),
+                shape
+            )
+            .clickable(onClick = onClick)
+            .testTag(tag)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = if (selected) NeonCyan else MutedSteel,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

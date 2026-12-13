@@ -10,7 +10,9 @@ import android.media.AudioTrack
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -61,11 +63,34 @@ class CyberPlaybackService : MediaSessionService() {
         const val ACTION_WIDGET_PLAY_PAUSE = "com.example.neoplayer.action.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "com.example.neoplayer.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.example.neoplayer.action.WIDGET_PREV"
+        const val EXTRA_MEDIA_URI = "com.example.walkman.extra.MEDIA_URI"
 
+        private const val TAG = "WalkmanPlayback"
         private const val ACTION_NOTIF_TOGGLE_SHUFFLE = "com.example.walkman.action.TOGGLE_SHUFFLE"
         private const val ACTION_NOTIF_CYCLE_REPEAT = "com.example.walkman.action.CYCLE_REPEAT"
         private val COMMAND_TOGGLE_SHUFFLE = SessionCommand(ACTION_NOTIF_TOGGLE_SHUFFLE, Bundle.EMPTY)
         private val COMMAND_CYCLE_REPEAT = SessionCommand(ACTION_NOTIF_CYCLE_REPEAT, Bundle.EMPTY)
+
+        /**
+         * Media3 intentionally strips [MediaItem.localConfiguration] (including the audio URI)
+         * when a [androidx.media3.session.MediaController] sends MediaItems across Binder IPC to
+         * a [MediaSession]. Reconstruct the playable URI from [MediaItem.requestMetadata] so
+         * ExoPlayer always receives a valid content/file URI.
+         */
+        internal fun resolveMediaItem(item: MediaItem): MediaItem {
+            if (item.localConfiguration != null) return item
+            val resolvedUri = item.requestMetadata.mediaUri
+                ?: item.requestMetadata.extras?.getString(EXTRA_MEDIA_URI)?.let { raw ->
+                    runCatching { raw.toUri() }.getOrNull()
+                }
+            return if (resolvedUri != null) {
+                item.buildUpon()
+                    .setUri(resolvedUri)
+                    .build()
+            } else {
+                item
+            }
+        }
     }
 
     private var mediaSession: MediaSession? = null
@@ -185,6 +210,7 @@ class CyberPlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                Log.e(TAG, "Playback error [${error.errorCodeName}]: ${error.message}", error)
                 AudioEngineBus.publishCodecInfo(codecLabel = "ERR")
                 consecutiveErrors++
                 if (consecutiveErrors <= 3 && player.hasNextMediaItem()) {
@@ -270,6 +296,28 @@ class CyberPlaybackService : MediaSessionService() {
                     }
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
+            }
+
+            override fun onAddMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>
+            ): ListenableFuture<MutableList<MediaItem>> {
+                val resolved = mediaItems.map(::resolveMediaItem).toMutableList()
+                return Futures.immediateFuture(resolved)
+            }
+
+            override fun onSetMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>,
+                startIndex: Int,
+                startPositionMs: Long
+            ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val resolved = mediaItems.map(::resolveMediaItem)
+                return Futures.immediateFuture(
+                    MediaSession.MediaItemsWithStartPosition(resolved, startIndex, startPositionMs)
+                )
             }
         }
 

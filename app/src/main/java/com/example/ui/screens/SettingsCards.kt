@@ -21,10 +21,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Icon
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.audio.WalkmanSfxEngine
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -242,6 +247,105 @@ internal fun SettingsProHapticsCard(
                     }
                     HapticPreviewChip("THUD", PhosphorAmber, "haptic_test_thud", Modifier.weight(1f)) {
                         haptics.warning()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Walkman / Replaced-inspired mechanical cassette transport sound effects card
+ * with master ON/OFF toggle and live foley audition buttons (PLAY / STOP / PREV / NEXT).
+ */
+@Composable
+internal fun SettingsMechanicalSfxCard(
+    mechanicalSfxEnabled: Boolean,
+    onToggleMechanicalSfx: () -> Unit
+) {
+    val haptics = rememberCyberHaptics()
+
+    CyberPanel(
+        modifier = Modifier.fillMaxWidth(),
+        borderColor = if (mechanicalSfxEnabled) NeonCyan.copy(alpha = 0.65f) else SteelBorder
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (mechanicalSfxEnabled) {
+                        Icons.AutoMirrored.Filled.VolumeUp
+                    } else {
+                        Icons.AutoMirrored.Filled.VolumeOff
+                    },
+                    contentDescription = null,
+                    tint = if (mechanicalSfxEnabled) NeonCyan else MutedSteel,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_mechanical_sfx_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (mechanicalSfxEnabled) NeonCyan else BoneWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_mechanical_sfx_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedSteel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = mechanicalSfxEnabled,
+                    onCheckedChange = {
+                        haptics.heavyToggle()
+                        onToggleMechanicalSfx()
+                    },
+                    modifier = Modifier.testTag("settings_mechanical_sfx_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = VoidBlack,
+                        checkedTrackColor = NeonCyan
+                    )
+                )
+            }
+
+            if (mechanicalSfxEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SFX",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = MutedSteel,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    HapticPreviewChip("PLAY", CyberYellow, "sfx_test_play", Modifier.weight(1f)) {
+                        haptics.transportSnap()
+                        WalkmanSfxEngine.play(WalkmanSfxEngine.SfxType.PLAY_ENGAGE)
+                    }
+                    HapticPreviewChip("STOP", KatanaCrimson, "sfx_test_stop", Modifier.weight(1f)) {
+                        haptics.click()
+                        WalkmanSfxEngine.play(WalkmanSfxEngine.SfxType.STOP_RELEASE)
+                    }
+                    HapticPreviewChip("PREV", NeonCyan, "sfx_test_prev", Modifier.weight(1f)) {
+                        haptics.click()
+                        WalkmanSfxEngine.play(WalkmanSfxEngine.SfxType.SKIP_PREV)
+                    }
+                    HapticPreviewChip("NEXT", PhosphorAmber, "sfx_test_next", Modifier.weight(1f)) {
+                        haptics.click()
+                        WalkmanSfxEngine.play(WalkmanSfxEngine.SfxType.SKIP_NEXT)
                     }
                 }
             }

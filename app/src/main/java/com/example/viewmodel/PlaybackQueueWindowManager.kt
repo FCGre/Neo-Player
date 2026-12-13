@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -7,6 +8,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import com.example.audio.AudioEngineBus
+import com.example.audio.CyberPlaybackService
 import com.example.audio.WalkmanBitmapLoader
 import com.example.model.AudioTrack
 
@@ -18,7 +20,7 @@ import com.example.model.AudioTrack
 class PlaybackQueueWindowManager {
 
     companion object {
-        const val MAX_IPC_PLAYLIST_WINDOW = 150
+        const val MAX_IPC_PLAYLIST_WINDOW = 100
         private const val SLIDE_EDGE_MARGIN = 15
     }
 
@@ -41,9 +43,20 @@ class PlaybackQueueWindowManager {
             ?.let { artStr -> runCatching { artStr.toUri() }.getOrNull() }
             ?: WalkmanBitmapLoader.DEFAULT_COVER_URI
         metadataBuilder.setArtworkUri(resolvedArtUri)
+        val trackUri = runCatching { track.uri.toUri() }.getOrNull()
+        val requestExtras = Bundle().apply {
+            putString(CyberPlaybackService.EXTRA_MEDIA_URI, track.uri)
+        }
+        val requestMetadata = MediaItem.RequestMetadata.Builder()
+            .apply {
+                if (trackUri != null) setMediaUri(trackUri)
+            }
+            .setExtras(requestExtras)
+            .build()
         val itemBuilder = MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(track.uri)
+            .setRequestMetadata(requestMetadata)
             .setMediaMetadata(metadataBuilder.build())
         if (track.isCueChapter) {
             val clipBuilder = MediaItem.ClippingConfiguration.Builder()

@@ -23,6 +23,7 @@ import com.example.audio.AudioEngineBus
 import com.example.audio.CyberPlaybackService
 import com.example.audio.OutputDeviceProfiler
 import com.example.audio.RealTimeFft
+import com.example.audio.WalkmanSfxEngine
 import com.example.data.KuroDeckPreferences
 import com.example.data.LocalLibraryScanner
 import com.example.data.LrcLyricsParser
@@ -87,6 +88,7 @@ data class KuroDeckUiState(
     val activeLyrics: List<LyricLine> = emptyList(),
     val hapticsEnabled: Boolean = true,
     val hapticStrength: com.example.ui.components.HapticStrength = com.example.ui.components.HapticStrength.MEDIUM,
+    val mechanicalSfxEnabled: Boolean = true,
     val crtScanlinesEnabled: Boolean = true,
     val keepScreenOn: Boolean = false,
     val pauseOnHeadsetDisconnect: Boolean = true,
@@ -234,7 +236,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
         override fun onPlayerError(error: PlaybackException) {
             _uiState.update {
-                it.copy(statusBanner = "UNREADABLE AUDIO FILE // SKIPPING")
+                it.copy(statusBanner = "AUDIO ERR // ${error.errorCodeName}")
             }
         }
     }
@@ -399,6 +401,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     playlists = savedPlaylists,
                     hapticsEnabled = savedAppSettings.hapticStrength != com.example.ui.components.HapticStrength.OFF,
                     hapticStrength = savedAppSettings.hapticStrength,
+                    mechanicalSfxEnabled = savedAppSettings.mechanicalSfxEnabled,
                     crtScanlinesEnabled = savedAppSettings.crtScanlinesEnabled,
                     keepScreenOn = savedAppSettings.keepScreenOn,
                     pauseOnHeadsetDisconnect = savedAppSettings.pauseOnHeadsetDisconnect,
@@ -557,6 +560,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 hapticsEnabled = true,
                 hapticStrength = defaults.hapticStrength,
+                mechanicalSfxEnabled = defaults.mechanicalSfxEnabled,
                 crtScanlinesEnabled = defaults.crtScanlinesEnabled,
                 keepScreenOn = defaults.keepScreenOn,
                 pauseOnHeadsetDisconnect = defaults.pauseOnHeadsetDisconnect,
@@ -581,6 +585,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private fun syncAppSettingsToBus(settings: com.example.data.AppSettings) {
         AudioEngineBus.hapticsEnabled = settings.hapticStrength != com.example.ui.components.HapticStrength.OFF
         AudioEngineBus.hapticStrength = settings.hapticStrength
+        AudioEngineBus.mechanicalSfxEnabled = settings.mechanicalSfxEnabled
         AudioEngineBus.pauseOnHeadsetDisconnect = settings.pauseOnHeadsetDisconnect
         AudioEngineBus.autoResumeOnHeadsetConnect = settings.autoResumeOnHeadsetConnect
         AudioEngineBus.hardwareOffloadEnabled = settings.hardwareOffloadEnabled
@@ -605,7 +610,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             visualizerPeakHold = s.visualizerPeakHold,
             visualizerSensitivity = s.visualizerSensitivity,
             hideShortClips = s.hideShortClips,
-            seekStepSeconds = s.seekStepSeconds
+            seekStepSeconds = s.seekStepSeconds,
+            mechanicalSfxEnabled = s.mechanicalSfxEnabled
         )
     }
 
@@ -619,6 +625,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 hapticsEnabled = next.hapticStrength != com.example.ui.components.HapticStrength.OFF,
                 hapticStrength = next.hapticStrength,
+                mechanicalSfxEnabled = next.mechanicalSfxEnabled,
                 crtScanlinesEnabled = next.crtScanlinesEnabled,
                 keepScreenOn = next.keepScreenOn,
                 pauseOnHeadsetDisconnect = next.pauseOnHeadsetDisconnect,
@@ -640,6 +647,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun setHapticStrength(strength: com.example.ui.components.HapticStrength) {
         updateAppSettings { it.copy(hapticStrength = strength) }
+    }
+
+    fun toggleMechanicalSfx() {
+        val enabling = !_uiState.value.mechanicalSfxEnabled
+        updateAppSettings { it.copy(mechanicalSfxEnabled = enabling) }
+        if (enabling) {
+            WalkmanSfxEngine.switchClick()
+        }
     }
 
     fun toggleCrtScanlines() {
@@ -1085,7 +1100,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val prevFullIdx = queue.indexOfFirst { it.id == _uiState.value.currentTrackId }
         val direction = if (prevFullIdx < 0 || targetFullIdx >= prevFullIdx) 1 else -1
 
+        WalkmanSfxEngine.playEngage()
         AudioEngineBus.sleepFadeGain = 1.0f
+        AudioEngineBus.crossfadeGain = 1.0f
         AudioEngineBus.publishCodecInfo(
             codecLabel = track.formatLabel,
             sampleRateHz = track.sampleRateHz,
@@ -1318,6 +1335,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
         val controller = activeControllerOrNull()
         if (controller == null) {
+            WalkmanSfxEngine.playEngage()
             pendingPlayOnConnect = true
             pendingPlayTrackId = state.currentTrackId ?: queue.first().id
             connectMediaSession(forceReconnect = true)
@@ -1327,10 +1345,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val activelyPlaying = controller.isPlaying ||
             (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)
         if (activelyPlaying) {
+            WalkmanSfxEngine.stopRelease()
             controller.pause()
             return
         }
 
+        WalkmanSfxEngine.playEngage()
         AudioEngineBus.sleepFadeGain = 1.0f
         AudioEngineBus.crossfadeGain = 1.0f
         applyPlaybackParameters(AudioEngineBus.currentConfigSnapshot)
@@ -1372,6 +1392,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val queue = state.queueTracks.ifEmpty { state.tracks }
         if (queue.isEmpty()) return
+        WalkmanSfxEngine.skipNext()
         val controller = activeControllerOrNull()
         if (controller == null) {
             pendingPlayOnConnect = true
@@ -1392,6 +1413,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             controller.seekToDefaultPosition(0)
         }
         AudioEngineBus.sleepFadeGain = 1.0f
+        AudioEngineBus.crossfadeGain = 1.0f
         if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
         controller.play()
     }
@@ -1400,6 +1422,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val queue = state.queueTracks.ifEmpty { state.tracks }
         if (queue.isEmpty()) return
+        WalkmanSfxEngine.skipPrevious()
         val controller = activeControllerOrNull()
         if (controller == null) {
             pendingPlayOnConnect = true
@@ -1422,6 +1445,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             controller.seekToDefaultPosition(controller.mediaItemCount - 1)
         }
         AudioEngineBus.sleepFadeGain = 1.0f
+        AudioEngineBus.crossfadeGain = 1.0f
         if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
         controller.play()
     }
@@ -1445,12 +1469,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleShuffle() {
+        WalkmanSfxEngine.switchClick()
         val next = !_uiState.value.shuffleEnabled
         _uiState.update { it.copy(shuffleEnabled = next) }
         activeControllerOrNull()?.shuffleModeEnabled = next
     }
 
     fun cycleRepeatMode() {
+        WalkmanSfxEngine.switchClick()
         val cur = activeControllerOrNull()?.repeatMode ?: _uiState.value.repeatMode
         val next = when (cur) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -1609,12 +1635,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     // --- 32-Bit Float DSP Controls (instant audio update, debounced disk I/O) ---
 
     fun togglePureDirect() {
+        WalkmanSfxEngine.switchClick()
         dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
             it.copy(pureDirectBypass = !it.pureDirectBypass)
         }
     }
 
     fun toggleEqEnabled() {
+        WalkmanSfxEngine.switchClick()
         dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
             it.copy(eqEnabled = !it.eqEnabled)
         }
@@ -1639,6 +1667,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectPreset(preset: EqPreset) {
+        WalkmanSfxEngine.switchClick()
         dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
             it.copy(
                 pureDirectBypass = false,
@@ -1716,11 +1745,16 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resetPlaybackSpeed() {
+        WalkmanSfxEngine.switchClick()
         val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) { current ->
             current.copy(playbackSpeed = 1.0f, playbackPitch = 1.0f, chronosActive = false)
         }
         applyPlaybackParameters(updated)
         _uiState.update { it.copy(statusBanner = "PLAYBACK SPEED // 1.00X NORMAL") }
+    }
+
+    fun dismissStatusBanner() {
+        _uiState.update { it.copy(statusBanner = null) }
     }
 
     fun resetDspFlat() {

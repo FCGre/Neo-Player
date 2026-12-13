@@ -37,7 +37,8 @@ data class AppSettings(
     val visualizerPeakHold: Boolean = true,
     val visualizerSensitivity: Float = 1.0f,
     val hideShortClips: Boolean = false,
-    val seekStepSeconds: Int = 10
+    val seekStepSeconds: Int = 10,
+    val mechanicalSfxEnabled: Boolean = true
 )
 
 private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
@@ -80,6 +81,7 @@ class KuroDeckPreferences(private val context: Context) {
         val VISUALIZER_SENSITIVITY = floatPreferencesKey("viz_sensitivity")
         val HIDE_SHORT_CLIPS = booleanPreferencesKey("lib_hide_short_clips")
         val SEEK_STEP_SECONDS = intPreferencesKey("pb_seek_step_sec")
+        val MECHANICAL_SFX_ENABLED = booleanPreferencesKey("aud_mechanical_sfx_enabled")
         val PERFORMANCE_MODE = stringPreferencesKey("hw_performance_mode")
         val THEME_MODE_ID = stringPreferencesKey("neo_theme_mode_id")
         val IMPORTED_URIS = stringSetPreferencesKey("imported_audio_uris")
@@ -160,7 +162,8 @@ class KuroDeckPreferences(private val context: Context) {
             visualizerPeakHold = prefs[Keys.VISUALIZER_PEAK_HOLD] ?: true,
             visualizerSensitivity = (prefs[Keys.VISUALIZER_SENSITIVITY] ?: 1.0f).coerceIn(0.6f, 1.5f),
             hideShortClips = prefs[Keys.HIDE_SHORT_CLIPS] ?: false,
-            seekStepSeconds = (prefs[Keys.SEEK_STEP_SECONDS] ?: 10).coerceIn(5, 30)
+            seekStepSeconds = (prefs[Keys.SEEK_STEP_SECONDS] ?: 10).coerceIn(5, 30),
+            mechanicalSfxEnabled = prefs[Keys.MECHANICAL_SFX_ENABLED] ?: true
         )
     }
 
@@ -257,6 +260,7 @@ class KuroDeckPreferences(private val context: Context) {
             prefs[Keys.VISUALIZER_SENSITIVITY] = settings.visualizerSensitivity
             prefs[Keys.HIDE_SHORT_CLIPS] = settings.hideShortClips
             prefs[Keys.SEEK_STEP_SECONDS] = settings.seekStepSeconds
+            prefs[Keys.MECHANICAL_SFX_ENABLED] = settings.mechanicalSfxEnabled
         }
     }
 
