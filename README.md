@@ -93,8 +93,8 @@ Pre-built signed releases are published automatically in the repository's **Rele
 
 | Architecture | File Pattern | Recommended For |
 | :--- | :--- | :--- |
-| **arm64-v8a (V8A)** | `Walkman-v*-arm64-v8a.apk` | **Recommended** — Modern 64-bit Android smartphones &amp; tablets (2017+). |
-| **armeabi-v7a (V7A)** | `Walkman-v*-armeabi-v7a.apk` | Older 32-bit Android devices and legacy ARMv7 hardware. |
+| **arm64-v8a ** | `Walkman-v*-arm64-v8a.apk` | **Recommended** — Modern 64-bit Android smartphones &amp; tablets (2017+). |
+| **armeabi-v7a ** | `Walkman-v*-armeabi-v7a.apk` | Older 32-bit Android devices and legacy ARMv7 hardware. |
 
 > Each GitHub Release also includes a `SHA256SUMS.txt` file so you can verify APK integrity before installing.
 
@@ -148,7 +148,7 @@ This repository includes two ready-to-use GitHub Actions workflows:
 1. **Continuous Integration (`.github/workflows/ci.yml`)** — Runs on every push to `main` and every Pull Request: executes the JVM/Robolectric unit test suite and builds two separate standalone debug `.apk` artifacts (`arm64-v8a` and `armeabi-v7a`).
 2. **Release APKs (`.github/workflows/release-apk.yml`)** — Automatically builds and publishes two separate signed standalone `.apk` files (`arm64-v8a` and `armeabi-v7a`) + `SHA256SUMS.txt` whenever you:
    - Push a semantic version tag (`git tag v1.1.0 && git push origin v1.1.0`), **or**
-   - Trigger **Release APKs (V8A & V7A)** manually from the **Actions** tab.
+   - Trigger **Release APKs (V8a & V7a)** manually from the **Actions** tab.
 
 <details>
 <summary><strong>Optional: Using Your Own Persistent Release Keystore in GitHub Actions</strong></summary>
