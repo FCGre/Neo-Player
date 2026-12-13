@@ -97,7 +97,8 @@ fun DspConsoleScreen(
     onTapeWarmthChange: (Float) -> Unit,
     onCrossfeedChange: (Float) -> Unit,
     onToggleLimiter: () -> Unit,
-    onToggleChronos: () -> Unit,
+    onOpenSpeedPicker: () -> Unit,
+    onResetSpeed: () -> Unit,
     onSpeedChange: (Float) -> Unit,
     onPitchChange: (Float) -> Unit,
     onResetFlat: () -> Unit,
@@ -457,11 +458,13 @@ fun DspConsoleScreen(
                 }
             }
 
-            // Katana Zero CHRONOS Time-Dilation Engine
+            // User-Selectable Playback Speed & Pitch Engine
+            val customSpeedOrPitch = abs(dspConfig.playbackSpeed - 1.0f) > 0.01f ||
+                abs(dspConfig.playbackPitch - 1.0f) > 0.01f
             CyberPanel(
                 modifier = Modifier.fillMaxWidth(),
-                borderColor = if (dspConfig.chronosActive) KatanaCrimson else SteelBorder,
-                glowAccent = if (dspConfig.chronosActive) KatanaCrimson else null
+                borderColor = if (customSpeedOrPitch) KatanaCrimson else SteelBorder,
+                glowAccent = if (customSpeedOrPitch) KatanaCrimson else null
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -474,35 +477,88 @@ fun DspConsoleScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.dsp_chronos_section),
+                                text = stringResource(R.string.dsp_speed_section),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = KatanaCrimson,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Real-time ExoPlayer speed & pitch time-warp",
+                                text = "Custom selectable speed (0.25x–2.50x) & pitch shift",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedSteel,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (customSpeedOrPitch) {
+                            CyberBadge(
+                                label = "RESET",
+                                accentColor = NeonCyan,
+                                filled = false,
+                                modifier = Modifier
+                                    .clickable {
+                                        haptics.click()
+                                        onResetSpeed()
+                                    }
+                                    .testTag("dsp_speed_reset_badge")
+                            )
+                        }
                         CyberBadge(
-                            label = if (dspConfig.chronosActive) "ENGAGED" else "STANDBY",
+                            label = "EXACT",
                             accentColor = KatanaCrimson,
-                            filled = dspConfig.chronosActive,
+                            filled = customSpeedOrPitch,
                             modifier = Modifier
-                                .clickable { onToggleChronos() }
-                                .testTag("dsp_chronos_toggle")
+                                .clickable {
+                                    haptics.click()
+                                    onOpenSpeedPicker()
+                                }
+                                .testTag("dsp_speed_exact_button")
                         )
+                    }
+
+                    // Quick Speed Preset Strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val quickSpeeds = listOf(0.50f, 0.75f, 0.90f, 1.00f, 1.25f, 1.50f, 2.00f)
+                        val chipShape = CutCornerShape(4.dp)
+                        quickSpeeds.forEach { sp ->
+                            val selected = abs(dspConfig.playbackSpeed - sp) < 0.015f
+                            val chipAccent = if (abs(sp - 1.0f) < 0.01f) CyberYellow else KatanaCrimson
+                            Box(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(chipShape)
+                                    .background(if (selected) chipAccent else PanelElevated)
+                                    .border(1.dp, if (selected) BoneWhite else SteelBorder, chipShape)
+                                    .clickable {
+                                        haptics.heavyToggle()
+                                        onSpeedChange(sp)
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("dsp_speed_preset_${String.format(Locale.US, "%.2f", sp)}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%.2fX", sp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) VoidBlack else BoneWhite,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
 
                     DspSliderRow(
                         title = stringResource(R.string.dsp_speed),
                         valueText = String.format(Locale.US, "%.2fX", dspConfig.playbackSpeed),
-                        value = dspConfig.playbackSpeed,
-                        valueRange = 0.5f..1.75f,
+                        value = dspConfig.playbackSpeed.coerceIn(0.25f, 2.50f),
+                        valueRange = 0.25f..2.50f,
                         accent = KatanaCrimson,
                         enabled = true,
                         onValueChange = onSpeedChange,
@@ -512,9 +568,9 @@ fun DspConsoleScreen(
                     DspSliderRow(
                         title = stringResource(R.string.dsp_pitch),
                         valueText = String.format(Locale.US, "%.2fX", dspConfig.playbackPitch),
-                        value = dspConfig.playbackPitch,
-                        valueRange = 0.5f..1.5f,
-                        accent = KatanaCrimson,
+                        value = dspConfig.playbackPitch.coerceIn(0.50f, 2.00f),
+                        valueRange = 0.50f..2.00f,
+                        accent = NeonCyan,
                         enabled = true,
                         onValueChange = onPitchChange,
                         tag = "dsp_pitch_slider"

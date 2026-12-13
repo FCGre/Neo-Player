@@ -734,7 +734,7 @@ class CyberDspAudioProcessor(
             val pathLabel = when {
                 config.pureDirectBypass && outputFloat -> "DIRECT FLOAT32"
                 config.pureDirectBypass -> "PURE DIRECT"
-                config.chronosActive -> "CHRONOS DSP"
+                abs(config.playbackSpeed - 1.0f) > 0.01f -> String.format(java.util.Locale.US, "SPEED %.2fX", config.playbackSpeed)
                 config.parametricEnabled -> "AUTOEQ + F32"
                 config.replayGainEnabled -> "FLOAT32 + RG"
                 outputFloat -> "HI-RES FLOAT32"

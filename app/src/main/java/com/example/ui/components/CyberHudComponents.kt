@@ -924,7 +924,7 @@ fun HoloCassetteArtwork(
                 )
                 if (chronosActive) {
                     CyberBadge(
-                        label = "CHRONOS",
+                        label = "VARISPEED",
                         accentColor = KatanaCrimson,
                         filled = true
                     )

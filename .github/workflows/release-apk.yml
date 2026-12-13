@@ -7,14 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Semantic version tag (e.g. v1.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.1.0'
         type: string
       release_name:
         description: 'Release title'
         required: false
-        default: 'Walkman v1.0.0'
+        default: 'Walkman v1.1.0'
         type: string
 
 permissions:

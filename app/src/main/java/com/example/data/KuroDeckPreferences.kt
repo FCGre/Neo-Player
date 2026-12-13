@@ -65,6 +65,8 @@ class KuroDeckPreferences(private val context: Context) {
         val PARAMETRIC_ENABLED = booleanPreferencesKey("dsp_parametric_enabled")
         val AUTO_EQ_PROFILE_ID = stringPreferencesKey("dsp_auto_eq_profile_id")
         val PARAMETRIC_BANDS_RAW = stringPreferencesKey("dsp_parametric_bands_raw")
+        val PLAYBACK_SPEED = floatPreferencesKey("dsp_playback_speed")
+        val PLAYBACK_PITCH = floatPreferencesKey("dsp_playback_pitch")
         val HAPTICS_ENABLED = booleanPreferencesKey("ui_haptics_enabled")
         val HAPTIC_STRENGTH = stringPreferencesKey("ui_haptic_strength")
         val CRT_SCANLINES_ENABLED = booleanPreferencesKey("ui_crt_scanlines_enabled")
@@ -108,6 +110,9 @@ class KuroDeckPreferences(private val context: Context) {
             ?.takeIf { it.size == 5 }
             ?: DspConfig.DEFAULT_PARAMETRIC_BANDS
 
+        val savedSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.25f, 2.5f)
+        val savedPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
+
         DspConfig(
             pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: false,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
@@ -121,6 +126,9 @@ class KuroDeckPreferences(private val context: Context) {
             replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: false,
             replayGainTargetDb = prefs[Keys.REPLAY_GAIN_TARGET_DB] ?: -14.0f,
             autoDeviceProfiles = prefs[Keys.AUTO_DEVICE_PROFILES] ?: true,
+            playbackSpeed = savedSpeed,
+            playbackPitch = savedPitch,
+            chronosActive = kotlin.math.abs(savedSpeed - 1.0f) > 0.01f,
             channelBalance = prefs[Keys.CHANNEL_BALANCE] ?: 0f,
             monoDownmix = prefs[Keys.MONO_DOWNMIX] ?: false,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
@@ -223,6 +231,8 @@ class KuroDeckPreferences(private val context: Context) {
             prefs[Keys.PARAMETRIC_ENABLED] = config.parametricEnabled
             prefs[Keys.AUTO_EQ_PROFILE_ID] = config.autoEqProfileId
             prefs[Keys.PARAMETRIC_BANDS_RAW] = serializeParametricBands(config.parametricBands)
+            prefs[Keys.PLAYBACK_SPEED] = config.playbackSpeed
+            prefs[Keys.PLAYBACK_PITCH] = config.playbackPitch
         }
     }
 

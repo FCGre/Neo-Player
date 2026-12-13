@@ -104,6 +104,7 @@ import com.example.ui.components.CrtScanlineOverlay
 import com.example.ui.components.CyberMarqueeText
 import com.example.ui.components.CyberPanel
 import com.example.ui.components.LyricsTerminalSheet
+import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.ReplacedTacticalNavBar
 import com.example.ui.components.TacticalNavItem
 import com.example.ui.components.TagAndCoverEditorDialog
@@ -220,6 +221,7 @@ private fun NeoPlayerApp(
     var showSettingsOverlay by rememberSaveable { mutableStateOf(false) }
     var showAbBookmarksDialog by rememberSaveable { mutableStateOf(false) }
     var showSleepDialog by rememberSaveable { mutableStateOf(false) }
+    var showSpeedDialog by rememberSaveable { mutableStateOf(false) }
     var pendingLrcTrackId by remember { mutableStateOf<String?>(null) }
     var editingTagsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var pickedTagCoverUri by remember { mutableStateOf<String?>(null) }
@@ -439,6 +441,7 @@ private fun NeoPlayerApp(
                                 onOpenCarHud = { showCarHudOverlay = true },
                                 onOpenStats = { showStatsOverlay = true },
                                 onOpenSleepTimer = { showSleepDialog = true },
+                                onOpenSpeedPicker = { showSpeedDialog = true },
                                 onOpenSettings = { showSettingsOverlay = true },
                                 onEditTrackTags = { track ->
                                     pickedTagCoverUri = null
@@ -510,6 +513,7 @@ private fun NeoPlayerApp(
                                 onOpenCarHud = { showCarHudOverlay = true },
                                 onOpenStats = { showStatsOverlay = true },
                                 onOpenSleepTimer = { showSleepDialog = true },
+                                onOpenSpeedPicker = { showSpeedDialog = true },
                                 onOpenSettings = { showSettingsOverlay = true },
                                 onEditTrackTags = { track ->
                                     pickedTagCoverUri = null
@@ -718,13 +722,14 @@ private fun NeoPlayerApp(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    onSave = { title, artist, album, coverUri ->
+                    onSave = { title, artist, album, coverUri, clearCover ->
                         viewModel.saveTagOverride(
                             trackId = targetTrack.id,
                             title = title,
                             artist = artist,
                             album = album,
-                            customArtworkUri = coverUri
+                            customArtworkUri = coverUri,
+                            clearCover = clearCover
                         )
                         editingTagsTrack = null
                         pickedTagCoverUri = null
@@ -738,6 +743,18 @@ private fun NeoPlayerApp(
                         editingTagsTrack = null
                         pickedTagCoverUri = null
                     }
+                )
+            }
+
+            // Precision User-Selectable Playback Speed & Pitch Dialog
+            if (showSpeedDialog) {
+                PlaybackSpeedDialog(
+                    currentSpeed = dspConfig.playbackSpeed,
+                    currentPitch = dspConfig.playbackPitch,
+                    onSpeedChange = viewModel::updateSpeed,
+                    onPitchChange = viewModel::updatePitch,
+                    onReset = viewModel::resetPlaybackSpeed,
+                    onDismiss = { showSpeedDialog = false }
                 )
             }
 
@@ -842,6 +859,7 @@ private fun NeoTabContent(
     onOpenCarHud: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenSpeedPicker: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditTrackTags: (AudioTrack) -> Unit,
     onImportAutoEq: () -> Unit,
@@ -891,7 +909,8 @@ private fun NeoTabContent(
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleFavorite = viewModel::toggleFavorite,
-                    onToggleChronos = viewModel::toggleChronos,
+                    onOpenSpeedPicker = onOpenSpeedPicker,
+                    onEditCurrentTrackTags = onEditTrackTags,
                     onTogglePureDirect = viewModel::togglePureDirect,
                     onOpenDspCore = { onNavigateToTab(KuroTab.DSP) },
                     onOpenScope = onOpenScope,
@@ -961,7 +980,8 @@ private fun NeoTabContent(
                 onTapeWarmthChange = viewModel::updateTapeWarmth,
                 onCrossfeedChange = viewModel::updateCrossfeed,
                 onToggleLimiter = viewModel::toggleSoftClipLimiter,
-                onToggleChronos = viewModel::toggleChronos,
+                onOpenSpeedPicker = onOpenSpeedPicker,
+                onResetSpeed = viewModel::resetPlaybackSpeed,
                 onSpeedChange = viewModel::updateSpeed,
                 onPitchChange = viewModel::updatePitch,
                 onResetFlat = viewModel::resetDspFlat,
@@ -981,6 +1001,7 @@ private fun NeoTabContent(
                 },
                 onMoveQueueItem = viewModel::moveQueueItem,
                 onRemoveFromQueue = viewModel::removeFromQueue,
+                onEditTrackTags = onEditTrackTags,
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeatMode,
                 modifier = Modifier.padding(bottom = nonDeckBottomPad)

@@ -2,7 +2,29 @@
 
 All notable changes to **Walkman** are documented in this file.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
+
+## [1.1.0] - 2026-12-13
+
+### Added
+- **User-Selectable Playback Speed & Pitch Picker (`0.25x` – `2.50x`):**
+  - Replaced the fixed `CHRONOS` toggle with a dedicated **SPEED** control on the Deck and DSP Core opening a precision speed picker dialog (`PlaybackSpeedDialog`).
+  - Supports quick preset chips (`0.50x` – `2.00x`), `±0.05x` fine steppers, continuous precision slider, direct exact numeric entry, pitch-shift control (`0.50x` – `2.00x`), one-tap `1.00x` reset, and DataStore persistence across sessions.
+- **Instant Cold-Start Library Cache & Silent Background Auto-Rescan:**
+  - Hydrates the previously scanned track library immediately on launch from the local binary index cache so tracks are ready to play without waiting.
+  - Automatically runs a silent background delta re-scan for newly added or removed audio files without interrupting active playback or flashing blocking scan banners.
+- **Expanded Song Metadata & Persistent Cover Art Editor:**
+  - Accessible directly from the main **Deck** (`EDIT TAGS` utility chip), **Audio Vault**, and **Signal Queue**.
+  - Edit track **Title**, **Artist**, **Album**, pick custom cover art via the zero-permission Android Photo Picker (`PickVisualMedia`), or switch back to Walkman's bespoke cassette cover (`USE WALKMAN COVER`).
+  - Locally copies and downscales custom covers into persistent app storage and refreshes Deck, Vault, Queue, Home Widget, and System Media Notification metadata immediately without stopping playback.
+- **Strict Semantic Versioning Convention:**
+  - Established `MAJOR.MINOR.PATCH` versioning (`v1.1.0`, `versionCode = 10100`).
+
+### Fixed
+- **Play Button & MediaSession Reconnection Reliability:**
+  - Added automatic `MediaController` disconnect detection, on-demand reconnection, and pending Play/Track/Skip action queuing so tapping Play works reliably on cold start, after background service teardown, at `STATE_ENDED`, or after playback errors.
+  - Prevented background library scans from resetting or pausing active playback.
+  - Fixed `embedded_art://` URI resolution in `WalkmanBitmapLoader` for system media notifications and lockscreen artwork.
 
 ## [1.0.0] - 2026-12-13
 

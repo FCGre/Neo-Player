@@ -286,20 +286,29 @@ private fun LoopActionChip(
 
 /**
  * Tag & Cover Art Editor Dialog using zero-permission Android Photo Picker callback.
+ * Allows editing title, artist, album, picking a persistent custom cover image, or
+ * clearing cover art back to Walkman's bespoke cassette deck cover.
  */
 @Composable
 fun TagAndCoverEditorDialog(
     track: AudioTrack,
     pickedCoverUri: String?,
     onPickCoverArt: () -> Unit,
-    onSave: (title: String, artist: String, album: String, artworkUri: String?) -> Unit,
+    onSave: (title: String, artist: String, album: String, artworkUri: String?, clearCover: Boolean) -> Unit,
     onResetOriginal: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
-    val effectiveArtwork = pickedCoverUri ?: track.artworkUri
+    var clearCoverRequested by remember(track.id) { mutableStateOf(false) }
+
+    // If user picks a brand new photo after tapping "Use Default", show the newly picked photo
+    val effectiveArtwork = when {
+        pickedCoverUri != null && !clearCoverRequested -> pickedCoverUri
+        clearCoverRequested -> null
+        else -> track.artworkUri
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = CyberYellow,
@@ -316,7 +325,16 @@ fun TagAndCoverEditorDialog(
         titleContentColor = CyberYellow,
         textContentColor = BoneWhite,
         title = {
-            Text("TAG & COVER EDITOR", style = MaterialTheme.typography.headlineSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("TRACK INFO & COVER", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = track.techSpecSummary,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = NeonCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -327,10 +345,10 @@ fun TagAndCoverEditorDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(76.dp)
                             .clip(CutCornerShape(6.dp))
                             .background(PanelSlate)
-                            .border(1.dp, CyberYellow, CutCornerShape(6.dp)),
+                            .border(1.2.dp, CyberYellow, CutCornerShape(6.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         val fallbackCover = painterResource(R.drawable.img_walkman_cover_thumb)
@@ -346,7 +364,7 @@ fun TagAndCoverEditorDialog(
                         } else {
                             Image(
                                 painter = fallbackCover,
-                                contentDescription = "Track Cover",
+                                contentDescription = "Walkman Default Cover",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.matchParentSize()
                             )
@@ -358,8 +376,13 @@ fun TagAndCoverEditorDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         CyberTacticalButton(
-                            onClick = onPickCoverArt,
-                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            onClick = {
+                                clearCoverRequested = false
+                                onPickCoverArt()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp),
                             borderColor = NeonCyan,
                             testTag = "tag_pick_cover_button"
                         ) {
@@ -369,21 +392,33 @@ fun TagAndCoverEditorDialog(
                                 color = NeonCyan
                             )
                         }
-                        Text(
-                            text = "SAVED NON-DESTRUCTIVELY IN LOCAL META VAULT",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                            color = MutedSteel
-                        )
+                        CyberTacticalButton(
+                            onClick = { clearCoverRequested = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp),
+                            containerColor = if (clearCoverRequested) KatanaCrimson.copy(alpha = 0.22f) else PanelElevated,
+                            borderColor = if (clearCoverRequested) KatanaCrimson else SteelBorder,
+                            testTag = "tag_clear_cover_button"
+                        ) {
+                            Text(
+                                text = if (clearCoverRequested) "DEFAULT COVER ACTIVE" else "USE WALKMAN COVER",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = if (clearCoverRequested) KatanaCrimson else MutedSteel
+                            )
+                        }
                     }
                 }
 
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("TITLE") },
+                    label = { Text("TRACK TITLE") },
                     singleLine = true,
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth().testTag("tag_title_input")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_title_input")
                 )
                 OutlinedTextField(
                     value = artist,
@@ -391,7 +426,9 @@ fun TagAndCoverEditorDialog(
                     label = { Text("ARTIST") },
                     singleLine = true,
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth().testTag("tag_artist_input")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_artist_input")
                 )
                 OutlinedTextField(
                     value = album,
@@ -399,13 +436,28 @@ fun TagAndCoverEditorDialog(
                     label = { Text("ALBUM") },
                     singleLine = true,
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth().testTag("tag_album_input")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_album_input")
+                )
+                Text(
+                    text = "APPLIES INSTANTLY TO DECK, VAULT, WIDGET & MEDIA NOTIFICATION",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                    color = MutedSteel
                 )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(title, artist, album, effectiveArtwork) },
+                onClick = {
+                    onSave(
+                        title,
+                        artist,
+                        album,
+                        if (clearCoverRequested) null else pickedCoverUri,
+                        clearCoverRequested
+                    )
+                },
                 modifier = Modifier.testTag("tag_save_button")
             ) {
                 Text("SAVE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
@@ -413,7 +465,10 @@ fun TagAndCoverEditorDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onResetOriginal) {
+                TextButton(
+                    onClick = onResetOriginal,
+                    modifier = Modifier.testTag("tag_reset_button")
+                ) {
                     Text("RESET", color = KatanaCrimson, style = MaterialTheme.typography.labelLarge)
                 }
                 TextButton(onClick = onDismiss) {

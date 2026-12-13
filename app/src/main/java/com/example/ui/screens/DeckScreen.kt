@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -125,7 +126,8 @@ fun DeckScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onToggleChronos: () -> Unit,
+    onOpenSpeedPicker: () -> Unit,
+    onEditCurrentTrackTags: (AudioTrack) -> Unit,
     onTogglePureDirect: () -> Unit,
     onOpenDspCore: () -> Unit,
     onOpenScope: () -> Unit,
@@ -184,12 +186,14 @@ fun DeckScreen(
                         onOpenSettings = onOpenSettings
                     )
                     DeckHudUtilityStrip(
+                        hasTrack = currentTrack != null,
                         hasLyrics = hasLyrics,
                         hasAbOrBookmarks = loopPointAMs != null || trackBookmarkPositionsMs.isNotEmpty(),
                         sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
                         compactHeight = true,
                         onOpenScope = onOpenScope,
                         onOpenLyrics = onOpenLyrics,
+                        onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
                         onOpenAbBookmarks = onOpenAbBookmarks,
                         onOpenCarHud = onOpenCarHud,
                         onOpenStats = onOpenStats,
@@ -264,7 +268,7 @@ fun DeckScreen(
                         dspConfig = dspConfig,
                         compactWidth = false,
                         compactHeight = true,
-                        onToggleChronos = onToggleChronos,
+                        onOpenSpeedPicker = onOpenSpeedPicker,
                         onTogglePureDirect = onTogglePureDirect,
                         onOpenDspCore = onOpenDspCore
                     )
@@ -295,12 +299,14 @@ fun DeckScreen(
 
                 // 2. Horizontally Scrollable Tactical HUD Utility Strip (zero crowding on Note 10)
                 DeckHudUtilityStrip(
+                    hasTrack = currentTrack != null,
                     hasLyrics = hasLyrics,
                     hasAbOrBookmarks = loopPointAMs != null || trackBookmarkPositionsMs.isNotEmpty(),
                     sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
                     compactHeight = isCompactHeight,
                     onOpenScope = onOpenScope,
                     onOpenLyrics = onOpenLyrics,
+                    onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
                     onOpenAbBookmarks = onOpenAbBookmarks,
                     onOpenCarHud = onOpenCarHud,
                     onOpenStats = onOpenStats,
@@ -379,7 +385,7 @@ fun DeckScreen(
                     dspConfig = dspConfig,
                     compactWidth = isCompactWidth,
                     compactHeight = isCompactHeight,
-                    onToggleChronos = onToggleChronos,
+                    onOpenSpeedPicker = onOpenSpeedPicker,
                     onTogglePureDirect = onTogglePureDirect,
                     onOpenDspCore = onOpenDspCore
                 )
@@ -516,12 +522,14 @@ private fun DeckHeaderCodecSubtitle(
 
 @Composable
 private fun DeckHudUtilityStrip(
+    hasTrack: Boolean,
     hasLyrics: Boolean,
     hasAbOrBookmarks: Boolean,
     sleepTimerRemainingMsFlow: StateFlow<Long?>,
     compactHeight: Boolean,
     onOpenScope: () -> Unit,
     onOpenLyrics: () -> Unit,
+    onEditTags: () -> Unit,
     onOpenAbBookmarks: () -> Unit,
     onOpenCarHud: () -> Unit,
     onOpenStats: () -> Unit,
@@ -542,6 +550,17 @@ private fun DeckHudUtilityStrip(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (hasTrack) {
+            DeckHudUtilityChip(
+                label = "EDIT TAGS",
+                icon = Icons.Filled.Edit,
+                accentColor = CyberYellow,
+                highlighted = false,
+                height = stripHeight,
+                testTag = "deck_edit_tags_button",
+                onClick = onEditTags
+            )
+        }
         DeckHudUtilityChip(
             label = "SCOPE",
             icon = Icons.AutoMirrored.Filled.ShowChart,
@@ -891,9 +910,10 @@ private fun DeckFftPanel(
                 .firstOrNull { it.id == dspConfig.eqPresetId }
                 ?.name
                 ?: if (dspConfig.eqPresetId == "custom") "CUSTOM" else null
+            val customSpeedActive = kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
             val engineStatusLabel = when {
                 dspConfig.pureDirectBypass -> "PURE DIRECT"
-                dspConfig.chronosActive -> "CHRONOS DSP"
+                customSpeedActive -> String.format(Locale.US, "SPEED %.2fX", dspConfig.playbackSpeed)
                 !compactWidth && dspConfig.eqEnabled && activePresetName != null -> "DSP // $activePresetName"
                 else -> telemetry.processingPath
             }
@@ -1122,7 +1142,7 @@ private fun DeckQuickSwitchesRow(
     dspConfig: DspConfig,
     compactWidth: Boolean,
     compactHeight: Boolean,
-    onToggleChronos: () -> Unit,
+    onOpenSpeedPicker: () -> Unit,
     onTogglePureDirect: () -> Unit,
     onOpenDspCore: () -> Unit
 ) {
@@ -1131,6 +1151,7 @@ private fun DeckQuickSwitchesRow(
     val labelSize = if (compactWidth) 12.5.sp else 14.5.sp
     val labelSpacing = if (compactWidth) 0.3.sp else 0.85.sp
     val iconSize = if (compactWidth) 14.dp else 15.dp
+    val customSpeedActive = kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1139,16 +1160,16 @@ private fun DeckQuickSwitchesRow(
         CyberTacticalButton(
             onClick = {
                 haptics.heavyToggle()
-                onToggleChronos()
+                onOpenSpeedPicker()
             },
             modifier = Modifier
                 .weight(1f)
                 .height(btnHeight),
-            containerColor = if (dspConfig.chronosActive) KatanaCrimson else PanelElevated,
-            borderColor = if (dspConfig.chronosActive) BoneWhite else KatanaCrimson.copy(alpha = 0.6f),
+            containerColor = if (customSpeedActive) KatanaCrimson else PanelElevated,
+            borderColor = if (customSpeedActive) BoneWhite else KatanaCrimson.copy(alpha = 0.6f),
             cutSize = 7.dp,
             enableDefaultHaptic = false,
-            testTag = "deck_chronos_button"
+            testTag = "deck_speed_button"
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1158,20 +1179,20 @@ private fun DeckQuickSwitchesRow(
                 Icon(
                     imageVector = Icons.Filled.Speed,
                     contentDescription = null,
-                    tint = if (dspConfig.chronosActive) VoidBlack else KatanaCrimson,
+                    tint = if (customSpeedActive) VoidBlack else KatanaCrimson,
                     modifier = Modifier.size(iconSize)
                 )
                 Text(
-                    text = when {
-                        dspConfig.chronosActive && compactWidth -> "0.65X"
-                        dspConfig.chronosActive -> "0.65X ON"
-                        else -> stringResource(R.string.deck_chronos_label)
+                    text = if (customSpeedActive) {
+                        String.format(Locale.US, "%.2fX", dspConfig.playbackSpeed)
+                    } else {
+                        stringResource(R.string.deck_speed_label)
                     },
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = labelSize,
                         letterSpacing = labelSpacing
                     ),
-                    color = if (dspConfig.chronosActive) VoidBlack else KatanaCrimson,
+                    color = if (customSpeedActive) VoidBlack else KatanaCrimson,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis

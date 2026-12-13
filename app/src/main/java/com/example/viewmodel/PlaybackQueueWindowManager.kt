@@ -50,15 +50,21 @@ class PlaybackQueueWindowManager {
         tracks: List<AudioTrack>,
         startTrackId: String?,
         autoPlay: Boolean,
-        startPositionMs: Long = 0L
+        startPositionMs: Long = 0L,
+        forceReset: Boolean = false
     ) {
-        if (controller == null || tracks.isEmpty()) return
+        if (controller == null || !controller.isConnected || tracks.isEmpty()) return
 
         val fullIndex = tracks.indexOfFirst { it.id == startTrackId }.coerceAtLeast(0)
         val windowTracks = computeWindow(tracks, fullIndex)
         val newIds = windowTracks.map { it.id }
 
-        if (activeWindowIds == newIds && controller.currentMediaItem?.mediaId == startTrackId && !autoPlay) {
+        if (!forceReset &&
+            activeWindowIds == newIds &&
+            controller.mediaItemCount == newIds.size &&
+            controller.currentMediaItem?.mediaId == startTrackId &&
+            !autoPlay
+        ) {
             return
         }
 
@@ -70,6 +76,37 @@ class PlaybackQueueWindowManager {
         controller.prepare()
         if (autoPlay) {
             AudioEngineBus.sleepFadeGain = 1.0f
+            AudioEngineBus.crossfadeGain = 1.0f
+            controller.play()
+        }
+    }
+
+    /**
+     * Updates a single track's live Media3 MediaMetadata (title, artist, album, cover art) inside
+     * the active playlist window so system notifications & lockscreen refresh immediately without
+     * stopping or stuttering playback.
+     */
+    fun updateTrackMetadataInWindow(
+        controller: MediaController?,
+        updatedTrack: AudioTrack
+    ) {
+        if (controller == null || !controller.isConnected) return
+        val winIdx = activeWindowIds.indexOf(updatedTrack.id)
+        if (winIdx < 0 || winIdx >= controller.mediaItemCount) return
+        val updatedItem = buildMediaItem(updatedTrack)
+        val isCurrent = controller.currentMediaItemIndex == winIdx
+        if (!isCurrent) {
+            controller.replaceMediaItem(winIdx, updatedItem)
+            return
+        }
+        // Replacing current item while preserving exact position & play state refreshes notification metadata immediately
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        val shouldPlay = controller.isPlaying || controller.playWhenReady
+        controller.replaceMediaItem(winIdx, updatedItem)
+        if (pos > 0L) {
+            controller.seekTo(winIdx, pos)
+        }
+        if (shouldPlay && !controller.isPlaying) {
             controller.play()
         }
     }

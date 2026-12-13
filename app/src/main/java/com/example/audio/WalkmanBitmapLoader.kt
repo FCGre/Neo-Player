@@ -65,8 +65,13 @@ class WalkmanBitmapLoader(context: Context) : BitmapLoader {
     private fun loadFromUri(uri: Uri): Bitmap? {
         return runCatching {
             when (uri.scheme?.lowercase()) {
-                "embeddedart" -> {
-                    val encoded = uri.toString().removePrefix("embeddedart://")
+                "embedded_art", "embeddedart" -> {
+                    val raw = uri.toString()
+                    val encoded = when {
+                        raw.startsWith("embedded_art://", ignoreCase = true) -> raw.substring("embedded_art://".length)
+                        raw.startsWith("embeddedart://", ignoreCase = true) -> raw.substring("embeddedart://".length)
+                        else -> raw.substringAfter("://")
+                    }
                     val audioUri = Uri.decode(encoded).toUri()
                     val retriever = MediaMetadataRetriever()
                     try {

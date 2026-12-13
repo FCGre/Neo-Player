@@ -62,8 +62,8 @@ class CyberPlaybackService : MediaSessionService() {
         const val ACTION_WIDGET_NEXT = "com.example.neoplayer.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.example.neoplayer.action.WIDGET_PREV"
 
-        private const val ACTION_NOTIF_TOGGLE_SHUFFLE = "com.example.zeroplayer.action.TOGGLE_SHUFFLE"
-        private const val ACTION_NOTIF_CYCLE_REPEAT = "com.example.zeroplayer.action.CYCLE_REPEAT"
+        private const val ACTION_NOTIF_TOGGLE_SHUFFLE = "com.example.walkman.action.TOGGLE_SHUFFLE"
+        private const val ACTION_NOTIF_CYCLE_REPEAT = "com.example.walkman.action.CYCLE_REPEAT"
         private val COMMAND_TOGGLE_SHUFFLE = SessionCommand(ACTION_NOTIF_TOGGLE_SHUFFLE, Bundle.EMPTY)
         private val COMMAND_CYCLE_REPEAT = SessionCommand(ACTION_NOTIF_CYCLE_REPEAT, Bundle.EMPTY)
     }
@@ -317,10 +317,12 @@ class CyberPlaybackService : MediaSessionService() {
     }
 
     private fun canUseHardwareOffload(cfg: com.example.model.DspConfig): Boolean {
-        // Offload only when enabled in Settings, Pure Direct bypass is active, and no software speed/crossfade/fine-volume scaling is needed
+        // Offload only when enabled in Settings, Pure Direct bypass is active, speed/pitch are unity, and no software gain/crossfade is needed
+        val unityTempo = kotlin.math.abs(cfg.playbackSpeed - 1.0f) < 0.01f &&
+            kotlin.math.abs(cfg.playbackPitch - 1.0f) < 0.01f
         return AudioEngineBus.hardwareOffloadEnabled &&
             cfg.pureDirectBypass &&
-            !cfg.chronosActive &&
+            unityTempo &&
             cfg.crossfadeSeconds == 0 &&
             cfg.fineVolumeGain >= 0.99f &&
             !cfg.skipSilenceEnabled &&
@@ -396,7 +398,11 @@ class CyberPlaybackService : MediaSessionService() {
                     player.pause()
                 } else {
                     AudioEngineBus.sleepFadeGain = 1.0f
-                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    if (player.playbackState == Player.STATE_ENDED) {
+                        player.seekTo(0L)
+                    } else if (player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                    }
                     player.play()
                 }
                 player?.let { syncHomeWidget(it) }

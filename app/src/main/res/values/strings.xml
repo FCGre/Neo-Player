@@ -8,7 +8,7 @@
     <string name="nav_queue">QUEUE</string>
 
     <!-- Deck Screen -->
-    <string name="deck_chronos_label">CHRONOS</string>
+    <string name="deck_speed_label">SPEED</string>
     <string name="cd_play">Play track</string>
     <string name="cd_pause">Pause track</string>
     <string name="cd_previous">Previous track</string>
@@ -16,6 +16,7 @@
     <string name="cd_shuffle">Toggle shuffle mode</string>
     <string name="cd_repeat">Cycle repeat mode</string>
     <string name="cd_favorite">Toggle favorite</string>
+    <string name="cd_edit_tags">Edit track metadata and cover</string>
     <string name="cd_album_art">Album cover artwork</string>
     <string name="cd_import_files">Import audio files</string>
     <string name="cd_import_folder">Scan audio folder</string>
@@ -37,7 +38,7 @@
     <string name="dsp_pure_direct_desc">Route lossless PCM straight to DAC without DSP coloring</string>
     <string name="dsp_eq_section">10-BAND PARAMETRIC MATRIX</string>
     <string name="dsp_dynamics_section">ANALOG STAGE &amp; SPATIAL FIELD</string>
-    <string name="dsp_chronos_section">CHRONOS TIME-DILATION</string>
+    <string name="dsp_speed_section">PLAYBACK SPEED &amp; PITCH</string>
     <string name="dsp_preamp">PRE-AMP GAIN</string>
     <string name="dsp_stereo_width">STEREO FIELD WIDTH</string>
     <string name="dsp_tape_warmth">TAPE SATURATION</string>

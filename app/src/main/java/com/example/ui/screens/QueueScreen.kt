@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Repeat
@@ -71,6 +72,7 @@ fun QueueScreen(
     onJumpToTrack: (AudioTrack) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
+    onEditTrackTags: (AudioTrack) -> Unit = {},
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     modifier: Modifier = Modifier
@@ -250,11 +252,24 @@ fun QueueScreen(
                                 }
                             }
 
-                            // Compact Mechanical Reorder Up / Down + Remove Controls
+                            // Compact Mechanical Edit / Reorder Up / Down + Remove Controls
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
+                                IconButton(
+                                    onClick = { onEditTrackTags(track) },
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("queue_edit_tags_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Edit,
+                                        contentDescription = stringResource(R.string.cd_edit_tags),
+                                        tint = NeonCyan.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                                 IconButton(
                                     onClick = { onMoveQueueItem(index, index - 1) },
                                     enabled = index > 0,

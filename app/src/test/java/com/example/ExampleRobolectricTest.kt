@@ -71,4 +71,24 @@ class ExampleRobolectricTest {
     assertEquals(24, cached?.bitDepth)
     assertEquals(-4.2f, cached?.replayGainDb)
   }
+
+  @Test
+  fun `cyber playback service initializes media session without throwing`() {
+    val controller = org.robolectric.Robolectric.buildService(
+      com.example.audio.CyberPlaybackService::class.java
+    ).create()
+    val service = controller.get()
+    org.junit.Assert.assertNotNull(service)
+    controller.destroy()
+  }
+
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+  @Test
+  fun `walkman bitmap loader resolves default cover uri`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val loader = com.example.audio.WalkmanBitmapLoader(context)
+    val bitmap = loader.loadBitmap(com.example.audio.WalkmanBitmapLoader.DEFAULT_COVER_URI).get()
+    org.junit.Assert.assertNotNull(bitmap)
+    org.junit.Assert.assertTrue(bitmap.width > 0 && bitmap.height > 0)
+  }
 }

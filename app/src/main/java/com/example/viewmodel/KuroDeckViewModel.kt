@@ -136,8 +136,17 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     // Event-driven playback signal so the position polling loop fully suspends (0% CPU) when paused
     private val playbackRunningSignal = MutableStateFlow(false)
 
+    companion object {
+        const val CLEAR_ARTWORK_SENTINEL = "walkman://clear-cover"
+        private const val MAX_CUSTOM_COVER_PX = 720
+    }
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
+    private var isConnectingController: Boolean = false
+    private var pendingPlayOnConnect: Boolean = false
+    private var pendingPlayTrackId: String? = null
+    private var pendingSkipDelta: Int = 0
     private val idleDecayFft = RealTimeFft()
     private var lastPersistedPositionMs: Long = 0L
     private var lastPositionSaveMs: Long = 0L
@@ -149,6 +158,17 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private var waveformJob: Job? = null
     private var losslessInspectJob: Job? = null
 
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            if (mediaController === controller) {
+                mediaController = null
+            }
+            isConnectingController = false
+            playbackRunningSignal.value = false
+            _uiState.update { it.copy(isPlaying = false) }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playbackRunningSignal.value = isPlaying
@@ -157,6 +177,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: return
                 lastPersistedPositionMs = pos
                 viewModelScope.launch { prefs.saveLastPositionMs(pos) }
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val ctrl = mediaController ?: return
+            val effectivePlaying = ctrl.isPlaying || (playWhenReady && ctrl.playbackState == Player.STATE_BUFFERING)
+            if (_uiState.value.isPlaying != effectivePlaying) {
+                _uiState.update { it.copy(isPlaying = effectivePlaying) }
             }
         }
 
@@ -240,29 +268,66 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         return ContextCompat.checkSelfPermission(app, perm) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun connectMediaSession() {
+    private fun connectMediaSession(forceReconnect: Boolean = false) {
+        val existing = mediaController
+        if (!forceReconnect && existing != null && existing.isConnected) return
+        if (isConnectingController && !forceReconnect) return
+
+        if (forceReconnect) {
+            existing?.removeListener(playerListener)
+            mediaController = null
+            controllerFuture?.let { MediaController.releaseFuture(it) }
+            controllerFuture = null
+        }
+
+        isConnectingController = true
         val context = getApplication<Application>()
         val token = SessionToken(context, ComponentName(context, CyberPlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        val future = MediaController.Builder(context, token)
+            .setListener(controllerListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener(
             {
+                isConnectingController = false
                 try {
                     val controller = future.get()
                     mediaController = controller
                     controller.addListener(playerListener)
-                    controller.repeatMode = Player.REPEAT_MODE_ALL
+                    controller.repeatMode = _uiState.value.repeatMode
+                    controller.shuffleModeEnabled = _uiState.value.shuffleEnabled
                     applyPlaybackParameters(AudioEngineBus.currentConfigSnapshot)
 
                     val state = _uiState.value
-                    if (state.queueTracks.isNotEmpty() && controller.mediaItemCount == 0) {
+                    val activeQueue = state.queueTracks.ifEmpty { state.tracks }
+                    val wantAutoPlay = pendingPlayOnConnect || pendingPlayTrackId != null
+                    val targetTrackId = pendingPlayTrackId ?: state.currentTrackId
+                    val skipDelta = pendingSkipDelta
+                    pendingPlayOnConnect = false
+                    pendingPlayTrackId = null
+                    pendingSkipDelta = 0
+
+                    if (activeQueue.isNotEmpty() && (controller.mediaItemCount == 0 || wantAutoPlay)) {
+                        val startPos = if (wantAutoPlay && targetTrackId != state.currentTrackId) 0L else _playbackPositionMs.value
                         queueWindow.syncWindow(
                             controller = controller,
-                            tracks = state.queueTracks,
-                            startTrackId = state.currentTrackId,
-                            autoPlay = false,
-                            startPositionMs = _playbackPositionMs.value
+                            tracks = activeQueue,
+                            startTrackId = targetTrackId,
+                            autoPlay = wantAutoPlay,
+                            startPositionMs = startPos,
+                            forceReset = wantAutoPlay && (controller.mediaItemCount == 0 || controller.currentMediaItem?.mediaId != targetTrackId)
                         )
+                        if (wantAutoPlay && !controller.isPlaying) {
+                            AudioEngineBus.sleepFadeGain = 1.0f
+                            AudioEngineBus.crossfadeGain = 1.0f
+                            if (controller.playbackState == Player.STATE_ENDED) {
+                                controller.seekTo(0L)
+                            } else if (controller.playbackState == Player.STATE_IDLE) {
+                                controller.prepare()
+                            }
+                            controller.play()
+                        }
+                        if (skipDelta > 0) skipNext() else if (skipDelta < 0) skipPrevious()
                     } else if (controller.currentMediaItem != null) {
                         val curId = controller.currentMediaItem?.mediaId
                         val pos = controller.currentPosition.coerceAtLeast(0L)
@@ -282,10 +347,20 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                         track?.let { refreshActiveTrackAssets(it) }
                     }
                 } catch (_: Exception) {
+                    mediaController = null
+                    pendingPlayOnConnect = false
+                    pendingPlayTrackId = null
+                    pendingSkipDelta = 0
+                    _uiState.update { it.copy(statusBanner = "AUDIO ENGINE RECONNECTING // TAP PLAY") }
                 }
             },
             ContextCompat.getMainExecutor(context)
         )
+    }
+
+    private fun activeControllerOrNull(): MediaController? {
+        val ctrl = mediaController
+        return if (ctrl != null && ctrl.isConnected) ctrl else null
     }
 
     private fun bootstrapLibraryAndPreferences() {
@@ -342,29 +417,29 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             // Cold-start fast path: hydrate Deck & Vault instantly from binary disk index (<40ms)
-            if (checkAudioPermission(context)) {
-                val cachedTracks = withContext(Dispatchers.IO) {
-                    com.example.data.TrackIndexCache.loadCachedTracks(context)
+            // so the user sees their last scanned library and can press Play immediately,
+            // followed by a silent background auto-rescan for newly added/removed audio files.
+            var loadedFromCache = false
+            val cachedTracks = withContext(Dispatchers.IO) {
+                com.example.data.TrackIndexCache.loadCachedTracks(context)
+            }
+            if (cachedTracks.isNotEmpty() && _uiState.value.tracks.isEmpty()) {
+                val savedFavs = prefs.favoriteIdsFlow.first()
+                val lastId = prefs.lastTrackIdFlow.first()
+                val lastPos = prefs.lastPositionMsFlow.first()
+                val filteredCache = if (savedAppSettings.hideShortClips) {
+                    cachedTracks.filter { it.durationMs >= 30_000L }
+                } else {
+                    cachedTracks
                 }
-                if (cachedTracks.isNotEmpty() && _uiState.value.tracks.isEmpty()) {
-                    val savedFavs = prefs.favoriteIdsFlow.first()
-                    val lastId = prefs.lastTrackIdFlow.first()
-                    val lastPos = prefs.lastPositionMsFlow.first()
-                    val filteredCache = if (savedAppSettings.hideShortClips) {
-                        cachedTracks.filter { it.durationMs >= 30_000L }
-                    } else {
-                        cachedTracks
-                    }
-                    val patched = filteredCache.map { t ->
-                        val ov = savedTagOverrides[t.id]
-                        t.copy(
-                            isFavorite = t.id in savedFavs,
-                            title = ov?.title?.takeIf { s -> s.isNotBlank() } ?: t.title,
-                            artist = ov?.artist?.takeIf { s -> s.isNotBlank() } ?: t.artist,
-                            album = ov?.album?.takeIf { s -> s.isNotBlank() } ?: t.album,
-                            artworkUri = ov?.customArtworkUri ?: t.artworkUri
-                        )
-                    }
+                val patched = filteredCache.map { t ->
+                    applyTagOverride(
+                        track = t.copy(isFavorite = t.id in savedFavs),
+                        override = savedTagOverrides[t.id]
+                    )
+                }
+                if (patched.isNotEmpty()) {
+                    loadedFromCache = true
                     val active = patched.firstOrNull { it.id == lastId } ?: patched.firstOrNull()
                     val pos = if (savedAppSettings.resumeLastPosition && active != null && active.id == lastId) {
                         lastPos.coerceIn(0L, (active.durationMs - 1500L).coerceAtLeast(0L))
@@ -377,14 +452,58 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                             queueTracks = patched,
                             currentTrackId = active?.id,
                             currentTrack = active,
-                            durationMs = active?.durationMs ?: 0L
+                            durationMs = active?.durationMs ?: 0L,
+                            isScanning = false
                         )
+                    }
+                    if (active != null) {
+                        AudioEngineBus.publishCodecInfo(
+                            codecLabel = active.formatLabel,
+                            sampleRateHz = active.sampleRateHz,
+                            channels = active.channels,
+                            replayGainDb = active.replayGainDb
+                        )
+                        refreshActiveTrackAssets(active)
+                        NeoPlayerWidgetProvider.updateAllWidgets(
+                            context = context,
+                            title = active.title,
+                            artist = active.artist,
+                            spec = active.techSpecSummary,
+                            isPlaying = _uiState.value.isPlaying
+                        )
+                    }
+                    val ctrl = activeControllerOrNull()
+                    if (ctrl != null && ctrl.mediaItemCount == 0) {
+                        queueWindow.syncWindow(
+                            controller = ctrl,
+                            tracks = patched,
+                            startTrackId = active?.id,
+                            autoPlay = pendingPlayOnConnect,
+                            startPositionMs = pos
+                        )
+                        pendingPlayOnConnect = false
                     }
                 }
             }
 
-            refreshDeviceLibrary()
+            // Silent background auto-rescan when cached tracks are already ready on deck
+            refreshDeviceLibrary(silentBackground = loadedFromCache)
         }
+    }
+
+    private fun applyTagOverride(track: AudioTrack, override: TrackTagOverride?): AudioTrack {
+        if (override == null) return track
+        val resolvedArtwork = when {
+            override.customArtworkUri == CLEAR_ARTWORK_SENTINEL -> null
+            !override.customArtworkUri.isNullOrBlank() -> override.customArtworkUri
+            else -> track.artworkUri
+        }
+        return track.copy(
+            title = override.title.takeIf { it.isNotBlank() } ?: track.title,
+            artist = override.artist.takeIf { it.isNotBlank() } ?: track.artist,
+            album = override.album.takeIf { it.isNotBlank() } ?: track.album,
+            artworkUri = resolvedArtwork
+        )
     }
 
     fun setPerformanceMode(mode: com.example.util.PerformanceMode) {
@@ -571,25 +690,34 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     /**
      * Two-phase instant library loader:
      * 1) Loads full MediaStore index + cached FLAC headers in <100ms for immediate UI readiness.
-     * 2) Inspects only newly added/modified FLAC/WAV headers in parallel in the background.
+     * 2) When [silentBackground] is true (cold start with cached library already loaded), runs
+     *    silently in the background to detect newly added/removed files without interrupting
+     *    active playback or showing blocking scan UI.
      */
-    fun refreshDeviceLibrary() {
+    fun refreshDeviceLibrary(silentBackground: Boolean = false) {
         losslessInspectJob?.cancel()
         viewModelScope.launch {
             val context = getApplication<Application>()
             val hasPerm = checkAudioPermission(context)
-            _uiState.update {
-                it.copy(
-                    hasStoragePermission = hasPerm,
-                    isScanning = true,
-                    statusBanner = if (hasPerm) "SCANNING INTERNAL STORAGE..." else null
-                )
+            val previousTrackIds = _uiState.value.tracks.mapTo(HashSet()) { it.id }
+
+            if (!silentBackground) {
+                _uiState.update {
+                    it.copy(
+                        hasStoragePermission = hasPerm,
+                        isScanning = true,
+                        statusBanner = if (hasPerm) "SCANNING INTERNAL STORAGE..." else null
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(hasStoragePermission = hasPerm) }
             }
 
             val savedFavorites = prefs.favoriteIdsFlow.first()
             val savedUriStrings = prefs.importedUrisFlow.first()
             val lastSavedTrackId = prefs.lastTrackIdFlow.first()
             val lastSavedPositionMs = prefs.lastPositionMsFlow.first()
+            val hideShort = _uiState.value.hideShortClips
 
             val fastScan = if (hasPerm) {
                 MediaStoreAudioLoader.loadDeviceAudioFast(context)
@@ -606,30 +734,45 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
             val existingCueTracks = _uiState.value.tracks.filter { it.isCueChapter }
             val overrides = _uiState.value.tagOverrides
-            val merged = (existingCueTracks + fastScan.tracks + importedTracks)
+            val rawMerged = (existingCueTracks + fastScan.tracks + importedTracks)
                 .distinctBy { if (it.isCueChapter) it.id else it.uri }
+                .let { list ->
+                    if (hideShort) list.filter { it.durationMs >= 30_000L } else list
+                }
                 .map { track ->
-                    val ov = overrides[track.id]
-                    track.copy(
-                        isFavorite = track.id in savedFavorites,
-                        title = ov?.title?.takeIf { s -> s.isNotBlank() } ?: track.title,
-                        artist = ov?.artist?.takeIf { s -> s.isNotBlank() } ?: track.artist,
-                        album = ov?.album?.takeIf { s -> s.isNotBlank() } ?: track.album,
-                        artworkUri = ov?.customArtworkUri ?: track.artworkUri
+                    applyTagOverride(
+                        track = track.copy(isFavorite = track.id in savedFavorites),
+                        override = overrides[track.id]
                     )
                 }
 
-            val isInitialRestore = _uiState.value.currentTrackId == null
-            val preferredId = _uiState.value.currentTrackId ?: lastSavedTrackId
+            // If permission was not granted yet and no new tracks were found, preserve cached list if any
+            val merged = if (rawMerged.isEmpty() && !hasPerm && _uiState.value.tracks.isNotEmpty()) {
+                _uiState.value.tracks
+            } else {
+                rawMerged
+            }
+
+            val newTrackIds = merged.mapTo(HashSet(merged.size)) { it.id }
+            val addedCount = newTrackIds.count { it !in previousTrackIds }
+            val removedCount = previousTrackIds.count { it !in newTrackIds }
+            val libraryChanged = addedCount > 0 || removedCount > 0
+
+            val stateNow = _uiState.value
+            val isInitialRestore = stateNow.currentTrackId == null
+            val preferredId = stateNow.currentTrackId ?: lastSavedTrackId
             val activeTrack = merged.firstOrNull { it.id == preferredId }
                 ?: merged.firstOrNull()
-            val restoredPos = if (isInitialRestore && activeTrack != null && activeTrack.id == lastSavedTrackId) {
+            val restoredPos = if (isInitialRestore && activeTrack != null && activeTrack.id == lastSavedTrackId && stateNow.resumeLastPosition) {
                 lastSavedPositionMs.coerceIn(0L, (activeTrack.durationMs - 1500L).coerceAtLeast(0L))
             } else {
                 _playbackPositionMs.value
             }
 
-            if (activeTrack != null) {
+            val ctrl = activeControllerOrNull()
+            val isActivelyPlaying = ctrl != null && (ctrl.isPlaying || ctrl.playWhenReady)
+
+            if (activeTrack != null && (!silentBackground || stateNow.currentTrack?.id != activeTrack.id)) {
                 AudioEngineBus.publishCodecInfo(
                     codecLabel = activeTrack.formatLabel,
                     sampleRateHz = activeTrack.sampleRateHz,
@@ -639,12 +782,31 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 refreshActiveTrackAssets(activeTrack)
             }
 
-            val mergedIdSet = merged.mapTo(HashSet(merged.size)) { it.id }
-            val validExistingQueue = _uiState.value.queueTrackIds.filter { id -> id in mergedIdSet }
-            val nextQueueIds = if (validExistingQueue.isEmpty()) merged.map { it.id } else validExistingQueue
+            val validExistingQueue = stateNow.queueTrackIds.filter { id -> id in newTrackIds }
+            val nextQueueIds = when {
+                validExistingQueue.isEmpty() -> merged.map { it.id }
+                addedCount > 0 && validExistingQueue.size == previousTrackIds.size -> {
+                    // Append newly discovered tracks automatically when user is playing the full library queue
+                    val appended = merged.map { it.id }.filter { it !in validExistingQueue.toSet() }
+                    validExistingQueue + appended
+                }
+                else -> validExistingQueue
+            }
             val resolvedQueue = resolveQueueTracks(merged, nextQueueIds)
 
-            _playbackPositionMs.value = restoredPos
+            if (!isActivelyPlaying) {
+                _playbackPositionMs.value = restoredPos
+            }
+
+            val nextBanner = when {
+                silentBackground && addedCount > 0 -> "+$addedCount NEW TRACK${if (addedCount == 1) "" else "S"} DETECTED"
+                silentBackground && removedCount > 0 -> "LIBRARY SYNCED // ${merged.size} TRACKS"
+                silentBackground -> stateNow.statusBanner
+                merged.isNotEmpty() -> "LOADED ${merged.size} INTERNAL TRACKS"
+                hasPerm -> "NO AUDIO FILES FOUND IN STORAGE"
+                else -> "STORAGE PERMISSION REQUIRED"
+            }
+
             _uiState.update {
                 it.copy(
                     tracks = merged,
@@ -652,17 +814,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     queueTracks = resolvedQueue,
                     currentTrackId = activeTrack?.id,
                     currentTrack = activeTrack,
-                    durationMs = activeTrack?.durationMs ?: 0L,
+                    durationMs = if (isActivelyPlaying && it.durationMs > 0L) it.durationMs else (activeTrack?.durationMs ?: 0L),
                     isScanning = false,
-                    statusBanner = when {
-                        merged.isNotEmpty() -> "LOADED ${merged.size} INTERNAL TRACKS"
-                        hasPerm -> "NO AUDIO FILES FOUND IN STORAGE"
-                        else -> "STORAGE PERMISSION REQUIRED"
-                    }
+                    statusBanner = nextBanner
                 )
             }
 
-            if (mediaController == null || mediaController?.mediaItemCount == 0) {
+            if (ctrl == null || ctrl.mediaItemCount == 0) {
                 NeoPlayerWidgetProvider.updateAllWidgets(
                     context = context,
                     title = activeTrack?.title ?: "WALKMAN",
@@ -672,14 +830,17 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            if (resolvedQueue.isNotEmpty()) {
-                queueWindow.syncWindow(
-                    controller = mediaController,
-                    tracks = resolvedQueue,
-                    startTrackId = activeTrack?.id,
-                    autoPlay = false,
-                    startPositionMs = restoredPos
-                )
+            // CRITICAL: Never reset or pause an actively playing controller during background auto-rescan!
+            if (resolvedQueue.isNotEmpty() && !isActivelyPlaying && ctrl != null) {
+                if (ctrl.mediaItemCount == 0 || libraryChanged || !silentBackground) {
+                    queueWindow.syncWindow(
+                        controller = ctrl,
+                        tracks = resolvedQueue,
+                        startTrackId = activeTrack?.id,
+                        autoPlay = false,
+                        startPositionMs = restoredPos
+                    )
+                }
             }
 
             if (merged.isNotEmpty()) {
@@ -938,8 +1099,16 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
+        val ctrl = activeControllerOrNull()
+        if (ctrl == null) {
+            pendingPlayOnConnect = true
+            pendingPlayTrackId = track.id
+            connectMediaSession(forceReconnect = true)
+            return
+        }
+
         queueWindow.playOrSyncTrack(
-            controller = mediaController,
+            controller = ctrl,
             queue = queue,
             trackId = track.id,
             forceResync = forceResync
@@ -1134,40 +1303,111 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     // --- Transport Controls ---
 
     fun togglePlayPause() {
-        val controller = mediaController ?: return
-        val queue = _uiState.value.queueTracks
-        if (queue.isEmpty()) return
-        if (controller.mediaItemCount == 0) {
-            queueWindow.syncWindow(controller, queue, _uiState.value.currentTrackId, autoPlay = true)
+        val state = _uiState.value
+        val queue = state.queueTracks.ifEmpty { state.tracks }
+        if (queue.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "NO TRACKS LOADED // IMPORT OR SCAN AUDIO") }
             return
         }
-        if (controller.isPlaying) {
+
+        val controller = activeControllerOrNull()
+        if (controller == null) {
+            pendingPlayOnConnect = true
+            pendingPlayTrackId = state.currentTrackId ?: queue.first().id
+            connectMediaSession(forceReconnect = true)
+            return
+        }
+
+        val activelyPlaying = controller.isPlaying ||
+            (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)
+        if (activelyPlaying) {
             controller.pause()
-        } else {
-            AudioEngineBus.sleepFadeGain = 1.0f
-            if (controller.playbackState == Player.STATE_IDLE) {
-                controller.prepare()
+            return
+        }
+
+        AudioEngineBus.sleepFadeGain = 1.0f
+        AudioEngineBus.crossfadeGain = 1.0f
+        applyPlaybackParameters(AudioEngineBus.currentConfigSnapshot)
+
+        val desiredTrackId = state.currentTrackId ?: queue.first().id
+        val needsResync = controller.mediaItemCount == 0 ||
+            controller.playerError != null ||
+            controller.currentMediaItem?.mediaId != desiredTrackId
+
+        if (needsResync) {
+            queueWindow.syncWindow(
+                controller = controller,
+                tracks = queue,
+                startTrackId = desiredTrackId,
+                autoPlay = true,
+                startPositionMs = _playbackPositionMs.value,
+                forceReset = true
+            )
+            return
+        }
+
+        when (controller.playbackState) {
+            Player.STATE_ENDED -> {
+                controller.seekTo(0L)
+                _playbackPositionMs.value = 0L
+                controller.play()
             }
-            controller.play()
+            Player.STATE_IDLE -> {
+                controller.prepare()
+                controller.play()
+            }
+            else -> {
+                controller.play()
+            }
         }
     }
 
     fun skipNext() {
-        val controller = mediaController ?: return
-        if (controller.mediaItemCount == 0) return
+        val state = _uiState.value
+        val queue = state.queueTracks.ifEmpty { state.tracks }
+        if (queue.isEmpty()) return
+        val controller = activeControllerOrNull()
+        if (controller == null) {
+            pendingPlayOnConnect = true
+            pendingSkipDelta = 1
+            connectMediaSession(forceReconnect = true)
+            return
+        }
         _uiState.update { it.copy(trackChangeDirection = 1) }
+        if (controller.mediaItemCount == 0) {
+            val curIdx = queue.indexOfFirst { it.id == state.currentTrackId }
+            val nextTrack = queue[(curIdx + 1) % queue.size]
+            queueWindow.syncWindow(controller, queue, nextTrack.id, autoPlay = true, forceReset = true)
+            return
+        }
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
         } else {
             controller.seekToDefaultPosition(0)
         }
+        AudioEngineBus.sleepFadeGain = 1.0f
+        if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
         controller.play()
     }
 
     fun skipPrevious() {
-        val controller = mediaController ?: return
-        if (controller.mediaItemCount == 0) return
+        val state = _uiState.value
+        val queue = state.queueTracks.ifEmpty { state.tracks }
+        if (queue.isEmpty()) return
+        val controller = activeControllerOrNull()
+        if (controller == null) {
+            pendingPlayOnConnect = true
+            pendingSkipDelta = -1
+            connectMediaSession(forceReconnect = true)
+            return
+        }
         _uiState.update { it.copy(trackChangeDirection = -1) }
+        if (controller.mediaItemCount == 0) {
+            val curIdx = queue.indexOfFirst { it.id == state.currentTrackId }.coerceAtLeast(0)
+            val prevTrack = queue[(curIdx - 1 + queue.size) % queue.size]
+            queueWindow.syncWindow(controller, queue, prevTrack.id, autoPlay = true, forceReset = true)
+            return
+        }
         if (controller.currentPosition > 3500L) {
             controller.seekTo(0L)
         } else if (controller.hasPreviousMediaItem()) {
@@ -1175,18 +1415,22 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         } else {
             controller.seekToDefaultPosition(controller.mediaItemCount - 1)
         }
+        AudioEngineBus.sleepFadeGain = 1.0f
+        if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
         controller.play()
     }
 
     fun seekTo(positionMs: Long) {
-        val controller = mediaController ?: return
         val clamped = positionMs.coerceAtLeast(0L)
-        controller.seekTo(clamped)
         _playbackPositionMs.value = clamped
+        val controller = activeControllerOrNull() ?: return
+        if (controller.mediaItemCount > 0) {
+            controller.seekTo(clamped)
+        }
     }
 
     fun seekBySeconds(deltaSeconds: Int) {
-        val controller = mediaController ?: return
+        val controller = activeControllerOrNull() ?: return
         val duration = controller.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
         val target = (controller.currentPosition + deltaSeconds * 1000L)
             .coerceIn(0L, duration.coerceAtLeast(0L))
@@ -1195,17 +1439,20 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleShuffle() {
-        val controller = mediaController ?: return
-        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+        val next = !_uiState.value.shuffleEnabled
+        _uiState.update { it.copy(shuffleEnabled = next) }
+        activeControllerOrNull()?.shuffleModeEnabled = next
     }
 
     fun cycleRepeatMode() {
-        val controller = mediaController ?: return
-        controller.repeatMode = when (controller.repeatMode) {
+        val cur = activeControllerOrNull()?.repeatMode ?: _uiState.value.repeatMode
+        val next = when (cur) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+        _uiState.update { it.copy(repeatMode = next) }
+        activeControllerOrNull()?.repeatMode = next
     }
 
     fun toggleFavorite(trackId: String) {
@@ -1260,6 +1507,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                         isScanning = false,
                         statusBanner = "IMPORTED ${scanned.size} TRACK(S) // READY"
                     )
+                }
+                viewModelScope.launch(Dispatchers.IO) {
+                    com.example.data.TrackIndexCache.saveCachedTracks(context, updatedList)
                 }
                 selectAndPlayTrack(firstNew)
             } else {
@@ -1439,32 +1689,31 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun toggleChronos() {
-        val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) { current ->
-            val nextChronos = !current.chronosActive
-            if (nextChronos) {
-                current.copy(chronosActive = true, playbackSpeed = 0.65f, playbackPitch = 0.78f)
-            } else {
-                current.copy(chronosActive = false, playbackSpeed = 1.0f, playbackPitch = 1.0f)
-            }
-        }
-        applyPlaybackParameters(updated)
-    }
-
     fun updateSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 1.75f)
+        val rounded = (kotlin.math.round(speed.coerceIn(0.25f, 2.50f) * 100f) / 100f)
+        val snapped = if (kotlin.math.abs(rounded - 1.0f) < 0.005f) 1.0f else rounded
+        val isCustom = kotlin.math.abs(snapped - 1.0f) > 0.01f
         val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute) { current ->
-            current.copy(playbackSpeed = clamped, chronosActive = clamped < 0.85f)
+            current.copy(playbackSpeed = snapped, chronosActive = isCustom)
         }
         applyPlaybackParameters(updated)
     }
 
     fun updatePitch(pitch: Float) {
-        val clamped = pitch.coerceIn(0.5f, 1.5f)
+        val rounded = (kotlin.math.round(pitch.coerceIn(0.50f, 2.00f) * 100f) / 100f)
+        val snapped = if (kotlin.math.abs(rounded - 1.0f) < 0.005f) 1.0f else rounded
         val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute) { current ->
-            current.copy(playbackPitch = clamped)
+            current.copy(playbackPitch = snapped)
         }
         applyPlaybackParameters(updated)
+    }
+
+    fun resetPlaybackSpeed() {
+        val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) { current ->
+            current.copy(playbackSpeed = 1.0f, playbackPitch = 1.0f, chronosActive = false)
+        }
+        applyPlaybackParameters(updated)
+        _uiState.update { it.copy(statusBanner = "PLAYBACK SPEED // 1.00X NORMAL") }
     }
 
     fun resetDspFlat() {
@@ -1657,45 +1906,45 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefs.saveBookmarks(updated) }
     }
 
-    // --- Tag & Cover Editor ---
+    // --- Tag & Cover Editor (Persistent Local Cover Storage + Instant MediaSession Sync) ---
 
     fun saveTagOverride(
         trackId: String,
         title: String,
         artist: String,
         album: String,
-        customArtworkUri: String?
+        customArtworkUri: String?,
+        clearCover: Boolean = false
     ) {
         val cleanTitle = title.trim().ifBlank { "UNTITLED" }
         val cleanArtist = artist.trim().ifBlank { "UNKNOWN ARTIST" }
         val cleanAlbum = album.trim().ifBlank { "UNKNOWN ALBUM" }
-        val override = TrackTagOverride(
-            trackId = trackId,
-            title = cleanTitle,
-            artist = cleanArtist,
-            album = cleanAlbum,
-            customArtworkUri = customArtworkUri
-        )
+        val context = getApplication<Application>()
+
         viewModelScope.launch {
-            if (!customArtworkUri.isNullOrBlank()) {
-                runCatching {
-                    getApplication<Application>().contentResolver.takePersistableUriPermission(
-                        customArtworkUri.toUri(),
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                }
+            val persistedArtworkUri: String? = when {
+                clearCover -> CLEAR_ARTWORK_SENTINEL
+                customArtworkUri.isNullOrBlank() -> _uiState.value.tagOverrides[trackId]?.customArtworkUri
+                    ?.takeUnless { it == CLEAR_ARTWORK_SENTINEL }
+                customArtworkUri.startsWith("file://") -> customArtworkUri
+                else -> persistCustomCoverLocally(context, trackId, customArtworkUri) ?: customArtworkUri
             }
+
+            val override = TrackTagOverride(
+                trackId = trackId,
+                title = cleanTitle,
+                artist = cleanArtist,
+                album = cleanAlbum,
+                customArtworkUri = persistedArtworkUri
+            )
             prefs.saveTagOverride(override)
             val nextOverrides = _uiState.value.tagOverrides + (trackId to override)
+
+            var updatedTargetTrack: AudioTrack? = null
             _uiState.update { state ->
                 val updatedTracks = state.tracks.map { t ->
                     if (t.id == trackId) {
-                        t.copy(
-                            title = cleanTitle,
-                            artist = cleanArtist,
-                            album = cleanAlbum,
-                            artworkUri = customArtworkUri ?: t.artworkUri
-                        )
+                        applyTagOverride(t, override).also { updatedTargetTrack = it }
                     } else t
                 }
                 val updatedQueue = resolveQueueTracks(updatedTracks, state.queueTrackIds)
@@ -1708,20 +1957,106 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     statusBanner = "TAGS UPDATED // ${cleanTitle.uppercase()}"
                 )
             }
-            _uiState.value.currentTrack?.takeIf { it.id == trackId }?.let { refreshActiveTrackAssets(it) }
+
+            val finalTrack = updatedTargetTrack
+            if (finalTrack != null) {
+                queueWindow.updateTrackMetadataInWindow(activeControllerOrNull(), finalTrack)
+                if (_uiState.value.currentTrackId == trackId) {
+                    refreshActiveTrackAssets(finalTrack)
+                    NeoPlayerWidgetProvider.updateAllWidgets(
+                        context = context,
+                        title = finalTrack.title,
+                        artist = finalTrack.artist,
+                        spec = finalTrack.techSpecSummary,
+                        isPlaying = _uiState.value.isPlaying
+                    )
+                }
+            }
+
+            val tracksSnapshot = _uiState.value.tracks
+            if (tracksSnapshot.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    com.example.data.TrackIndexCache.saveCachedTracks(context, tracksSnapshot)
+                }
+            }
         }
     }
 
+    private suspend fun persistCustomCoverLocally(
+        context: Application,
+        trackId: String,
+        sourceUriString: String
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val sourceUri = sourceUriString.toUri()
+            val bytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+                ?: return@runCatching null
+            if (bytes.isEmpty()) return@runCatching null
+
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+            var sampleSize = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / sampleSize > MAX_CUSTOM_COVER_PX * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            }
+            val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+                ?: return@runCatching null
+
+            val coversDir = File(context.filesDir, "custom_covers").apply { mkdirs() }
+            val prefix = "cover_${trackId.hashCode()}_"
+            coversDir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+            val outFile = File(coversDir, "${prefix}${System.currentTimeMillis()}.jpg")
+
+            val scaled = if (decoded.width > MAX_CUSTOM_COVER_PX || decoded.height > MAX_CUSTOM_COVER_PX) {
+                val ratio = MAX_CUSTOM_COVER_PX.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+                android.graphics.Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * ratio).toInt().coerceAtLeast(1),
+                    (decoded.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it !== decoded) decoded.recycle() }
+            } else {
+                decoded
+            }
+
+            outFile.outputStream().use { out ->
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            scaled.recycle()
+            Uri.fromFile(outFile).toString()
+        }.getOrNull()
+    }
+
     fun resetTagOverride(trackId: String) {
+        val context = getApplication<Application>()
         viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val coversDir = File(context.filesDir, "custom_covers")
+                    val prefix = "cover_${trackId.hashCode()}_"
+                    coversDir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+                }
+            }
             prefs.clearTagOverride(trackId)
-            _uiState.update { it.copy(tagOverrides = it.tagOverrides - trackId) }
-            refreshDeviceLibrary()
+            _uiState.update {
+                it.copy(
+                    tagOverrides = it.tagOverrides - trackId,
+                    statusBanner = "TAGS RESET TO ORIGINAL"
+                )
+            }
+            refreshDeviceLibrary(silentBackground = true)
         }
     }
 
     private fun applyPlaybackParameters(config: DspConfig) {
-        mediaController?.setPlaybackParameters(
+        activeControllerOrNull()?.setPlaybackParameters(
             PlaybackParameters(config.playbackSpeed, config.playbackPitch)
         )
     }
