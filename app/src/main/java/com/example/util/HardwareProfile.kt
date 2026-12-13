@@ -57,12 +57,16 @@ data class HardwareProfileState(
         get() = effectiveTier != PerformanceTier.ECO
 
     val useLightweightResampler: Boolean
-        get() = effectiveTier == PerformanceTier.ECO || cpuCores <= 4
+        get() = when (effectiveTier) {
+            PerformanceTier.ULTRA -> false
+            PerformanceTier.ECO -> true
+            PerformanceTier.BALANCED -> cpuCores <= 4
+        }
 
     val ioParallelism: Int
         get() = when {
+            effectiveTier == PerformanceTier.ULTRA -> 4
             isLowRamDevice || cpuCores <= 4 || effectiveTier == PerformanceTier.ECO -> 2
-            effectiveTier == PerformanceTier.ULTRA && cpuCores >= 8 -> 4
             else -> 3
         }
 
@@ -122,7 +126,7 @@ object HardwareProfile {
 
         val detected = when {
             isLowRam || totalRamGb < 3.5f || cores <= 4 -> PerformanceTier.ECO
-            perfClass >= Build.VERSION_CODES.TIRAMISU || (totalRamGb >= 7.5f && cores >= 8) -> PerformanceTier.ULTRA
+            perfClass >= Build.VERSION_CODES.TIRAMISU || (totalRamGb >= 6.8f && cores >= 8) -> PerformanceTier.ULTRA
             else -> PerformanceTier.BALANCED
         }
 
@@ -222,11 +226,12 @@ object HardwareProfile {
     }
 
     private fun publishState(raw: HardwareProfileState) {
-        // Explicit user selections (ULTRA / BALANCED / ECO) are honored directly unless device hits SEVERE thermal emergency.
+        // Explicit user selections (ULTRA / BALANCED / ECO) are ALWAYS honored directly so OEM thermal
+        // sensor quirks (e.g. Samsung/Exynos warm states) never hijack manual ULTRA mode.
         // AUTO mode dynamically adapts to moderate thermal throttling and Android Battery Saver.
         val effective = when (raw.userMode) {
-            PerformanceMode.ULTRA -> if (raw.isSevereThermal) PerformanceTier.BALANCED else PerformanceTier.ULTRA
-            PerformanceMode.BALANCED -> if (raw.isSevereThermal) PerformanceTier.ECO else PerformanceTier.BALANCED
+            PerformanceMode.ULTRA -> PerformanceTier.ULTRA
+            PerformanceMode.BALANCED -> PerformanceTier.BALANCED
             PerformanceMode.ECO -> PerformanceTier.ECO
             PerformanceMode.AUTO -> when {
                 raw.isPowerSaveActive || raw.isThermalThrottled -> PerformanceTier.ECO

@@ -795,18 +795,22 @@ fun DspHardwareEngineCard(
         PerformanceTier.BALANCED -> CyberYellow
         PerformanceTier.ECO -> SignalGreen
     }
+    val isManualUltraWarm = hardwareProfile.userMode == PerformanceMode.ULTRA && hardwareProfile.isSevereThermal
     val guardLabel = when {
-        hardwareProfile.isSevereThermal -> "SEVERE THERMAL"
+        isManualUltraWarm -> "WARM DEVICE"
         hardwareProfile.userMode == PerformanceMode.AUTO && hardwareProfile.isThermalThrottled -> "THERMAL GUARD"
         hardwareProfile.userMode == PerformanceMode.AUTO && hardwareProfile.isPowerSaveActive -> "POWER SAVE"
         else -> null
     }
+    val hudHz = (1000L / hardwareProfile.telemetryIntervalMs.coerceAtLeast(16L)).toInt()
     val specsText = buildString {
-        append(String.format(Locale.US, "%.1fGB RAM", hardwareProfile.totalRamGb))
+        append(String.format(Locale.US, "%.1fGB", hardwareProfile.totalRamGb))
         append(" // ")
         append("${hardwareProfile.cpuCores}C")
         append(" // ")
-        append(if (hardwareProfile.useLightweightResampler) "LINEAR DSP" else "HERMITE DSP")
+        append(if (hardwareProfile.useLightweightResampler) "LINEAR" else "HERMITE 4PT")
+        append(" // ")
+        append("${hudHz}HZ")
     }
 
     CyberPanel(
@@ -859,11 +863,15 @@ fun DspHardwareEngineCard(
                 ) {
                     CyberBadge(
                         label = guardLabel,
-                        accentColor = KatanaCrimson,
+                        accentColor = if (isManualUltraWarm) PhosphorAmber else KatanaCrimson,
                         filled = false
                     )
                     Text(
-                        text = "Auto-throttled FX & telemetry to prevent drop-outs",
+                        text = if (isManualUltraWarm) {
+                            "ULTRA locked by user — switch to AUTO/ECO if warm"
+                        } else {
+                            "Auto-throttled FX & telemetry to prevent drop-outs"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = PhosphorAmber,
                         maxLines = 1,
@@ -889,7 +897,7 @@ fun DspHardwareEngineCard(
                             .background(if (selected) tierColor else PanelElevated)
                             .border(1.dp, if (selected) BoneWhite else SteelBorder, shape)
                             .clickable {
-                                haptics.click()
+                                haptics.confirm()
                                 onSelectPerformanceMode(mode)
                             }
                             .testTag("perf_mode_${mode.id}"),

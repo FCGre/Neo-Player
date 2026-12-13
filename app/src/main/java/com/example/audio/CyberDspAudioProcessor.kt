@@ -352,7 +352,7 @@ class CyberDspAudioProcessor(
         val targetRgLinear = if (replayGainOn) 10.0.pow(targetRgDb / 20.0).toFloat() else 1f
 
         val isLossyTrack = AudioEngineBus.activeTrackIsLossy
-        val lossyIspHeadroom = if (!bypass && isLossyTrack) 0.93325f else 1.0f // -0.6 dB ISP guard for MP3/lossy masters
+        val lossyIspHeadroom = if (!bypass && isLossyTrack && AudioEngineBus.lossyHeadroomGuard) 0.93325f else 1.0f // -0.6 dB ISP guard for MP3/lossy masters
         val lpAlpha = (4398.0 / (outputSampleRate + 4398.0)).toFloat().coerceIn(0.02f, 0.35f)
         val rampStep = 0.008f
         val rgRampStep = 0.0008f
@@ -725,7 +725,10 @@ class CyberDspAudioProcessor(
             if (fftWriteIndex > 0) {
                 System.arraycopy(fftRing, 0, fftOrdered, tailLen, fftWriteIndex)
             }
-            val (bands, peaks, bass) = fft.analyze(fftOrdered, outputSampleRate)
+            val (rawBands, rawPeaks, bass) = fft.analyze(fftOrdered, outputSampleRate)
+            val vizSens = AudioEngineBus.visualizerSensitivity.coerceIn(0.6f, 1.5f)
+            val bands = if (abs(vizSens - 1.0f) < 0.02f) rawBands else rawBands.map { (it * vizSens).coerceIn(0f, 1f) }
+            val peaks = if (abs(vizSens - 1.0f) < 0.02f) rawPeaks else rawPeaks.map { (it * vizSens).coerceIn(0f, 1f) }
             val oscPair = if (scopeOn) extractTriggeredOscilloscope() else null
 
             val pathLabel = when {

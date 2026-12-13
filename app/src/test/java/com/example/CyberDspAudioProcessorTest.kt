@@ -395,7 +395,17 @@ class CyberDspAudioProcessorTest {
 
     @Test
     fun manualUltraPresetStaysUltraAndMp3Id3v2HeaderParserExtractsBitrateReplayGainAndLyrics() {
-        // 1. Manual ULTRA preset must stay ULTRA (regression test for sticking on BALANCED)
+        // 1. Manual ULTRA preset must stay ULTRA & Hermite DSP even on 4-core / warm OEM devices
+        val fourCoreUltra = HardwareProfileState(
+            userMode = PerformanceMode.ULTRA,
+            effectiveTier = PerformanceTier.ULTRA,
+            totalRamGb = 3.8f,
+            cpuCores = 4,
+            isSevereThermal = true
+        )
+        assertFalse(fourCoreUltra.useLightweightResampler)
+        assertEquals(4, fourCoreUltra.ioParallelism)
+        assertEquals(24L, fourCoreUltra.telemetryIntervalMs)
         try {
             HardwareProfile.setUserMode(PerformanceMode.ULTRA)
             assertEquals(PerformanceMode.ULTRA, HardwareProfile.current.userMode)

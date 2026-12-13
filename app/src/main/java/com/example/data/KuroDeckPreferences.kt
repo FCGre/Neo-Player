@@ -19,10 +19,26 @@ import com.example.model.TrackBookmark
 import com.example.model.TrackPlayStat
 import com.example.model.TrackTagOverride
 import com.example.model.UserPlaylist
+import com.example.ui.components.HapticStrength
 import com.example.util.PerformanceMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+
+data class AppSettings(
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
+    val crtScanlinesEnabled: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val pauseOnHeadsetDisconnect: Boolean = true,
+    val autoResumeOnHeadsetConnect: Boolean = false,
+    val resumeLastPosition: Boolean = true,
+    val hardwareOffloadEnabled: Boolean = true,
+    val lossyHeadroomGuard: Boolean = true,
+    val visualizerPeakHold: Boolean = true,
+    val visualizerSensitivity: Float = 1.0f,
+    val hideShortClips: Boolean = false,
+    val seekStepSeconds: Int = 10
+)
 
 private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
 
@@ -50,6 +66,18 @@ class KuroDeckPreferences(private val context: Context) {
         val AUTO_EQ_PROFILE_ID = stringPreferencesKey("dsp_auto_eq_profile_id")
         val PARAMETRIC_BANDS_RAW = stringPreferencesKey("dsp_parametric_bands_raw")
         val HAPTICS_ENABLED = booleanPreferencesKey("ui_haptics_enabled")
+        val HAPTIC_STRENGTH = stringPreferencesKey("ui_haptic_strength")
+        val CRT_SCANLINES_ENABLED = booleanPreferencesKey("ui_crt_scanlines_enabled")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("ui_keep_screen_on")
+        val PAUSE_ON_DISCONNECT = booleanPreferencesKey("pb_pause_on_disconnect")
+        val AUTO_RESUME_HEADSET = booleanPreferencesKey("pb_auto_resume_headset")
+        val RESUME_LAST_POSITION = booleanPreferencesKey("pb_resume_last_position")
+        val HARDWARE_OFFLOAD_ENABLED = booleanPreferencesKey("aud_hardware_offload")
+        val LOSSY_HEADROOM_GUARD = booleanPreferencesKey("aud_lossy_headroom_guard")
+        val VISUALIZER_PEAK_HOLD = booleanPreferencesKey("viz_peak_hold")
+        val VISUALIZER_SENSITIVITY = floatPreferencesKey("viz_sensitivity")
+        val HIDE_SHORT_CLIPS = booleanPreferencesKey("lib_hide_short_clips")
+        val SEEK_STEP_SECONDS = intPreferencesKey("pb_seek_step_sec")
         val PERFORMANCE_MODE = stringPreferencesKey("hw_performance_mode")
         val THEME_MODE_ID = stringPreferencesKey("neo_theme_mode_id")
         val IMPORTED_URIS = stringSetPreferencesKey("imported_audio_uris")
@@ -106,6 +134,26 @@ class KuroDeckPreferences(private val context: Context) {
 
     val hapticsEnabledFlow: Flow<Boolean> = context.kuroDeckDataStore.data.map { prefs ->
         prefs[Keys.HAPTICS_ENABLED] ?: true
+    }
+
+    val appSettingsFlow: Flow<AppSettings> = context.kuroDeckDataStore.data.map { prefs ->
+        val legacyHapticsOn = prefs[Keys.HAPTICS_ENABLED] ?: true
+        val savedStrength = prefs[Keys.HAPTIC_STRENGTH]?.let { HapticStrength.fromId(it) }
+            ?: if (legacyHapticsOn) HapticStrength.MEDIUM else HapticStrength.OFF
+        AppSettings(
+            hapticStrength = savedStrength,
+            crtScanlinesEnabled = prefs[Keys.CRT_SCANLINES_ENABLED] ?: true,
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
+            pauseOnHeadsetDisconnect = prefs[Keys.PAUSE_ON_DISCONNECT] ?: true,
+            autoResumeOnHeadsetConnect = prefs[Keys.AUTO_RESUME_HEADSET] ?: false,
+            resumeLastPosition = prefs[Keys.RESUME_LAST_POSITION] ?: true,
+            hardwareOffloadEnabled = prefs[Keys.HARDWARE_OFFLOAD_ENABLED] ?: true,
+            lossyHeadroomGuard = prefs[Keys.LOSSY_HEADROOM_GUARD] ?: true,
+            visualizerPeakHold = prefs[Keys.VISUALIZER_PEAK_HOLD] ?: true,
+            visualizerSensitivity = (prefs[Keys.VISUALIZER_SENSITIVITY] ?: 1.0f).coerceIn(0.6f, 1.5f),
+            hideShortClips = prefs[Keys.HIDE_SHORT_CLIPS] ?: false,
+            seekStepSeconds = (prefs[Keys.SEEK_STEP_SECONDS] ?: 10).coerceIn(5, 30)
+        )
     }
 
     val performanceModeFlow: Flow<PerformanceMode> = context.kuroDeckDataStore.data.map { prefs ->
@@ -181,6 +229,24 @@ class KuroDeckPreferences(private val context: Context) {
     suspend fun saveHapticsEnabled(enabled: Boolean) {
         context.kuroDeckDataStore.edit { prefs ->
             prefs[Keys.HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveAppSettings(settings: AppSettings) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.HAPTICS_ENABLED] = settings.hapticStrength != HapticStrength.OFF
+            prefs[Keys.HAPTIC_STRENGTH] = settings.hapticStrength.id
+            prefs[Keys.CRT_SCANLINES_ENABLED] = settings.crtScanlinesEnabled
+            prefs[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
+            prefs[Keys.PAUSE_ON_DISCONNECT] = settings.pauseOnHeadsetDisconnect
+            prefs[Keys.AUTO_RESUME_HEADSET] = settings.autoResumeOnHeadsetConnect
+            prefs[Keys.RESUME_LAST_POSITION] = settings.resumeLastPosition
+            prefs[Keys.HARDWARE_OFFLOAD_ENABLED] = settings.hardwareOffloadEnabled
+            prefs[Keys.LOSSY_HEADROOM_GUARD] = settings.lossyHeadroomGuard
+            prefs[Keys.VISUALIZER_PEAK_HOLD] = settings.visualizerPeakHold
+            prefs[Keys.VISUALIZER_SENSITIVITY] = settings.visualizerSensitivity
+            prefs[Keys.HIDE_SHORT_CLIPS] = settings.hideShortClips
+            prefs[Keys.SEEK_STEP_SECONDS] = settings.seekStepSeconds
         }
     }
 

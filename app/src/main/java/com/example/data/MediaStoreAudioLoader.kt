@@ -79,7 +79,8 @@ object MediaStoreAudioLoader {
             }
         }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.DURATION} >= 3000"
+        val minDurationMs = if (com.example.audio.AudioEngineBus.hideShortClips) 30_000 else 3_000
+        val selection = "${MediaStore.Audio.Media.DURATION} >= $minDurationMs"
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
         try {

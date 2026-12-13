@@ -200,6 +200,7 @@ fun CyberTacticalButton(
     cutSize: Dp = 8.dp,
     pulseGlowColor: Color? = null,
     pulseIntensity: Float = 0f,
+    enableDefaultHaptic: Boolean = true,
     testTag: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -255,7 +256,7 @@ fun CyberTacticalButton(
         color = animatedContainer,
         border = BorderStroke(1.2.dp, animatedBorder),
         onClick = {
-            cyberHaptics.click()
+            if (enableDefaultHaptic) cyberHaptics.click()
             onClick()
         },
         interactionSource = interactionSource
@@ -286,7 +287,7 @@ fun ReplacedTacticalNavBar(
     isAudioPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val cyberHaptics = rememberCyberHaptics()
     val selectedIndex = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
     val animatedTabIndex by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
@@ -397,7 +398,7 @@ fun ReplacedTacticalNavBar(
                                 interactionSource = interactionSource,
                                 indication = null
                             ) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                cyberHaptics.tick()
                                 onSelect(item.id)
                             }
                             .testTag("nav_${item.id}")
@@ -672,9 +673,11 @@ fun HoloCassetteArtwork(
     chronosActive: Boolean,
     onSwipeNext: (() -> Unit)? = null,
     onSwipePrevious: (() -> Unit)? = null,
+    seekStepSeconds: Int = 10,
+    onDoubleTapSeek: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val cyberHaptics = rememberCyberHaptics()
     val safeTargetBass = (if (isPlaying) bassEnergy else 0f).coerceIn(0f, 1f)
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     val animatedDragX by animateFloatAsState(
@@ -759,15 +762,28 @@ fun HoloCassetteArtwork(
                             onDragEnd = {
                                 val threshold = 72f
                                 if (dragOffsetX <= -threshold && onSwipeNext != null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    cyberHaptics.transportSnap()
                                     onSwipeNext()
                                 } else if (dragOffsetX >= threshold && onSwipePrevious != null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    cyberHaptics.transportSnap()
                                     onSwipePrevious()
                                 }
                                 dragOffsetX = 0f
                             },
                             onDragCancel = { dragOffsetX = 0f }
+                        )
+                    }
+                } else Modifier
+            )
+            .then(
+                if (onDoubleTapSeek != null) {
+                    Modifier.pointerInput(onDoubleTapSeek, seekStepSeconds) {
+                        detectTapGestures(
+                            onDoubleTap = { offset ->
+                                val delta = if (offset.x < size.width * 0.5f) -seekStepSeconds else seekStepSeconds
+                                cyberHaptics.tick()
+                                onDoubleTapSeek(delta)
+                            }
                         )
                     }
                 } else Modifier
@@ -1105,7 +1121,7 @@ fun PixelLedSpectrumVisualizer(
                 }
 
                 val isLit = s < activeSegs
-                val isPeakCap = peak > 0.04f && s == peakSeg
+                val isPeakCap = com.example.audio.AudioEngineBus.visualizerPeakHold && peak > 0.04f && s == peakSeg
 
                 drawRect(
                     color = when {
@@ -1604,7 +1620,7 @@ fun CyberPixelHeartButton(
             indication = null,
             role = Role.Button
         ) {
-            if (!isFavorite) haptics.heavyToggle() else haptics.click()
+            if (!isFavorite) haptics.heartBeat() else haptics.tick()
             onClick()
         }
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)

@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.app.Activity
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -19,6 +21,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -70,6 +73,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +82,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -171,6 +176,18 @@ private fun NeoPlayerApp(
     val dspConfig by viewModel.dspConfig.collectAsStateWithLifecycle()
     val hardwareProfile by viewModel.hardwareProfile.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
+
+    DisposableEffect(appContext, uiState.keepScreenOn) {
+        val window = (appContext as? Activity)?.window
+        if (uiState.keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     val openBatterySettings: () -> Unit = remember(appContext) {
         {
@@ -335,6 +352,13 @@ private fun NeoPlayerApp(
             )
         }
 
+        val hasBackdropBlurOverlay = showSettingsOverlay || showScopeOverlay || showLyricsOverlay || showStatsOverlay
+        val backdropBlurRadius by animateDpAsState(
+            targetValue = if (hasBackdropBlurOverlay) 22.dp else 0.dp,
+            animationSpec = tween(200),
+            label = "backdrop_blur_radius"
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -349,7 +373,11 @@ private fun NeoPlayerApp(
                     )
                 )
         ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (backdropBlurRadius > 0.dp) Modifier.blur(backdropBlurRadius) else Modifier)
+            ) {
                 val useNavRail = maxWidth >= 680.dp
 
                 if (useNavRail) {
@@ -518,7 +546,7 @@ private fun NeoPlayerApp(
                 }
             }
 
-            if (hardwareProfile.enableCrtScanlines) {
+            if (uiState.crtScanlinesEnabled && hardwareProfile.enableCrtScanlines) {
                 CrtScanlineOverlay(
                     chronosActive = dspConfig.chronosActive
                 )
@@ -596,11 +624,11 @@ private fun NeoPlayerApp(
                 )
             }
 
-            // Full-Screen System Settings & Maintenance Terminal (with FCGRE Creator Plate)
+            // Full-Screen Frosted System Settings & Maintenance Terminal (with FCGRE Creator Plate)
             AnimatedVisibility(
                 visible = showSettingsOverlay,
-                enter = slideInVertically { it / 3 } + fadeIn(tween(180)),
-                exit = slideOutVertically { it / 3 } + fadeOut(tween(150))
+                enter = slideInVertically { it / 4 } + fadeIn(tween(190)),
+                exit = slideOutVertically { it / 4 } + fadeOut(tween(150))
             ) {
                 val losslessCount = remember(uiState.tracks) {
                     uiState.tracks.count { it.isLossless }
@@ -609,7 +637,18 @@ private fun NeoPlayerApp(
                     dspConfig = dspConfig,
                     telemetryFlow = viewModel.telemetry,
                     themeMode = uiState.themeMode,
-                    hapticsEnabled = uiState.hapticsEnabled,
+                    hapticStrength = uiState.hapticStrength,
+                    crtScanlinesEnabled = uiState.crtScanlinesEnabled,
+                    keepScreenOn = uiState.keepScreenOn,
+                    pauseOnHeadsetDisconnect = uiState.pauseOnHeadsetDisconnect,
+                    autoResumeOnHeadsetConnect = uiState.autoResumeOnHeadsetConnect,
+                    resumeLastPosition = uiState.resumeLastPosition,
+                    hardwareOffloadEnabled = uiState.hardwareOffloadEnabled,
+                    lossyHeadroomGuard = uiState.lossyHeadroomGuard,
+                    visualizerPeakHold = uiState.visualizerPeakHold,
+                    visualizerSensitivity = uiState.visualizerSensitivity,
+                    hideShortClips = uiState.hideShortClips,
+                    seekStepSeconds = uiState.seekStepSeconds,
                     hardwareProfile = hardwareProfile,
                     activeOutputRoute = uiState.activeOutputRoute,
                     trackCount = uiState.tracks.size,
@@ -619,17 +658,28 @@ private fun NeoPlayerApp(
                     sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
                     sleepTimerTotalMinFlow = viewModel.sleepTimerTotalMin,
                     onSelectThemeMode = viewModel::setThemeMode,
-                    onToggleHaptics = viewModel::toggleHaptics,
+                    onSelectHapticStrength = viewModel::setHapticStrength,
+                    onToggleCrtScanlines = viewModel::toggleCrtScanlines,
+                    onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
                     onSelectPerformanceMode = viewModel::setPerformanceMode,
                     onOpenBatterySettings = openBatterySettings,
                     onCrossfadeChange = viewModel::updateCrossfadeSeconds,
                     onToggleSkipSilence = viewModel::toggleSkipSilence,
                     onFineVolumeChange = viewModel::updateFineVolume,
                     onStepFineVolume = viewModel::stepFineVolume,
+                    onToggleResumeLastPosition = viewModel::toggleResumeLastPosition,
+                    onTogglePauseOnDisconnect = viewModel::togglePauseOnHeadsetDisconnect,
+                    onToggleAutoResumeHeadset = viewModel::toggleAutoResumeOnHeadsetConnect,
+                    onSelectSeekStepSeconds = viewModel::setSeekStepSeconds,
                     onToggleAutoDeviceProfiles = viewModel::toggleAutoDeviceProfiles,
                     onToggleReplayGain = viewModel::toggleReplayGain,
                     onReplayGainTargetChange = viewModel::updateReplayGainTarget,
+                    onToggleHardwareOffload = viewModel::toggleHardwareOffload,
+                    onToggleLossyHeadroomGuard = viewModel::toggleLossyHeadroomGuard,
+                    onToggleVisualizerPeakHold = viewModel::toggleVisualizerPeakHold,
+                    onSelectVisualizerSensitivity = viewModel::setVisualizerSensitivity,
                     onSetSleepTimer = viewModel::setSleepTimerMinutes,
+                    onToggleHideShortClips = viewModel::toggleHideShortClips,
                     onRescanLibrary = requestStorageOrRescan,
                     onImportFiles = launchAudioPicker,
                     onScanFolder = { folderScanLauncher.launch(null) },
@@ -851,6 +901,8 @@ private fun NeoTabContent(
                     onOpenStats = onOpenStats,
                     onOpenSleepTimer = onOpenSleepTimer,
                     onOpenSettings = onOpenSettings,
+                    seekStepSeconds = uiState.seekStepSeconds,
+                    onSeekBySeconds = viewModel::seekBySeconds,
                     onRequestStoragePermission = onRequestStorageOrRescan,
                     onImportFiles = onImportFiles
                 )

@@ -86,6 +86,7 @@ import com.example.ui.components.DualStereoVuBar
 import com.example.ui.components.HoloCassetteArtwork
 import com.example.ui.components.PixelLedSpectrumVisualizer
 import com.example.ui.components.TacticalWaveformScrubber
+import com.example.ui.components.rememberCyberHaptics
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.KatanaCrimson
@@ -134,6 +135,8 @@ fun DeckScreen(
     onOpenStats: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSettings: () -> Unit,
+    seekStepSeconds: Int = 10,
+    onSeekBySeconds: (Int) -> Unit = {},
     onRequestStoragePermission: () -> Unit,
     onImportFiles: () -> Unit,
     modifier: Modifier = Modifier
@@ -201,6 +204,8 @@ fun DeckScreen(
                         hasStoragePermission = hasStoragePermission,
                         onNext = onNext,
                         onPrevious = onPrevious,
+                        seekStepSeconds = seekStepSeconds,
+                        onSeekBySeconds = onSeekBySeconds,
                         onRequestStoragePermission = onRequestStoragePermission,
                         onImportFiles = onImportFiles,
                         modifier = Modifier
@@ -312,6 +317,8 @@ fun DeckScreen(
                     hasStoragePermission = hasStoragePermission,
                     onNext = onNext,
                     onPrevious = onPrevious,
+                    seekStepSeconds = seekStepSeconds,
+                    onSeekBySeconds = onSeekBySeconds,
                     onRequestStoragePermission = onRequestStoragePermission,
                     onImportFiles = onImportFiles,
                     modifier = Modifier
@@ -462,8 +469,12 @@ private fun DeckHeaderBar(
             )
         }
 
+        val headerHaptics = rememberCyberHaptics()
         IconButton(
-            onClick = onOpenSettings,
+            onClick = {
+                headerHaptics.click()
+                onOpenSettings()
+            },
             modifier = Modifier
                 .size(40.dp)
                 .testTag("deck_open_settings_button")
@@ -643,6 +654,8 @@ private fun DeckArtworkArea(
     hasStoragePermission: Boolean,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    seekStepSeconds: Int,
+    onSeekBySeconds: (Int) -> Unit,
     onRequestStoragePermission: () -> Unit,
     onImportFiles: () -> Unit,
     modifier: Modifier = Modifier
@@ -661,6 +674,8 @@ private fun DeckArtworkArea(
                 chronosActive = chronosActive,
                 onSwipeNext = onNext,
                 onSwipePrevious = onPrevious,
+                seekStepSeconds = seekStepSeconds,
+                onDoubleTapSeek = onSeekBySeconds,
                 modifier = Modifier.size(artSize)
             )
         } else {
@@ -775,6 +790,8 @@ private fun DeckReactiveArtwork(
     chronosActive: Boolean,
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
+    seekStepSeconds: Int,
+    onDoubleTapSeek: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
@@ -786,6 +803,8 @@ private fun DeckReactiveArtwork(
         chronosActive = chronosActive,
         onSwipeNext = onSwipeNext,
         onSwipePrevious = onSwipePrevious,
+        seekStepSeconds = seekStepSeconds,
+        onDoubleTapSeek = onDoubleTapSeek,
         modifier = modifier
     )
 }
@@ -971,13 +990,17 @@ private fun DeckTransportRow(
     onNext: () -> Unit,
     onCycleRepeat: () -> Unit
 ) {
+    val haptics = rememberCyberHaptics()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            onClick = onToggleShuffle,
+            onClick = {
+                haptics.heavyToggle()
+                onToggleShuffle()
+            },
             modifier = Modifier
                 .size(48.dp)
                 .testTag("transport_shuffle_button")
@@ -1008,7 +1031,10 @@ private fun DeckTransportRow(
             accentColor = accentColor,
             telemetryFlow = telemetryFlow,
             compact = compact,
-            onPlayPause = onPlayPause
+            onPlayPause = {
+                haptics.transportSnap()
+                onPlayPause()
+            }
         )
 
         CyberTacticalButton(
@@ -1026,7 +1052,10 @@ private fun DeckTransportRow(
         }
 
         IconButton(
-            onClick = onCycleRepeat,
+            onClick = {
+                haptics.heavyToggle()
+                onCycleRepeat()
+            },
             modifier = Modifier
                 .size(48.dp)
                 .testTag("transport_repeat_button")
@@ -1065,6 +1094,7 @@ private fun DeckPlayPauseButton(
         cutSize = 12.dp,
         pulseGlowColor = accentColor,
         pulseIntensity = if (isPlaying) (0.35f + telemetry.bassEnergy * 0.65f) else 0f,
+        enableDefaultHaptic = false,
         testTag = "transport_play_pause_button"
     ) {
         AnimatedContent(
@@ -1096,6 +1126,7 @@ private fun DeckQuickSwitchesRow(
     onTogglePureDirect: () -> Unit,
     onOpenDspCore: () -> Unit
 ) {
+    val haptics = rememberCyberHaptics()
     val btnHeight = if (compactHeight) 38.dp else 43.dp
     val labelSize = if (compactWidth) 12.5.sp else 14.5.sp
     val labelSpacing = if (compactWidth) 0.3.sp else 0.85.sp
@@ -1106,13 +1137,17 @@ private fun DeckQuickSwitchesRow(
         horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 6.dp else 8.dp)
     ) {
         CyberTacticalButton(
-            onClick = onToggleChronos,
+            onClick = {
+                haptics.heavyToggle()
+                onToggleChronos()
+            },
             modifier = Modifier
                 .weight(1f)
                 .height(btnHeight),
             containerColor = if (dspConfig.chronosActive) KatanaCrimson else PanelElevated,
             borderColor = if (dspConfig.chronosActive) BoneWhite else KatanaCrimson.copy(alpha = 0.6f),
             cutSize = 7.dp,
+            enableDefaultHaptic = false,
             testTag = "deck_chronos_button"
         ) {
             Row(
@@ -1145,13 +1180,17 @@ private fun DeckQuickSwitchesRow(
         }
 
         CyberTacticalButton(
-            onClick = onTogglePureDirect,
+            onClick = {
+                haptics.heavyToggle()
+                onTogglePureDirect()
+            },
             modifier = Modifier
                 .weight(1f)
                 .height(btnHeight),
             containerColor = if (dspConfig.pureDirectBypass) NeonCyan else PanelElevated,
             borderColor = if (dspConfig.pureDirectBypass) BoneWhite else NeonCyan.copy(alpha = 0.6f),
             cutSize = 7.dp,
+            enableDefaultHaptic = false,
             testTag = "deck_direct_button"
         ) {
             Row(

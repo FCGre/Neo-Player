@@ -38,6 +38,37 @@ object AudioEngineBus {
     @Volatile
     var hapticsEnabled: Boolean = true
 
+    @Volatile
+    var hapticStrength: com.example.ui.components.HapticStrength = com.example.ui.components.HapticStrength.MEDIUM
+
+    @Volatile
+    var pauseOnHeadsetDisconnect: Boolean = true
+
+    @Volatile
+    var autoResumeOnHeadsetConnect: Boolean = false
+
+    @Volatile
+    var hardwareOffloadEnabled: Boolean = true
+
+    @Volatile
+    var lossyHeadroomGuard: Boolean = true
+
+    @Volatile
+    var visualizerPeakHold: Boolean = true
+
+    @Volatile
+    var visualizerSensitivity: Float = 1.0f
+
+    @Volatile
+    var hideShortClips: Boolean = false
+
+    private val _serviceSettingsRevision = MutableStateFlow(0)
+    val serviceSettingsRevision: StateFlow<Int> = _serviceSettingsRevision.asStateFlow()
+
+    fun notifyServiceSettingsChanged() {
+        _serviceSettingsRevision.update { it + 1 }
+    }
+
     /**
      * Set to false when MainActivity stops / screen turns off so CyberDspAudioProcessor
      * skips FFT, VU, and oscilloscope processing entirely during background playback.

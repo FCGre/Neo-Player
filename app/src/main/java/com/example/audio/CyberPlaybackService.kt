@@ -119,7 +119,7 @@ class CyberPlaybackService : MediaSessionService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(AudioEngineBus.pauseOnHeadsetDisconnect)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
@@ -197,6 +197,14 @@ class CyberPlaybackService : MediaSessionService() {
                     }
                 }
         }
+        serviceScope.launch {
+            AudioEngineBus.serviceSettingsRevision.collect {
+                exoPlayer?.let { p ->
+                    p.setHandleAudioBecomingNoisy(AudioEngineBus.pauseOnHeadsetDisconnect)
+                    applyAudioOffloadPreference(p, canUseHardwareOffload(AudioEngineBus.currentConfigSnapshot))
+                }
+            }
+        }
 
         registerDynamicAudioRouteWatcher()
 
@@ -206,8 +214,9 @@ class CyberPlaybackService : MediaSessionService() {
     }
 
     private fun canUseHardwareOffload(cfg: com.example.model.DspConfig): Boolean {
-        // Offload only when Pure Direct bypass is active and no software speed/crossfade/fine-volume scaling is needed
-        return cfg.pureDirectBypass &&
+        // Offload only when enabled in Settings, Pure Direct bypass is active, and no software speed/crossfade/fine-volume scaling is needed
+        return AudioEngineBus.hardwareOffloadEnabled &&
+            cfg.pureDirectBypass &&
             !cfg.chronosActive &&
             cfg.crossfadeSeconds == 0 &&
             cfg.fineVolumeGain >= 0.99f &&
@@ -236,9 +245,33 @@ class CyberPlaybackService : MediaSessionService() {
     private fun registerDynamicAudioRouteWatcher() {
         runCatching {
             val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
+            var initialized = false
             val callback = object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
                     dspProcessor?.updateTargetOutputSampleRate(resolveNativeAudioTrackSampleRate())
+                    if (!initialized) {
+                        initialized = true
+                        return
+                    }
+                    val headsetAdded = addedDevices?.any { dev ->
+                        dev.isSink && (
+                            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                                dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                                dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                                dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                                dev.type == AudioDeviceInfo.TYPE_USB_DEVICE
+                            )
+                    } == true
+                    if (headsetAdded && AudioEngineBus.autoResumeOnHeadsetConnect) {
+                        exoPlayer?.let { p ->
+                            if (p.mediaItemCount > 0 && !p.isPlaying) {
+                                AudioEngineBus.sleepFadeGain = 1.0f
+                                if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                                p.play()
+                            }
+                        }
+                    }
                 }
 
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {

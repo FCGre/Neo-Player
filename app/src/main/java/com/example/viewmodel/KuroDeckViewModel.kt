@@ -86,6 +86,18 @@ data class KuroDeckUiState(
     val activeOutputRoute: AudioOutputRoute = AudioOutputRoute.SPEAKER,
     val activeLyrics: List<LyricLine> = emptyList(),
     val hapticsEnabled: Boolean = true,
+    val hapticStrength: com.example.ui.components.HapticStrength = com.example.ui.components.HapticStrength.MEDIUM,
+    val crtScanlinesEnabled: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val pauseOnHeadsetDisconnect: Boolean = true,
+    val autoResumeOnHeadsetConnect: Boolean = false,
+    val resumeLastPosition: Boolean = true,
+    val hardwareOffloadEnabled: Boolean = true,
+    val lossyHeadroomGuard: Boolean = true,
+    val visualizerPeakHold: Boolean = true,
+    val visualizerSensitivity: Float = 1.0f,
+    val hideShortClips: Boolean = false,
+    val seekStepSeconds: Int = 10,
     val loopPointAMs: Long? = null,
     val loopPointBMs: Long? = null,
     val bookmarks: List<TrackBookmark> = emptyList(),
@@ -290,7 +302,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val savedDsp = prefs.dspConfigFlow.first()
             val savedTheme = prefs.themeModeFlow.first()
             val savedPlaylists = prefs.userPlaylistsFlow.first()
-            val savedHaptics = prefs.hapticsEnabledFlow.first()
+            val savedAppSettings = prefs.appSettingsFlow.first()
             val savedPerfMode = prefs.performanceModeFlow.first()
             val savedBookmarks = prefs.bookmarksFlow.first()
             val savedPlayStats = prefs.playStatsFlow.first()
@@ -303,14 +315,26 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             com.example.util.HardwareProfile.setUserMode(savedPerfMode)
-            AudioEngineBus.hapticsEnabled = savedHaptics
+            syncAppSettingsToBus(savedAppSettings)
             AudioEngineBus.setDspConfig(effectiveDsp)
             applyPlaybackParameters(effectiveDsp)
             _uiState.update {
                 it.copy(
                     themeMode = savedTheme,
                     playlists = savedPlaylists,
-                    hapticsEnabled = savedHaptics,
+                    hapticsEnabled = savedAppSettings.hapticStrength != com.example.ui.components.HapticStrength.OFF,
+                    hapticStrength = savedAppSettings.hapticStrength,
+                    crtScanlinesEnabled = savedAppSettings.crtScanlinesEnabled,
+                    keepScreenOn = savedAppSettings.keepScreenOn,
+                    pauseOnHeadsetDisconnect = savedAppSettings.pauseOnHeadsetDisconnect,
+                    autoResumeOnHeadsetConnect = savedAppSettings.autoResumeOnHeadsetConnect,
+                    resumeLastPosition = savedAppSettings.resumeLastPosition,
+                    hardwareOffloadEnabled = savedAppSettings.hardwareOffloadEnabled,
+                    lossyHeadroomGuard = savedAppSettings.lossyHeadroomGuard,
+                    visualizerPeakHold = savedAppSettings.visualizerPeakHold,
+                    visualizerSensitivity = savedAppSettings.visualizerSensitivity,
+                    hideShortClips = savedAppSettings.hideShortClips,
+                    seekStepSeconds = savedAppSettings.seekStepSeconds,
                     bookmarks = savedBookmarks,
                     playStats = savedPlayStats,
                     tagOverrides = savedTagOverrides
@@ -326,7 +350,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     val savedFavs = prefs.favoriteIdsFlow.first()
                     val lastId = prefs.lastTrackIdFlow.first()
                     val lastPos = prefs.lastPositionMsFlow.first()
-                    val patched = cachedTracks.map { t ->
+                    val filteredCache = if (savedAppSettings.hideShortClips) {
+                        cachedTracks.filter { it.durationMs >= 30_000L }
+                    } else {
+                        cachedTracks
+                    }
+                    val patched = filteredCache.map { t ->
                         val ov = savedTagOverrides[t.id]
                         t.copy(
                             isFavorite = t.id in savedFavs,
@@ -337,7 +366,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                     val active = patched.firstOrNull { it.id == lastId } ?: patched.firstOrNull()
-                    val pos = if (active != null && active.id == lastId) {
+                    val pos = if (savedAppSettings.resumeLastPosition && active != null && active.id == lastId) {
                         lastPos.coerceIn(0L, (active.durationMs - 1500L).coerceAtLeast(0L))
                     } else 0L
                     _playbackPositionMs.value = pos
@@ -397,18 +426,139 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         resetDspFlat()
         setPerformanceMode(com.example.util.PerformanceMode.AUTO)
         setSleepTimerMinutes(null)
-        AudioEngineBus.hapticsEnabled = true
+        val defaults = com.example.data.AppSettings()
+        syncAppSettingsToBus(defaults)
         _uiState.update {
             it.copy(
                 hapticsEnabled = true,
+                hapticStrength = defaults.hapticStrength,
+                crtScanlinesEnabled = defaults.crtScanlinesEnabled,
+                keepScreenOn = defaults.keepScreenOn,
+                pauseOnHeadsetDisconnect = defaults.pauseOnHeadsetDisconnect,
+                autoResumeOnHeadsetConnect = defaults.autoResumeOnHeadsetConnect,
+                resumeLastPosition = defaults.resumeLastPosition,
+                hardwareOffloadEnabled = defaults.hardwareOffloadEnabled,
+                lossyHeadroomGuard = defaults.lossyHeadroomGuard,
+                visualizerPeakHold = defaults.visualizerPeakHold,
+                visualizerSensitivity = defaults.visualizerSensitivity,
+                hideShortClips = defaults.hideShortClips,
+                seekStepSeconds = defaults.seekStepSeconds,
                 themeMode = com.example.model.NeoThemeMode.REPLACED_EMBER,
                 statusBanner = "ALL SETTINGS RESTORED TO DEFAULT"
             )
         }
         viewModelScope.launch {
-            prefs.saveHapticsEnabled(true)
+            prefs.saveAppSettings(defaults)
             prefs.saveThemeMode(com.example.model.NeoThemeMode.REPLACED_EMBER)
         }
+    }
+
+    private fun syncAppSettingsToBus(settings: com.example.data.AppSettings) {
+        AudioEngineBus.hapticsEnabled = settings.hapticStrength != com.example.ui.components.HapticStrength.OFF
+        AudioEngineBus.hapticStrength = settings.hapticStrength
+        AudioEngineBus.pauseOnHeadsetDisconnect = settings.pauseOnHeadsetDisconnect
+        AudioEngineBus.autoResumeOnHeadsetConnect = settings.autoResumeOnHeadsetConnect
+        AudioEngineBus.hardwareOffloadEnabled = settings.hardwareOffloadEnabled
+        AudioEngineBus.lossyHeadroomGuard = settings.lossyHeadroomGuard
+        AudioEngineBus.visualizerPeakHold = settings.visualizerPeakHold
+        AudioEngineBus.visualizerSensitivity = settings.visualizerSensitivity
+        AudioEngineBus.hideShortClips = settings.hideShortClips
+        AudioEngineBus.notifyServiceSettingsChanged()
+    }
+
+    private fun currentAppSettings(): com.example.data.AppSettings {
+        val s = _uiState.value
+        return com.example.data.AppSettings(
+            hapticStrength = s.hapticStrength,
+            crtScanlinesEnabled = s.crtScanlinesEnabled,
+            keepScreenOn = s.keepScreenOn,
+            pauseOnHeadsetDisconnect = s.pauseOnHeadsetDisconnect,
+            autoResumeOnHeadsetConnect = s.autoResumeOnHeadsetConnect,
+            resumeLastPosition = s.resumeLastPosition,
+            hardwareOffloadEnabled = s.hardwareOffloadEnabled,
+            lossyHeadroomGuard = s.lossyHeadroomGuard,
+            visualizerPeakHold = s.visualizerPeakHold,
+            visualizerSensitivity = s.visualizerSensitivity,
+            hideShortClips = s.hideShortClips,
+            seekStepSeconds = s.seekStepSeconds
+        )
+    }
+
+    private fun updateAppSettings(
+        rescanLibraryAfter: Boolean = false,
+        transform: (com.example.data.AppSettings) -> com.example.data.AppSettings
+    ) {
+        val next = transform(currentAppSettings())
+        syncAppSettingsToBus(next)
+        _uiState.update {
+            it.copy(
+                hapticsEnabled = next.hapticStrength != com.example.ui.components.HapticStrength.OFF,
+                hapticStrength = next.hapticStrength,
+                crtScanlinesEnabled = next.crtScanlinesEnabled,
+                keepScreenOn = next.keepScreenOn,
+                pauseOnHeadsetDisconnect = next.pauseOnHeadsetDisconnect,
+                autoResumeOnHeadsetConnect = next.autoResumeOnHeadsetConnect,
+                resumeLastPosition = next.resumeLastPosition,
+                hardwareOffloadEnabled = next.hardwareOffloadEnabled,
+                lossyHeadroomGuard = next.lossyHeadroomGuard,
+                visualizerPeakHold = next.visualizerPeakHold,
+                visualizerSensitivity = next.visualizerSensitivity,
+                hideShortClips = next.hideShortClips,
+                seekStepSeconds = next.seekStepSeconds
+            )
+        }
+        viewModelScope.launch { prefs.saveAppSettings(next) }
+        if (rescanLibraryAfter) {
+            refreshDeviceLibrary()
+        }
+    }
+
+    fun setHapticStrength(strength: com.example.ui.components.HapticStrength) {
+        updateAppSettings { it.copy(hapticStrength = strength) }
+    }
+
+    fun toggleCrtScanlines() {
+        updateAppSettings { it.copy(crtScanlinesEnabled = !it.crtScanlinesEnabled) }
+    }
+
+    fun toggleKeepScreenOn() {
+        updateAppSettings { it.copy(keepScreenOn = !it.keepScreenOn) }
+    }
+
+    fun togglePauseOnHeadsetDisconnect() {
+        updateAppSettings { it.copy(pauseOnHeadsetDisconnect = !it.pauseOnHeadsetDisconnect) }
+    }
+
+    fun toggleAutoResumeOnHeadsetConnect() {
+        updateAppSettings { it.copy(autoResumeOnHeadsetConnect = !it.autoResumeOnHeadsetConnect) }
+    }
+
+    fun toggleResumeLastPosition() {
+        updateAppSettings { it.copy(resumeLastPosition = !it.resumeLastPosition) }
+    }
+
+    fun toggleHardwareOffload() {
+        updateAppSettings { it.copy(hardwareOffloadEnabled = !it.hardwareOffloadEnabled) }
+    }
+
+    fun toggleLossyHeadroomGuard() {
+        updateAppSettings { it.copy(lossyHeadroomGuard = !it.lossyHeadroomGuard) }
+    }
+
+    fun toggleVisualizerPeakHold() {
+        updateAppSettings { it.copy(visualizerPeakHold = !it.visualizerPeakHold) }
+    }
+
+    fun setVisualizerSensitivity(sensitivity: Float) {
+        updateAppSettings { it.copy(visualizerSensitivity = sensitivity.coerceIn(0.6f, 1.5f)) }
+    }
+
+    fun toggleHideShortClips() {
+        updateAppSettings(rescanLibraryAfter = true) { it.copy(hideShortClips = !it.hideShortClips) }
+    }
+
+    fun setSeekStepSeconds(seconds: Int) {
+        updateAppSettings { it.copy(seekStepSeconds = seconds.coerceIn(5, 30)) }
     }
 
     fun onStoragePermissionResult(granted: Boolean) {
@@ -1035,6 +1185,15 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         _playbackPositionMs.value = clamped
     }
 
+    fun seekBySeconds(deltaSeconds: Int) {
+        val controller = mediaController ?: return
+        val duration = controller.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
+        val target = (controller.currentPosition + deltaSeconds * 1000L)
+            .coerceIn(0L, duration.coerceAtLeast(0L))
+        controller.seekTo(target)
+        _playbackPositionMs.value = target
+    }
+
     fun toggleShuffle() {
         val controller = mediaController ?: return
         controller.shuffleModeEnabled = !controller.shuffleModeEnabled
@@ -1442,10 +1601,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleHaptics() {
-        val next = !_uiState.value.hapticsEnabled
-        AudioEngineBus.hapticsEnabled = next
-        _uiState.update { it.copy(hapticsEnabled = next) }
-        viewModelScope.launch { prefs.saveHapticsEnabled(next) }
+        val nextStrength = if (_uiState.value.hapticsEnabled) {
+            com.example.ui.components.HapticStrength.OFF
+        } else {
+            com.example.ui.components.HapticStrength.MEDIUM
+        }
+        setHapticStrength(nextStrength)
     }
 
     // --- A-B Loop & Timestamped Bookmarks ---

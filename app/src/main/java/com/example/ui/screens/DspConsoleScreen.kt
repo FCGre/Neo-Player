@@ -60,6 +60,7 @@ import com.example.ui.components.DspParametricAutoEqCard
 import com.example.ui.components.DspStereoCalibrationCard
 import com.example.ui.components.DualStereoVuBar
 import com.example.ui.components.EqResponseCurveCanvas
+import com.example.ui.components.rememberCyberHaptics
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.DimSteel
@@ -73,6 +74,8 @@ import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun DspConsoleScreen(
@@ -101,6 +104,7 @@ fun DspConsoleScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberCyberHaptics()
     val dspDimAlpha = if (dspConfig.pureDirectBypass) 0.45f else 1f
 
     BoxWithConstraints(
@@ -141,10 +145,14 @@ fun DspConsoleScreen(
                     )
                 }
                 CyberTacticalButton(
-                    onClick = onResetFlat,
+                    onClick = {
+                        haptics.warning()
+                        onResetFlat()
+                    },
                     modifier = Modifier.height(40.dp),
                     borderColor = SteelBorder,
                     cutSize = 7.dp,
+                    enableDefaultHaptic = false,
                     testTag = "dsp_reset_button"
                 ) {
                     Text(
@@ -210,7 +218,10 @@ fun DspConsoleScreen(
                     }
                     Switch(
                         checked = dspConfig.pureDirectBypass,
-                        onCheckedChange = { onTogglePureDirect() },
+                        onCheckedChange = {
+                            haptics.heavyToggle()
+                            onTogglePureDirect()
+                        },
                         modifier = Modifier.testTag("dsp_pure_direct_switch"),
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = VoidBlack,
@@ -252,7 +263,10 @@ fun DspConsoleScreen(
                         )
                         Switch(
                             checked = dspConfig.eqEnabled,
-                            onCheckedChange = { onToggleEqEnabled() },
+                            onCheckedChange = {
+                                haptics.heavyToggle()
+                                onToggleEqEnabled()
+                            },
                             enabled = !dspConfig.pureDirectBypass,
                             modifier = Modifier.testTag("dsp_eq_enable_switch"),
                             colors = SwitchDefaults.colors(
@@ -283,6 +297,7 @@ fun DspConsoleScreen(
                                         shape
                                     )
                                     .clickable(enabled = !dspConfig.pureDirectBypass) {
+                                        haptics.confirm()
                                         onSelectPreset(preset)
                                     }
                                     .testTag("preset_${preset.id}")
@@ -552,6 +567,7 @@ private fun VerticalEqFader(
     onGainChange: (Float) -> Unit,
     tag: String
 ) {
+    val haptics = rememberCyberHaptics()
     Column(
         modifier = Modifier
             .width(46.dp)
@@ -569,7 +585,14 @@ private fun VerticalEqFader(
 
         Slider(
             value = gainDb,
-            onValueChange = onGainChange,
+            onValueChange = { next ->
+                val prevStep = gainDb.roundToInt()
+                val nextStep = next.roundToInt()
+                if (nextStep != prevStep) {
+                    if (nextStep == 0) haptics.click() else haptics.tick()
+                }
+                onGainChange(next)
+            },
             valueRange = -12f..12f,
             enabled = enabled,
             modifier = Modifier
@@ -619,6 +642,8 @@ private fun DspSliderRow(
     onValueChange: (Float) -> Unit,
     tag: String
 ) {
+    val haptics = rememberCyberHaptics()
+    val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.01f)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -643,7 +668,12 @@ private fun DspSliderRow(
         }
         Slider(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = { next ->
+                if (abs(next - value) / rangeSpan >= 0.04f) {
+                    haptics.tick()
+                }
+                onValueChange(next)
+            },
             valueRange = valueRange,
             enabled = enabled,
             modifier = Modifier
