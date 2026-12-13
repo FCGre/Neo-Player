@@ -91,4 +91,47 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertNotNull(bitmap)
     org.junit.Assert.assertTrue(bitmap.width > 0 && bitmap.height > 0)
   }
+
+  @Test
+  fun `default equalizer preset is standard flat`() {
+    val defaultConfig = com.example.model.DspConfig()
+    assertEquals("flat", defaultConfig.eqPresetId)
+    assertEquals(List(10) { 0f }, defaultConfig.bandGainsDb)
+    assertEquals(0f, defaultConfig.preampDb, 0.001f)
+    val standardPreset = com.example.model.DspConfig.PRESETS.first { it.id == "flat" }
+    assertEquals("STANDARD", standardPreset.name)
+  }
+
+  @Test
+  fun `track index cache persists extended metadata fields`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val track = com.example.model.AudioTrack(
+      id = "ms_777",
+      title = "Neon Drift",
+      artist = "Cyber Artist",
+      album = "Midnight Tape",
+      uri = "content://media/external/audio/media/777",
+      durationMs = 210_000L,
+      formatLabel = "FLAC",
+      sampleRateHz = 96000,
+      bitDepth = 24,
+      bitrateKbps = 2400,
+      isLossless = true,
+      albumArtist = "Various",
+      genre = "SYNTHWAVE",
+      year = "2026",
+      trackNumber = "4",
+      composer = "FCGRE",
+      comment = "Remastered tape"
+    )
+    com.example.data.TrackIndexCache.saveCachedTracks(context, listOf(track))
+    val restored = com.example.data.TrackIndexCache.loadCachedTracks(context)
+    assertEquals(1, restored.size)
+    assertEquals("SYNTHWAVE", restored[0].genre)
+    assertEquals("2026", restored[0].year)
+    assertEquals("4", restored[0].trackNumber)
+    assertEquals("FCGRE", restored[0].composer)
+    assertEquals("Remastered tape", restored[0].comment)
+    assertEquals("Various", restored[0].albumArtist)
+  }
 }

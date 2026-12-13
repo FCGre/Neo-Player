@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -284,26 +289,49 @@ private fun LoopActionChip(
     }
 }
 
+private val QUICK_GENRE_CHIPS = listOf(
+    "SYNTHWAVE", "ELECTRONIC", "ROCK", "POP", "HIP-HOP",
+    "LO-FI", "JAZZ", "CLASSICAL", "SOUNDTRACK", "AMBIENT"
+)
+
 /**
- * Tag & Cover Art Editor Dialog using zero-permission Android Photo Picker callback.
- * Allows editing title, artist, album, picking a persistent custom cover image, or
- * clearing cover art back to Walkman's bespoke cassette deck cover.
+ * Full Track Metadata & Cover Art Editor Dialog using zero-permission Android Photo Picker.
+ * Supports editing Title, Artist, Album, Album Artist, Genre, Year, Track #, Composer,
+ * Notes/Comment, picking a persistent custom cover image, or restoring Walkman's bespoke cover.
  */
 @Composable
 fun TagAndCoverEditorDialog(
     track: AudioTrack,
     pickedCoverUri: String?,
     onPickCoverArt: () -> Unit,
-    onSave: (title: String, artist: String, album: String, artworkUri: String?, clearCover: Boolean) -> Unit,
+    onSave: (
+        title: String,
+        artist: String,
+        album: String,
+        artworkUri: String?,
+        clearCover: Boolean,
+        albumArtist: String,
+        genre: String,
+        year: String,
+        trackNumber: String,
+        composer: String,
+        comment: String
+    ) -> Unit,
     onResetOriginal: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val haptics = rememberCyberHaptics()
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
+    var albumArtist by remember(track.id) { mutableStateOf(track.albumArtist) }
+    var genre by remember(track.id) { mutableStateOf(track.genre) }
+    var year by remember(track.id) { mutableStateOf(track.year) }
+    var trackNumber by remember(track.id) { mutableStateOf(track.trackNumber) }
+    var composer by remember(track.id) { mutableStateOf(track.composer) }
+    var comment by remember(track.id) { mutableStateOf(track.comment) }
     var clearCoverRequested by remember(track.id) { mutableStateOf(false) }
 
-    // If user picks a brand new photo after tapping "Use Default", show the newly picked photo
     val effectiveArtwork = when {
         pickedCoverUri != null && !clearCoverRequested -> pickedCoverUri
         clearCoverRequested -> null
@@ -326,9 +354,9 @@ fun TagAndCoverEditorDialog(
         textContentColor = BoneWhite,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("TRACK INFO & COVER", style = MaterialTheme.typography.headlineSmall)
+                Text("TRACK METADATA & COVER", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = track.techSpecSummary,
+                    text = "${track.techSpecSummary} // ${track.folderName}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = NeonCyan,
                     maxLines = 1,
@@ -337,7 +365,14 @@ fun TagAndCoverEditorDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                // Cover Art Preview + Actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -410,6 +445,7 @@ fun TagAndCoverEditorDialog(
                     }
                 }
 
+                // Core Identity Fields
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -440,6 +476,112 @@ fun TagAndCoverEditorDialog(
                         .fillMaxWidth()
                         .testTag("tag_album_input")
                 )
+                OutlinedTextField(
+                    value = albumArtist,
+                    onValueChange = { albumArtist = it },
+                    label = { Text("ALBUM ARTIST") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_album_artist_input")
+                )
+
+                // Release Year & Track Number Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = year,
+                        onValueChange = { raw -> year = raw.filter { it.isDigit() }.take(4) },
+                        label = { Text("YEAR") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tag_year_input")
+                    )
+                    OutlinedTextField(
+                        value = trackNumber,
+                        onValueChange = { raw -> trackNumber = raw.filter { it.isDigit() }.take(3) },
+                        label = { Text("TRACK #") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tag_track_number_input")
+                    )
+                }
+
+                // Genre Field + Quick Select Chips
+                OutlinedTextField(
+                    value = genre,
+                    onValueChange = { genre = it },
+                    label = { Text("GENRE") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_genre_input")
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    QUICK_GENRE_CHIPS.forEach { presetGenre ->
+                        val active = genre.equals(presetGenre, ignoreCase = true)
+                        val chipShape = CutCornerShape(4.dp)
+                        Box(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(chipShape)
+                                .background(if (active) NeonCyan else PanelElevated)
+                                .border(1.dp, if (active) BoneWhite else SteelBorder, chipShape)
+                                .clickable {
+                                    haptics.click()
+                                    genre = presetGenre
+                                }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = presetGenre,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = if (active) VoidBlack else BoneWhite,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // Composer & Notes/Comment
+                OutlinedTextField(
+                    value = composer,
+                    onValueChange = { composer = it },
+                    label = { Text("COMPOSER / PRODUCER") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_composer_input")
+                )
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it.take(160) },
+                    label = { Text("NOTES / COMMENT") },
+                    maxLines = 2,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tag_comment_input")
+                )
+
                 Text(
                     text = "APPLIES INSTANTLY TO DECK, VAULT, WIDGET & MEDIA NOTIFICATION",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
@@ -450,12 +592,19 @@ fun TagAndCoverEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
+                    haptics.confirm()
                     onSave(
                         title,
                         artist,
                         album,
                         if (clearCoverRequested) null else pickedCoverUri,
-                        clearCoverRequested
+                        clearCoverRequested,
+                        albumArtist,
+                        genre,
+                        year,
+                        trackNumber,
+                        composer,
+                        comment
                     )
                 },
                 modifier = Modifier.testTag("tag_save_button")
@@ -466,7 +615,10 @@ fun TagAndCoverEditorDialog(
         dismissButton = {
             Row {
                 TextButton(
-                    onClick = onResetOriginal,
+                    onClick = {
+                        haptics.warning()
+                        onResetOriginal()
+                    },
                     modifier = Modifier.testTag("tag_reset_button")
                 ) {
                     Text("RESET", color = KatanaCrimson, style = MaterialTheme.typography.labelLarge)

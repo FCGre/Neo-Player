@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -465,20 +466,23 @@ fun ReplacedTacticalNavBar(
 fun CrtScanlineOverlay(
     chronosActive: Boolean,
     bassEnergy: Float = 0f,
+    playbackSpeed: Float = 1.0f,
     modifier: Modifier = Modifier
 ) {
     val safeBass = bassEnergy.coerceIn(0f, 1f)
+    val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
     val beamColor = if (chronosActive) KatanaCrimson else CyberYellow
     val vigColor = if (chronosActive) KatanaCrimson.copy(alpha = 0.16f) else VoidBlack.copy(alpha = 0.24f)
 
-    // Only animate CRT sweep when Chronos is active to keep normal UI at 60/120fps with minimal GPU draw
+    // Only animate CRT sweep when Chronos is active; sweep rate scales with playbackSpeed
     val sweepY = if (chronosActive) {
+        val sweepMs = (3600f / safeSpeed).toInt().coerceIn(1300, 7500)
         val infiniteTransition = rememberInfiniteTransition(label = "crt_scan")
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4200, easing = LinearEasing),
+                animation = tween(durationMillis = sweepMs, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "scan_sweep"
@@ -671,6 +675,7 @@ fun HoloCassetteArtwork(
     isPlaying: Boolean,
     bassEnergy: Float,
     chronosActive: Boolean,
+    playbackSpeed: Float = 1.0f,
     onSwipeNext: (() -> Unit)? = null,
     onSwipePrevious: (() -> Unit)? = null,
     seekStepSeconds: Int = 10,
@@ -679,6 +684,7 @@ fun HoloCassetteArtwork(
 ) {
     val cyberHaptics = rememberCyberHaptics()
     val safeTargetBass = (if (isPlaying) bassEnergy else 0f).coerceIn(0f, 1f)
+    val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     val animatedDragX by animateFloatAsState(
         targetValue = dragOffsetX,
@@ -689,28 +695,37 @@ fun HoloCassetteArtwork(
         label = "artwork_swipe_x"
     )
 
-    val infinite = rememberInfiniteTransition(label = "spindle_spin")
-    val reelAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (chronosActive) 5200 else 2500,
-                easing = LinearEasing
-            ),
-            repeatMode = RepeatMode.Restart
+    // Mechanical Play/Pause engagement curve (smooth spin-up & coast-down + subtle zoom breath)
+    val playEngagement by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessLow
         ),
-        label = "reel_angle"
+        label = "deck_play_engagement"
     )
-    val tapeDashOffset by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (chronosActive) 1800 else 800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "tape_dash"
-    )
+    var reelAngle by remember { mutableFloatStateOf(0f) }
+    var tapeDashOffset by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying, safeSpeed) {
+        var lastNanos = 0L
+        var velocity = if (isPlaying) 0.45f else 0.95f
+        while (true) {
+            val targetVel = if (isPlaying) safeSpeed else 0f
+            androidx.compose.runtime.withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    velocity += (targetVel - velocity) * (dt * 7.5f).coerceIn(0f, 1f)
+                    if (velocity > 0.008f) {
+                        reelAngle = (reelAngle + dt * 144f * velocity) % 360f
+                        tapeDashOffset = (tapeDashOffset + dt * 1.25f * velocity) % 1f
+                    }
+                }
+                lastNanos = now
+            }
+            if (!isPlaying && velocity <= 0.01f) break
+        }
+    }
+
     val smoothBassRaw by animateFloatAsState(
         targetValue = safeTargetBass,
         animationSpec = tween(75, easing = FastOutSlowInEasing),
@@ -745,12 +760,17 @@ fun HoloCassetteArtwork(
         label = "frame_color"
     )
     val shape = cyberCutShape(16.dp)
-    val borderAlpha = (0.72f + smoothBass * 0.28f).coerceIn(0f, 1f)
-    val glowAlpha = (0.12f + smoothBass * 0.28f).coerceIn(0f, 1f)
+    val borderAlpha = (0.52f + playEngagement * 0.24f + smoothBass * 0.24f).coerceIn(0f, 1f)
+    val glowAlpha = (0.06f + playEngagement * 0.12f + smoothBass * 0.26f).coerceIn(0f, 1f)
+    val deckScale = 0.975f + playEngagement * 0.025f + smoothBass * 0.012f
 
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
+            .graphicsLayer {
+                scaleX = deckScale
+                scaleY = deckScale
+            }
             .offset { IntOffset((animatedDragX * 0.32f).roundToInt(), 0) }
             .then(
                 if (onSwipeNext != null || onSwipePrevious != null) {
@@ -812,19 +832,20 @@ fun HoloCassetteArtwork(
         val footerHeight = if (compactArt) 30.dp else 36.dp
 
         AnimatedContent(
-            targetState = track?.id ?: "empty",
+            targetState = (track?.id ?: "empty") to track?.artworkUri,
             transitionSpec = {
                 val dir = if (direction >= 0) 1 else -1
                 (slideInHorizontally(tween(240)) { it / 3 * dir } + fadeIn(tween(220)) + scaleIn(tween(240), 0.94f)) togetherWith
                     (slideOutHorizontally(tween(200)) { -it / 3 * dir } + fadeOut(tween(180)) + scaleOut(tween(200), 0.95f))
             },
             label = "artwork_kinetic_slide"
-        ) { _ ->
-            if (track?.artworkUri != null) {
+        ) { target ->
+            val targetArtworkUri = target.second
+            if (targetArtworkUri != null) {
                 val ctx = LocalContext.current
-                val req = remember(track.artworkUri) {
+                val req = remember(targetArtworkUri) {
                     ImageRequest.Builder(ctx)
-                        .data(track.artworkUri)
+                        .data(targetArtworkUri)
                         .size(720)
                         .build()
                 }
@@ -907,6 +928,23 @@ fun HoloCassetteArtwork(
             }
         }
 
+        if (chronosActive) {
+            ChronosArtworkWarpOverlay(
+                playbackSpeed = safeSpeed,
+                isPlaying = isPlaying,
+                bassEnergy = smoothBass,
+                footerHeight = footerHeight
+            )
+        }
+
+        PlayPauseStatusFlashOverlay(
+            isPlaying = isPlaying,
+            accentColor = frameColor,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = footerHeight)
+        )
+
         if (track != null) {
             Row(
                 modifier = Modifier
@@ -924,7 +962,7 @@ fun HoloCassetteArtwork(
                 )
                 if (chronosActive) {
                     CyberBadge(
-                        label = "VARISPEED",
+                        label = String.format(java.util.Locale.US, "CHRONOS %.2fX", safeSpeed),
                         accentColor = KatanaCrimson,
                         filled = true
                     )
@@ -944,7 +982,7 @@ fun HoloCassetteArtwork(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CassetteSpindleIcon(
-                rotationDeg = if (isPlaying) reelAngle else 0f,
+                rotationDeg = reelAngle,
                 accentColor = frameColor,
                 modifier = Modifier.size(spindleSize)
             )
@@ -958,7 +996,7 @@ fun HoloCassetteArtwork(
                 modifier = Modifier.weight(1f)
             )
             CassetteSpindleIcon(
-                rotationDeg = if (isPlaying) reelAngle else 0f,
+                rotationDeg = reelAngle,
                 accentColor = frameColor,
                 modifier = Modifier.size(spindleSize)
             )

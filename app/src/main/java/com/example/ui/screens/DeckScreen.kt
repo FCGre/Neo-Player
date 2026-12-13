@@ -78,6 +78,7 @@ import com.example.R
 import com.example.model.AudioTelemetry
 import com.example.model.AudioTrack
 import com.example.model.DspConfig
+import com.example.ui.components.CyberAnimatedPlayPauseButton
 import com.example.ui.components.CyberGlitchText
 import com.example.ui.components.CyberMarqueeText
 import com.example.ui.components.CyberPanel
@@ -205,6 +206,7 @@ fun DeckScreen(
                         isPlaying = isPlaying,
                         telemetryFlow = telemetryFlow,
                         chronosActive = dspConfig.chronosActive,
+                        playbackSpeed = dspConfig.playbackSpeed,
                         hasStoragePermission = hasStoragePermission,
                         onNext = onNext,
                         onPrevious = onPrevious,
@@ -320,6 +322,7 @@ fun DeckScreen(
                     isPlaying = isPlaying,
                     telemetryFlow = telemetryFlow,
                     chronosActive = dspConfig.chronosActive,
+                    playbackSpeed = dspConfig.playbackSpeed,
                     hasStoragePermission = hasStoragePermission,
                     onNext = onNext,
                     onPrevious = onPrevious,
@@ -670,6 +673,7 @@ private fun DeckArtworkArea(
     isPlaying: Boolean,
     telemetryFlow: StateFlow<AudioTelemetry>,
     chronosActive: Boolean,
+    playbackSpeed: Float,
     hasStoragePermission: Boolean,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -691,6 +695,7 @@ private fun DeckArtworkArea(
                 isPlaying = isPlaying,
                 telemetryFlow = telemetryFlow,
                 chronosActive = chronosActive,
+                playbackSpeed = playbackSpeed,
                 onSwipeNext = onNext,
                 onSwipePrevious = onPrevious,
                 seekStepSeconds = seekStepSeconds,
@@ -807,6 +812,7 @@ private fun DeckReactiveArtwork(
     isPlaying: Boolean,
     telemetryFlow: StateFlow<AudioTelemetry>,
     chronosActive: Boolean,
+    playbackSpeed: Float,
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
     seekStepSeconds: Int,
@@ -820,6 +826,7 @@ private fun DeckReactiveArtwork(
         isPlaying = isPlaying,
         bassEnergy = telemetry.bassEnergy,
         chronosActive = chronosActive,
+        playbackSpeed = playbackSpeed,
         onSwipeNext = onSwipeNext,
         onSwipePrevious = onSwipePrevious,
         seekStepSeconds = seekStepSeconds,
@@ -835,6 +842,17 @@ private fun DeckTitleAndFavoriteRow(
     compact: Boolean,
     onToggleFavorite: (String) -> Unit
 ) {
+    val subtitleText = if (currentTrack != null) {
+        buildList {
+            add(currentTrack.artist)
+            add(currentTrack.album)
+            if (currentTrack.genre.isNotBlank()) add(currentTrack.genre.uppercase())
+            if (currentTrack.year.isNotBlank()) add(currentTrack.year)
+        }.joinToString("  //  ")
+    } else {
+        "LOAD TRACKS FROM INTERNAL STORAGE"
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -855,11 +873,7 @@ private fun DeckTitleAndFavoriteRow(
                 enableMarquee = true
             )
             CyberMarqueeText(
-                text = if (currentTrack != null) {
-                    "${currentTrack.artist}  //  ${currentTrack.album}"
-                } else {
-                    "LOAD TRACKS FROM INTERNAL STORAGE"
-                },
+                text = subtitleText,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontSize = if (compact) 10.sp else 11.sp
                 ),
@@ -1103,38 +1117,15 @@ private fun DeckPlayPauseButton(
     onPlayPause: () -> Unit
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
-    CyberTacticalButton(
+    CyberAnimatedPlayPauseButton(
+        isPlaying = isPlaying,
+        accentColor = accentColor,
+        bassEnergy = telemetry.bassEnergy,
+        contentDescriptionText = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+        compact = compact,
         onClick = onPlayPause,
-        modifier = Modifier.size(
-            width = if (compact) 80.dp else 86.dp,
-            height = if (compact) 48.dp else 54.dp
-        ),
-        containerColor = accentColor,
-        borderColor = BoneWhite.copy(alpha = 0.8f),
-        cutSize = 12.dp,
-        pulseGlowColor = accentColor,
-        pulseIntensity = if (isPlaying) (0.35f + telemetry.bassEnergy * 0.65f) else 0f,
-        enableDefaultHaptic = false,
         testTag = "transport_play_pause_button"
-    ) {
-        AnimatedContent(
-            targetState = isPlaying,
-            transitionSpec = {
-                scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) togetherWith
-                    scaleOut(tween(110))
-            },
-            label = "play_pause_icon"
-        ) { playing ->
-            Icon(
-                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = stringResource(
-                    if (playing) R.string.cd_pause else R.string.cd_play
-                ),
-                tint = VoidBlack,
-                modifier = Modifier.size(if (compact) 30.dp else 34.dp)
-            )
-        }
-    }
+    )
 }
 
 @Composable
@@ -1151,7 +1142,7 @@ private fun DeckQuickSwitchesRow(
     val labelSize = if (compactWidth) 12.5.sp else 14.5.sp
     val labelSpacing = if (compactWidth) 0.3.sp else 0.85.sp
     val iconSize = if (compactWidth) 14.dp else 15.dp
-    val customSpeedActive = kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
+    val customSpeedActive = dspConfig.chronosActive || kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1168,6 +1159,8 @@ private fun DeckQuickSwitchesRow(
             containerColor = if (customSpeedActive) KatanaCrimson else PanelElevated,
             borderColor = if (customSpeedActive) BoneWhite else KatanaCrimson.copy(alpha = 0.6f),
             cutSize = 7.dp,
+            pulseGlowColor = KatanaCrimson,
+            pulseIntensity = if (customSpeedActive) 0.65f else 0f,
             enableDefaultHaptic = false,
             testTag = "deck_speed_button"
         ) {

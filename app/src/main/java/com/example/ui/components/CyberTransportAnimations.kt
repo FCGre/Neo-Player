@@ -1,0 +1,755 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.ChassisDark
+import com.example.ui.theme.CyberYellow
+import com.example.ui.theme.KatanaCrimson
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PanelElevated
+import com.example.ui.theme.PanelSlate
+import com.example.ui.theme.VoidBlack
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+private fun lerpFloat(start: Float, end: Float, fraction: Float): Float =
+    start + (end - start) * fraction
+
+/**
+ * Custom Walkman geometric Play <-> Pause morphing icon.
+ * Smoothly splits the razor Play triangle down its center into twin mechanical Pause bars
+ * (and fuses them back on pause/stop) using a spring-driven polygon morph.
+ */
+@Composable
+fun CyberPlayPauseMorphIcon(
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    glowColor: Color = Color.Transparent
+) {
+    val morph by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "play_pause_morph"
+    )
+    val t = morph.coerceIn(0f, 1f)
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val seamOverlap = if (t < 0.08f) 0.012f * (1f - t / 0.08f) else 0f
+
+        // Left polygon: Play left trapezoid -> Pause left blade
+        val leftPath = Path().apply {
+            moveTo(w * lerpFloat(0.20f, 0.19f, t), h * lerpFloat(0.13f, 0.16f, t))
+            lineTo(w * (lerpFloat(0.54f, 0.42f, t) + seamOverlap), h * lerpFloat(0.31f, 0.16f, t))
+            lineTo(w * (lerpFloat(0.54f, 0.42f, t) + seamOverlap), h * lerpFloat(0.69f, 0.84f, t))
+            lineTo(w * lerpFloat(0.20f, 0.19f, t), h * lerpFloat(0.87f, 0.84f, t))
+            close()
+        }
+
+        // Right polygon: Play right arrow tip -> Pause right blade
+        val rightPath = Path().apply {
+            moveTo(w * lerpFloat(0.54f, 0.58f, t), h * lerpFloat(0.31f, 0.16f, t))
+            lineTo(w * lerpFloat(0.88f, 0.81f, t), h * lerpFloat(0.50f, 0.16f, t))
+            lineTo(w * lerpFloat(0.88f, 0.81f, t), h * lerpFloat(0.50f, 0.84f, t))
+            lineTo(w * lerpFloat(0.54f, 0.58f, t), h * lerpFloat(0.69f, 0.84f, t))
+            close()
+        }
+
+        if (glowColor.alpha > 0.01f) {
+            drawPath(
+                path = leftPath,
+                color = glowColor,
+                style = Stroke(width = 3.dp.toPx())
+            )
+            drawPath(
+                path = rightPath,
+                color = glowColor,
+                style = Stroke(width = 3.dp.toPx())
+            )
+        }
+
+        drawPath(path = leftPath, color = tint)
+        drawPath(path = rightPath, color = tint)
+    }
+}
+
+/**
+ * Main Deck Walkman mechanical transport Play/Pause button featuring:
+ * - Geometric Play <-> Pause morphing icon
+ * - Tactile spring press recoil
+ * - Expanding chamfered cybernetic shockwave ring on every Play/Pause toggle
+ * - Bass-reactive perimeter glow & animated side LED bars while engaged
+ * - Calm breathing standby reticle while paused
+ */
+@Composable
+fun CyberAnimatedPlayPauseButton(
+    isPlaying: Boolean,
+    accentColor: Color,
+    bassEnergy: Float,
+    contentDescriptionText: String,
+    compact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "transport_play_pause_button"
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val safeBass = (if (isPlaying) bassEnergy else 0f).coerceIn(0f, 1f)
+
+    // Press recoil + subtle playing bass breath
+    val scale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.90f
+            isPlaying -> 1.0f + safeBass * 0.035f
+            else -> 1.0f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "transport_btn_scale"
+    )
+
+    // Shockwave burst whenever isPlaying toggles
+    var hasInitialized by remember { mutableStateOf(false) }
+    val shockwave = remember { Animatable(1f) }
+    val scanFlash = remember { Animatable(0f) }
+    LaunchedEffect(isPlaying) {
+        if (!hasInitialized) {
+            hasInitialized = true
+            return@LaunchedEffect
+        }
+        shockwave.snapTo(0f)
+        scanFlash.snapTo(1f)
+        shockwave.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        )
+    }
+    LaunchedEffect(isPlaying) {
+        if (!hasInitialized) return@LaunchedEffect
+        delay(55)
+        scanFlash.animateTo(0f, animationSpec = tween(220))
+    }
+
+    // Active laser rail scan while playing, or calm standby pulse when paused
+    val infinite = rememberInfiniteTransition(label = "transport_idle_anim")
+    val railPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isPlaying) 900 else 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "transport_rail_phase"
+    )
+
+    val containerBg by animateColorAsState(
+        targetValue = if (isPlaying) accentColor else PanelElevated,
+        animationSpec = tween(220),
+        label = "transport_bg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isPlaying) VoidBlack else accentColor,
+        animationSpec = tween(200),
+        label = "transport_icon_tint"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isPlaying) BoneWhite.copy(alpha = 0.92f) else accentColor.copy(alpha = 0.85f),
+        animationSpec = tween(220),
+        label = "transport_border"
+    )
+
+    val cutSize = 12.dp
+    val shape = cyberCutShape(cutSize)
+    val width = if (compact) 84.dp else 92.dp
+    val height = if (compact) 48.dp else 56.dp
+
+    Box(
+        modifier = modifier
+            .size(width = width, height = height)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                // Expanding cybernetic chamfered shockwave on Play/Pause toggle
+                val sw = shockwave.value
+                if (sw < 0.99f) {
+                    val expand = sw * 14.dp.toPx()
+                    val alpha = ((1f - sw) * 0.85f).coerceIn(0f, 1f)
+                    val cut = cutSize.toPx() + expand * 0.35f
+                    val ringPath = Path().apply {
+                        moveTo(-expand + cut, -expand)
+                        lineTo(size.width + expand, -expand)
+                        lineTo(size.width + expand, size.height + expand - cut)
+                        lineTo(size.width + expand - cut, size.height + expand)
+                        lineTo(-expand, size.height + expand)
+                        lineTo(-expand, -expand + cut)
+                        close()
+                    }
+                    drawPath(
+                        path = ringPath,
+                        color = accentColor.copy(alpha = alpha),
+                        style = Stroke(width = (2.4f - sw * 1.4f).coerceAtLeast(0.8f).dp.toPx())
+                    )
+                }
+
+                // Ambient bass-reactive or standby halo
+                val glowAlpha = if (isPlaying) {
+                    (0.24f + safeBass * 0.42f).coerceIn(0f, 0.72f)
+                } else {
+                    (0.10f + railPhase * 0.14f).coerceIn(0f, 0.3f)
+                }
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accentColor.copy(alpha = glowAlpha), Color.Transparent),
+                        radius = (size.maxDimension * 0.95f).coerceAtLeast(1f)
+                    ),
+                    cornerRadius = CornerRadius(18f, 18f)
+                )
+            }
+            .clip(shape)
+            .background(containerBg)
+            .border(width = if (isPlaying) 1.5.dp else 1.2.dp, color = borderColor, shape = shape)
+            .semantics { contentDescription = contentDescriptionText }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = if (isPlaying) VoidBlack else accentColor),
+                role = Role.Button,
+                onClick = onClick
+            )
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        // Side kinetic equalizer LED ticks & toggle scan-wipe inside the transport deck switch
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val tickColor = if (isPlaying) VoidBlack.copy(alpha = 0.42f) else accentColor.copy(alpha = 0.50f)
+            val leftX = 11.dp.toPx()
+            val rightX = size.width - 11.dp.toPx()
+            val centerY = size.height * 0.5f
+            val activeHalfH = if (isPlaying) {
+                (5.dp.toPx() + (safeBass * 6.dp.toPx()) + (railPhase * 3.dp.toPx())).coerceAtMost(size.height * 0.34f)
+            } else {
+                (3.dp.toPx() + railPhase * 2.5.dp.toPx())
+            }
+            val barStroke = 2.dp.toPx()
+
+            // Left & right symmetric mechanical transport LEDs
+            drawLine(
+                color = tickColor,
+                start = Offset(leftX, centerY - activeHalfH),
+                end = Offset(leftX, centerY + activeHalfH),
+                strokeWidth = barStroke,
+                cap = StrokeCap.Square
+            )
+            drawLine(
+                color = tickColor,
+                start = Offset(rightX, centerY - activeHalfH),
+                end = Offset(rightX, centerY + activeHalfH),
+                strokeWidth = barStroke,
+                cap = StrokeCap.Square
+            )
+
+            // Brief white-hot diagonal flash when toggling Play <-> Pause
+            val flash = scanFlash.value
+            if (flash > 0.02f) {
+                drawRect(color = BoneWhite.copy(alpha = (flash * 0.38f).coerceIn(0f, 0.45f)))
+            }
+        }
+
+        CyberPlayPauseMorphIcon(
+            isPlaying = isPlaying,
+            tint = iconTint,
+            glowColor = if (!isPlaying) accentColor.copy(alpha = 0.25f) else Color.Transparent,
+            modifier = Modifier.size(if (compact) 26.dp else 30.dp)
+        )
+    }
+}
+
+/**
+ * Compact chamfered Play/Pause button with geometric morphing & toggle pulse
+ * for the MiniDeckBar and compact overlays.
+ */
+@Composable
+fun CyberMiniPlayPauseButton(
+    isPlaying: Boolean,
+    accentColor: Color,
+    contentDescriptionText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    testTag: String = "mini_play_pause_button"
+) {
+    val haptics = rememberCyberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "mini_play_scale"
+    )
+    var initialized by remember { mutableStateOf(false) }
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(isPlaying) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        pulse.snapTo(0f)
+        pulse.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+    }
+
+    val shape = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
+    val bg by animateColorAsState(
+        targetValue = if (isPlaying) accentColor else accentColor.copy(alpha = 0.14f),
+        animationSpec = tween(180),
+        label = "mini_play_bg"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (isPlaying) VoidBlack else accentColor,
+        animationSpec = tween(180),
+        label = "mini_play_tint"
+    )
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .semantics { contentDescription = contentDescriptionText }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    haptics.transportSnap()
+                    onClick()
+                }
+            )
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size - 6.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .drawBehind {
+                    val p = pulse.value
+                    if (p < 0.99f) {
+                        val r = size.toPx() * 0.48f + p * 8.dp.toPx()
+                        drawCircle(
+                            color = accentColor.copy(alpha = ((1f - p) * 0.7f).coerceIn(0f, 1f)),
+                            radius = r,
+                            style = Stroke(width = 1.6.dp.toPx())
+                        )
+                    }
+                }
+                .clip(shape)
+                .background(bg)
+                .border(1.dp, if (isPlaying) BoneWhite.copy(alpha = 0.8f) else accentColor.copy(alpha = 0.7f), shape),
+            contentAlignment = Alignment.Center
+        ) {
+            CyberPlayPauseMorphIcon(
+                isPlaying = isPlaying,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Brief HUD status emblem flashed over the cassette artwork whenever Play/Pause toggles
+ * ("ENGAGED" vs "STANDBY"), giving tactile retro-Walkman visual confirmation.
+ */
+@Composable
+fun PlayPauseStatusFlashOverlay(
+    isPlaying: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    var hasInitialized by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPlaying) {
+        if (!hasInitialized) {
+            hasInitialized = true
+            return@LaunchedEffect
+        }
+        visible = true
+        delay(560)
+        visible = false
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = scaleIn(
+                initialScale = 0.72f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+            ) + fadeIn(tween(110)),
+            exit = scaleOut(targetScale = 1.18f, animationSpec = tween(220)) + fadeOut(tween(220))
+        ) {
+            val shape = CutCornerShape(topEnd = 10.dp, bottomStart = 10.dp)
+            Row(
+                modifier = Modifier
+                    .clip(shape)
+                    .background(VoidBlack.copy(alpha = 0.78f))
+                    .border(1.4.dp, accentColor, shape)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CyberPlayPauseMorphIcon(
+                    isPlaying = isPlaying,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isPlaying) "PLAY // ENGAGED" else "STOP // STANDBY",
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                    color = BoneWhite
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Chronos Time-Warp visual effect overlay rendered on the Deck artwork whenever playback
+ * speed or pitch is warped away from 1.00x.
+ * Rotation and pulse speed dynamically track [playbackSpeed] in real time!
+ */
+@Composable
+fun ChronosArtworkWarpOverlay(
+    playbackSpeed: Float,
+    isPlaying: Boolean,
+    bassEnergy: Float,
+    footerHeight: Dp,
+    modifier: Modifier = Modifier
+) {
+    var phaseDeg by remember { mutableFloatStateOf(0f) }
+    var wavePhase by remember { mutableFloatStateOf(0f) }
+    val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
+    val safeBass = bassEnergy.coerceIn(0f, 1f)
+
+    LaunchedEffect(isPlaying, safeSpeed) {
+        var lastNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    val motionScale = if (isPlaying) safeSpeed else safeSpeed * 0.25f
+                    phaseDeg = (phaseDeg + dtSec * 44f * motionScale) % 360f
+                    wavePhase = (wavePhase + dtSec * 3.8f * motionScale) % (2f * PI.toFloat())
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val footerPx = footerHeight.toPx()
+        val usableH = (size.height - footerPx).coerceAtLeast(24f)
+        val cx = size.width * 0.5f
+        val cy = usableH * 0.5f
+        val baseRadius = (minOf(size.width, usableH) * 0.37f).coerceAtLeast(16f)
+        val pulseR = baseRadius + safeBass * 6.dp.toPx() + sin(wavePhase) * 3.dp.toPx()
+
+        // Dual chromatic aberration orbital Chronos rings (Crimson + Cyan offset)
+        val chromaShift = (2.0.dp.toPx() + abs(safeSpeed - 1.0f) * 2.5.dp.toPx()).coerceAtMost(6.dp.toPx())
+        rotate(degrees = phaseDeg, pivot = Offset(cx, cy)) {
+            drawArc(
+                color = NeonCyan.copy(alpha = 0.42f),
+                startAngle = 0f,
+                sweepAngle = 72f,
+                useCenter = false,
+                topLeft = Offset(cx - pulseR - chromaShift, cy - pulseR),
+                size = Size(pulseR * 2f, pulseR * 2f),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Square)
+            )
+            drawArc(
+                color = NeonCyan.copy(alpha = 0.42f),
+                startAngle = 180f,
+                sweepAngle = 72f,
+                useCenter = false,
+                topLeft = Offset(cx - pulseR - chromaShift, cy - pulseR),
+                size = Size(pulseR * 2f, pulseR * 2f),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Square)
+            )
+        }
+        rotate(degrees = -phaseDeg * 1.35f, pivot = Offset(cx, cy)) {
+            drawArc(
+                color = KatanaCrimson.copy(alpha = 0.62f),
+                startAngle = 45f,
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(cx - pulseR + chromaShift, cy - pulseR),
+                size = Size(pulseR * 2f, pulseR * 2f),
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Square)
+            )
+            drawArc(
+                color = KatanaCrimson.copy(alpha = 0.62f),
+                startAngle = 225f,
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(cx - pulseR + chromaShift, cy - pulseR),
+                size = Size(pulseR * 2f, pulseR * 2f),
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Square)
+            )
+        }
+
+        // 12 precision Chronos dial ticks around the outer perimeter
+        val tickOuter = pulseR + 8.dp.toPx()
+        val tickInner = pulseR + 3.dp.toPx()
+        for (i in 0 until 12) {
+            val angleRad = ((i * 30f + phaseDeg * 0.5f) * PI / 180.0)
+            val cosA = cos(angleRad).toFloat()
+            val sinA = sin(angleRad).toFloat()
+            val tickColor = if (i % 3 == 0) KatanaCrimson.copy(alpha = 0.72f) else NeonCyan.copy(alpha = 0.36f)
+            drawLine(
+                color = tickColor,
+                start = Offset(cx + cosA * tickInner, cy + sinA * tickInner),
+                end = Offset(cx + cosA * tickOuter, cy + sinA * tickOuter),
+                strokeWidth = if (i % 3 == 0) 1.8.dp.toPx() else 1.dp.toPx()
+            )
+        }
+
+        // Horizontal temporal shimmer band drifting across the viewport
+        val scanProgress = (wavePhase / (2f * PI.toFloat())).coerceIn(0f, 1f)
+        val bandY = scanProgress * usableH
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    KatanaCrimson.copy(alpha = 0.14f),
+                    NeonCyan.copy(alpha = 0.08f),
+                    Color.Transparent
+                ),
+                startY = bandY - 22.dp.toPx(),
+                endY = bandY + 22.dp.toPx()
+            ),
+            topLeft = Offset(0f, (bandY - 22.dp.toPx()).coerceAtLeast(0f)),
+            size = Size(size.width, 44.dp.toPx())
+        )
+    }
+}
+
+/**
+ * Live animated Chronos time-dilation oscilloscope & dial banner embedded inside
+ * [PlaybackSpeedDialog]. Visually speeds up or slows down as the user adjusts speed/pitch.
+ */
+@Composable
+fun ChronosWarpHeaderCanvas(
+    playbackSpeed: Float,
+    playbackPitch: Float,
+    modifier: Modifier = Modifier
+) {
+    val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
+    val safePitch = playbackPitch.coerceIn(0.50f, 2.00f)
+    val isWarped = abs(safeSpeed - 1.0f) > 0.01f || abs(safePitch - 1.0f) > 0.01f
+    val accent by animateColorAsState(
+        targetValue = if (isWarped) KatanaCrimson else CyberYellow,
+        animationSpec = tween(220),
+        label = "chronos_header_accent"
+    )
+
+    var phase by remember { mutableFloatStateOf(0f) }
+    var dialDeg by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(safeSpeed, safePitch) {
+        var lastNanos = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phase = (phase + dt * 5.2f * safeSpeed) % (2f * PI.toFloat())
+                    dialDeg = (dialDeg + dt * 75f * safeSpeed) % 360f
+                }
+                lastNanos = now
+            }
+        }
+    }
+
+    val shape = CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(shape)
+            .background(PanelSlate)
+            .border(1.dp, accent.copy(alpha = 0.7f), shape)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val midY = h * 0.5f
+
+            // Subtle grid horizon
+            drawLine(
+                color = BoneWhite.copy(alpha = 0.08f),
+                start = Offset(0f, midY),
+                end = Offset(w, midY),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            // Dual Chronos carrier waves (Cyan pitch harmonic + Crimson/Yellow speed carrier)
+            val freq = 2.6f * safePitch
+            val amp = h * (if (isWarped) 0.30f else 0.18f)
+            val steps = 56
+            val primaryPath = Path()
+            val ghostPath = Path()
+
+            for (i in 0..steps) {
+                val frac = i / steps.toFloat()
+                val x = frac * w
+                val env = sin(frac * PI).toFloat()
+                val y1 = midY + sin(frac * freq * 2f * PI.toFloat() - phase) * amp * env
+                val y2 = midY + sin(frac * freq * 2f * PI.toFloat() - phase + 0.65f) * (amp * 0.72f) * env
+                if (i == 0) {
+                    primaryPath.moveTo(x, y1)
+                    ghostPath.moveTo(x, y2)
+                } else {
+                    primaryPath.lineTo(x, y1)
+                    ghostPath.lineTo(x, y2)
+                }
+            }
+
+            if (isWarped) {
+                drawPath(
+                    path = ghostPath,
+                    color = NeonCyan.copy(alpha = 0.55f),
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+            }
+            drawPath(
+                path = primaryPath,
+                color = accent,
+                style = Stroke(width = 2.dp.toPx())
+            )
+
+            // Rotating miniature Chronos chronometer ring on the right side
+            val dialCenter = Offset(w - 28.dp.toPx(), midY)
+            val dialR = 16.dp.toPx()
+            drawCircle(
+                color = ChassisDark.copy(alpha = 0.85f),
+                radius = dialR,
+                center = dialCenter
+            )
+            drawCircle(
+                color = accent.copy(alpha = 0.4f),
+                radius = dialR,
+                center = dialCenter,
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+            rotate(degrees = dialDeg, pivot = dialCenter) {
+                drawArc(
+                    color = accent,
+                    startAngle = 0f,
+                    sweepAngle = 110f,
+                    useCenter = false,
+                    topLeft = Offset(dialCenter.x - dialR, dialCenter.y - dialR),
+                    size = Size(dialR * 2f, dialR * 2f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Square)
+                )
+                drawLine(
+                    color = if (isWarped) NeonCyan else BoneWhite,
+                    start = dialCenter,
+                    end = Offset(dialCenter.x, dialCenter.y - dialR * 0.75f),
+                    strokeWidth = 1.6.dp.toPx(),
+                    cap = StrokeCap.Square
+                )
+            }
+        }
+
+        val modeText = when {
+            safeSpeed < 0.99f -> "CHRONOS // TIME SLOWDOWN"
+            safeSpeed > 1.01f -> "CHRONOS // OVERDRIVE"
+            abs(safePitch - 1.0f) > 0.01f -> "CHRONOS // PITCH WARP"
+            else -> "CHRONOS // 1:1 LOCK"
+        }
+        Text(
+            text = "$modeText  (${String.format(Locale.US, "%.2fX", safeSpeed)})",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = if (isWarped) BoneWhite else CyberYellow,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}

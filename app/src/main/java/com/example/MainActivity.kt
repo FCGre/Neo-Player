@@ -466,6 +466,7 @@ private fun NeoPlayerApp(
                                         positionMsFlow = viewModel.playbackPositionMs,
                                         durationMs = uiState.durationMs.takeIf { it > 0L } ?: track.durationMs,
                                         chronosActive = dspConfig.chronosActive,
+                                        playbackSpeed = dspConfig.playbackSpeed,
                                         onTapExpand = { currentTab = KuroTab.DECK },
                                         onPlayPause = viewModel::togglePlayPause,
                                         onNext = viewModel::skipNext
@@ -539,6 +540,7 @@ private fun NeoPlayerApp(
                                         positionMsFlow = viewModel.playbackPositionMs,
                                         durationMs = uiState.durationMs.takeIf { it > 0L } ?: track.durationMs,
                                         chronosActive = dspConfig.chronosActive,
+                                        playbackSpeed = dspConfig.playbackSpeed,
                                         onTapExpand = { currentTab = KuroTab.DECK },
                                         onPlayPause = viewModel::togglePlayPause,
                                         onNext = viewModel::skipNext
@@ -552,7 +554,8 @@ private fun NeoPlayerApp(
 
             if (uiState.crtScanlinesEnabled && hardwareProfile.enableCrtScanlines) {
                 CrtScanlineOverlay(
-                    chronosActive = dspConfig.chronosActive
+                    chronosActive = dspConfig.chronosActive,
+                    playbackSpeed = dspConfig.playbackSpeed
                 )
             }
 
@@ -722,14 +725,20 @@ private fun NeoPlayerApp(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    onSave = { title, artist, album, coverUri, clearCover ->
+                    onSave = { title, artist, album, coverUri, clearCover, albumArtist, genre, year, trackNumber, composer, comment ->
                         viewModel.saveTagOverride(
                             trackId = targetTrack.id,
                             title = title,
                             artist = artist,
                             album = album,
                             customArtworkUri = coverUri,
-                            clearCover = clearCover
+                            clearCover = clearCover,
+                            albumArtist = albumArtist,
+                            genre = genre,
+                            year = year,
+                            trackNumber = trackNumber,
+                            composer = composer,
+                            comment = comment
                         )
                         editingTagsTrack = null
                         pickedTagCoverUri = null
@@ -1017,17 +1026,20 @@ private fun MiniDeckBar(
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
     chronosActive: Boolean,
+    playbackSpeed: Float = 1.0f,
     onTapExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit
 ) {
     val accent = if (chronosActive) KatanaCrimson else CyberYellow
+    val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
+    val spinDurationMs = (2400f / safeSpeed).toInt().coerceIn(700, 6500)
     val reelDeg = if (isPlaying) {
         val infinite = rememberInfiniteTransition(label = "mini_reel")
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+            animationSpec = infiniteRepeatable(tween(spinDurationMs, easing = LinearEasing), RepeatMode.Restart),
             label = "mini_reel_deg"
         ).value
     } else {
@@ -1109,18 +1121,13 @@ private fun MiniDeckBar(
                     }
                 }
 
-                IconButton(
+                com.example.ui.components.CyberMiniPlayPauseButton(
+                    isPlaying = isPlaying,
+                    accentColor = accent,
+                    contentDescriptionText = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
                     onClick = onPlayPause,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("mini_play_pause_button")
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
-                        tint = accent
-                    )
-                }
+                    testTag = "mini_play_pause_button"
+                )
 
                 IconButton(
                     onClick = onNext,

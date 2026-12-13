@@ -59,30 +59,30 @@ class CyberHapticController(
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator?.hasAmplitudeControl() == true
     }.getOrDefault(false)
 
-    private val supportsClickPrimitive: Boolean = checkPrimitivesSupported(
-        VibrationEffect.Composition.PRIMITIVE_CLICK
-    )
-    private val supportsTickPrimitive: Boolean = checkPrimitivesSupported(
-        VibrationEffect.Composition.PRIMITIVE_TICK
-    )
-    private val supportsSwitchPrimitives: Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        checkPrimitivesSupported(
-            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-            VibrationEffect.Composition.PRIMITIVE_CLICK
-        )
-    } else false
-    private val supportsThudPrimitive: Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        checkPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)
-    } else false
+    private val supportsClickPrimitive: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasHardwareVibrator && runCatching {
+            vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) == true
+        }.getOrDefault(false)
+
+    private val supportsTickPrimitive: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasHardwareVibrator && runCatching {
+            vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK) == true
+        }.getOrDefault(false)
+
+    private val supportsSwitchPrimitives: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasHardwareVibrator && runCatching {
+            vibrator?.areAllPrimitivesSupported(
+                VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                VibrationEffect.Composition.PRIMITIVE_CLICK
+            ) == true
+        }.getOrDefault(false)
+
+    private val supportsThudPrimitive: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasHardwareVibrator && runCatching {
+            vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD) == true
+        }.getOrDefault(false)
 
     private var lastTickMs: Long = 0L
-
-    private fun checkPrimitivesSupported(vararg primitives: Int): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !hasHardwareVibrator) return false
-        return runCatching {
-            vibrator?.areAllPrimitivesSupported(*primitives) == true
-        }.getOrDefault(false)
-    }
 
     private fun activeScale(): Float {
         if (!AudioEngineBus.hapticsEnabled) return 0f
@@ -185,7 +185,11 @@ class CyberHapticController(
                 amplitudes = intArrayOf(0, scaleAmp(155, scale), 0, scaleAmp(245, scale))
             )
         ) return
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        } else {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        }
     }
 
     /** Ascending confirmation double-tap (EQ preset applied, cache purged, settings saved). */

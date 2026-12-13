@@ -26,7 +26,13 @@ data class AudioTrack(
     val clipStartMs: Long = 0L,
     val clipEndMs: Long? = null,
     val replayGainDb: Float? = null,
-    val embeddedLyrics: String? = null
+    val embeddedLyrics: String? = null,
+    val albumArtist: String = "",
+    val genre: String = "",
+    val year: String = "",
+    val trackNumber: String = "",
+    val composer: String = "",
+    val comment: String = ""
 ) {
     val isCueChapter: Boolean
         get() = clipStartMs > 0L || clipEndMs != null
@@ -76,7 +82,13 @@ data class TrackTagOverride(
     val title: String,
     val artist: String,
     val album: String,
-    val customArtworkUri: String? = null
+    val customArtworkUri: String? = null,
+    val albumArtist: String = "",
+    val genre: String = "",
+    val year: String = "",
+    val trackNumber: String = "",
+    val composer: String = "",
+    val comment: String = ""
 )
 
 @Immutable

@@ -1,8 +1,10 @@
 package com.example.viewmodel
 
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import com.example.audio.AudioEngineBus
 import com.example.audio.WalkmanBitmapLoader
@@ -23,11 +25,18 @@ class PlaybackQueueWindowManager {
     var activeWindowIds: List<String> = emptyList()
         private set
 
+    @OptIn(UnstableApi::class)
     fun buildMediaItem(track: AudioTrack): MediaItem {
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
+        if (track.albumArtist.isNotBlank()) metadataBuilder.setAlbumArtist(track.albumArtist)
+        if (track.genre.isNotBlank()) metadataBuilder.setGenre(track.genre)
+        track.year.toIntOrNull()?.takeIf { it in 1900..2100 }?.let { metadataBuilder.setRecordingYear(it) }
+        track.trackNumber.toIntOrNull()?.takeIf { it > 0 }?.let { metadataBuilder.setTrackNumber(it) }
+        if (track.composer.isNotBlank()) metadataBuilder.setComposer(track.composer)
+        if (track.comment.isNotBlank()) metadataBuilder.setDescription(track.comment)
         val resolvedArtUri = track.artworkUri
             ?.let { artStr -> runCatching { artStr.toUri() }.getOrNull() }
             ?: WalkmanBitmapLoader.DEFAULT_COVER_URI

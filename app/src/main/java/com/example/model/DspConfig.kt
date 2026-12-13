@@ -34,12 +34,12 @@ data class AutoEqProfile(
 data class DspConfig(
     val pureDirectBypass: Boolean = false,
     val eqEnabled: Boolean = true,
-    val eqPresetId: String = "cyber_ref",
-    val bandGainsDb: List<Float> = DEFAULT_BANDS,
-    val preampDb: Float = -1.5f,
-    val stereoWidth: Float = 1.08f,
-    val tapeWarmth: Float = 0.14f,
-    val crossfeedAmount: Float = 0.15f,
+    val eqPresetId: String = "flat",
+    val bandGainsDb: List<Float> = FLAT_BANDS,
+    val preampDb: Float = 0f,
+    val stereoWidth: Float = 1.0f,
+    val tapeWarmth: Float = 0.0f,
+    val crossfeedAmount: Float = 0.0f,
     val softClipLimiter: Boolean = true,
     val replayGainEnabled: Boolean = false,
     val replayGainTargetDb: Float = -14.0f,
@@ -60,8 +60,8 @@ data class DspConfig(
     companion object {
         val EQ_FREQUENCIES_HZ = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
         val EQ_LABELS = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
-        val DEFAULT_BANDS = listOf(2.5f, 3.0f, 1.5f, 0.0f, -0.5f, 0.5f, 1.5f, 2.5f, 3.0f, 2.0f)
         val FLAT_BANDS = List(10) { 0f }
+        val DEFAULT_BANDS = FLAT_BANDS
 
         val DEFAULT_PARAMETRIC_BANDS = listOf(
             ParametricBand(freqHz = 60f, gainDb = 0f, q = 1.0f),
@@ -208,8 +208,8 @@ data class DspConfig(
         val PRESETS = listOf(
             EqPreset(
                 id = "flat",
-                name = "STUDIO FLAT",
-                tag = "REF",
+                name = "STANDARD",
+                tag = "STD",
                 bandsDb = FLAT_BANDS,
                 preampDb = 0f,
                 stereoWidth = 1.0f,

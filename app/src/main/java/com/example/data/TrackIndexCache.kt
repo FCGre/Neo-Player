@@ -19,7 +19,7 @@ import kotlin.math.sin
 object TrackIndexCache {
 
     private const val FILENAME = "neo_track_index_v1.bin"
-    private const val MAGIC = 0x4E545832 // "NTX2"
+    private const val MAGIC = 0x4E545833 // "NTX3"
     private const val MAX_TRACKS = 5000
 
     private val FALLBACK_COVERS = listOf(
@@ -52,6 +52,12 @@ object TrackIndexCache {
                     val folderName = dis.readUTF()
                     val hasRg = dis.readBoolean()
                     val rgDb = if (hasRg) dis.readFloat() else null
+                    val albumArtist = dis.readUTF()
+                    val genre = dis.readUTF()
+                    val year = dis.readUTF()
+                    val trackNumber = dis.readUTF()
+                    val composer = dis.readUTF()
+                    val comment = dis.readUTF()
                     val seed = id.hashCode()
                     val waveform = RealWaveformExtractor.getCached(uri) ?: List(64) { idx ->
                         val v1 = abs(sin((idx * 0.29) + (seed % 19)))
@@ -76,7 +82,13 @@ object TrackIndexCache {
                             artworkUri = artworkUri,
                             waveformPeaks = waveform,
                             folderName = folderName,
-                            replayGainDb = rgDb
+                            replayGainDb = rgDb,
+                            albumArtist = albumArtist,
+                            genre = genre,
+                            year = year,
+                            trackNumber = trackNumber,
+                            composer = composer,
+                            comment = comment
                         )
                     )
                 }
@@ -114,6 +126,12 @@ object TrackIndexCache {
                     val rg = t.replayGainDb
                     dos.writeBoolean(rg != null)
                     if (rg != null) dos.writeFloat(rg)
+                    dos.writeUTF(t.albumArtist)
+                    dos.writeUTF(t.genre)
+                    dos.writeUTF(t.year)
+                    dos.writeUTF(t.trackNumber)
+                    dos.writeUTF(t.composer)
+                    dos.writeUTF(t.comment)
                 }
             }
             if (!tmp.renameTo(target)) {

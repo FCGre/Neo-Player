@@ -103,7 +103,7 @@ class KuroDeckPreferences(private val context: Context) {
             ?.split(",")
             ?.mapNotNull { it.toFloatOrNull() }
             ?.takeIf { it.size == 10 }
-            ?: DspConfig.DEFAULT_BANDS
+            ?: DspConfig.FLAT_BANDS
 
         val parametricBands = prefs[Keys.PARAMETRIC_BANDS_RAW]
             ?.let { deserializeParametricBands(it) }
@@ -116,19 +116,19 @@ class KuroDeckPreferences(private val context: Context) {
         DspConfig(
             pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: false,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
-            eqPresetId = prefs[Keys.EQ_PRESET_ID] ?: "cyber_ref",
+            eqPresetId = prefs[Keys.EQ_PRESET_ID] ?: "flat",
             bandGainsDb = bands,
-            preampDb = prefs[Keys.PREAMP_DB] ?: -1.5f,
-            stereoWidth = prefs[Keys.STEREO_WIDTH] ?: 1.12f,
-            tapeWarmth = prefs[Keys.TAPE_WARMTH] ?: 0.14f,
-            crossfeedAmount = prefs[Keys.CROSSFEED] ?: 0.15f,
+            preampDb = prefs[Keys.PREAMP_DB] ?: 0f,
+            stereoWidth = prefs[Keys.STEREO_WIDTH] ?: 1.0f,
+            tapeWarmth = prefs[Keys.TAPE_WARMTH] ?: 0.0f,
+            crossfeedAmount = prefs[Keys.CROSSFEED] ?: 0.0f,
             softClipLimiter = prefs[Keys.SOFT_LIMITER] ?: true,
             replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: false,
             replayGainTargetDb = prefs[Keys.REPLAY_GAIN_TARGET_DB] ?: -14.0f,
             autoDeviceProfiles = prefs[Keys.AUTO_DEVICE_PROFILES] ?: true,
             playbackSpeed = savedSpeed,
             playbackPitch = savedPitch,
-            chronosActive = kotlin.math.abs(savedSpeed - 1.0f) > 0.01f,
+            chronosActive = kotlin.math.abs(savedSpeed - 1.0f) > 0.01f || kotlin.math.abs(savedPitch - 1.0f) > 0.01f,
             channelBalance = prefs[Keys.CHANNEL_BALANCE] ?: 0f,
             monoDownmix = prefs[Keys.MONO_DOWNMIX] ?: false,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
@@ -459,8 +459,20 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     private fun serializeTagOverride(o: TrackTagOverride): String {
-        fun clean(s: String) = s.replace("||", " ").trim()
-        return "${o.trackId}||${clean(o.title)}||${clean(o.artist)}||${clean(o.album)}||${o.customArtworkUri.orEmpty()}"
+        fun clean(s: String) = s.replace("||", " ").replace("\n", " ").trim()
+        return listOf(
+            o.trackId,
+            clean(o.title),
+            clean(o.artist),
+            clean(o.album),
+            o.customArtworkUri.orEmpty(),
+            clean(o.albumArtist),
+            clean(o.genre),
+            clean(o.year),
+            clean(o.trackNumber),
+            clean(o.composer),
+            clean(o.comment)
+        ).joinToString("||")
     }
 
     private fun deserializeTagOverride(raw: String): TrackTagOverride? {
@@ -472,7 +484,13 @@ class KuroDeckPreferences(private val context: Context) {
             title = parts[1],
             artist = parts[2],
             album = parts[3],
-            customArtworkUri = art
+            customArtworkUri = art,
+            albumArtist = parts.getOrNull(5).orEmpty(),
+            genre = parts.getOrNull(6).orEmpty(),
+            year = parts.getOrNull(7).orEmpty(),
+            trackNumber = parts.getOrNull(8).orEmpty(),
+            composer = parts.getOrNull(9).orEmpty(),
+            comment = parts.getOrNull(10).orEmpty()
         )
     }
 

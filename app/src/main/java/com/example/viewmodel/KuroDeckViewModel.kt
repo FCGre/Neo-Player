@@ -502,7 +502,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             title = override.title.takeIf { it.isNotBlank() } ?: track.title,
             artist = override.artist.takeIf { it.isNotBlank() } ?: track.artist,
             album = override.album.takeIf { it.isNotBlank() } ?: track.album,
-            artworkUri = resolvedArtwork
+            artworkUri = resolvedArtwork,
+            albumArtist = override.albumArtist.ifBlank { track.albumArtist },
+            genre = override.genre.ifBlank { track.genre },
+            year = override.year.ifBlank { track.year },
+            trackNumber = override.trackNumber.ifBlank { track.trackNumber },
+            composer = override.composer.ifBlank { track.composer },
+            comment = override.comment.ifBlank { track.comment }
         )
     }
 
@@ -1692,8 +1698,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     fun updateSpeed(speed: Float) {
         val rounded = (kotlin.math.round(speed.coerceIn(0.25f, 2.50f) * 100f) / 100f)
         val snapped = if (kotlin.math.abs(rounded - 1.0f) < 0.005f) 1.0f else rounded
-        val isCustom = kotlin.math.abs(snapped - 1.0f) > 0.01f
         val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute) { current ->
+            val isCustom = kotlin.math.abs(snapped - 1.0f) > 0.01f || kotlin.math.abs(current.playbackPitch - 1.0f) > 0.01f
             current.copy(playbackSpeed = snapped, chronosActive = isCustom)
         }
         applyPlaybackParameters(updated)
@@ -1703,7 +1709,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val rounded = (kotlin.math.round(pitch.coerceIn(0.50f, 2.00f) * 100f) / 100f)
         val snapped = if (kotlin.math.abs(rounded - 1.0f) < 0.005f) 1.0f else rounded
         val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute) { current ->
-            current.copy(playbackPitch = snapped)
+            val isCustom = kotlin.math.abs(current.playbackSpeed - 1.0f) > 0.01f || kotlin.math.abs(snapped - 1.0f) > 0.01f
+            current.copy(playbackPitch = snapped, chronosActive = isCustom)
         }
         applyPlaybackParameters(updated)
     }
@@ -1914,11 +1921,23 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         artist: String,
         album: String,
         customArtworkUri: String?,
-        clearCover: Boolean = false
+        clearCover: Boolean = false,
+        albumArtist: String = "",
+        genre: String = "",
+        year: String = "",
+        trackNumber: String = "",
+        composer: String = "",
+        comment: String = ""
     ) {
         val cleanTitle = title.trim().ifBlank { "UNTITLED" }
         val cleanArtist = artist.trim().ifBlank { "UNKNOWN ARTIST" }
         val cleanAlbum = album.trim().ifBlank { "UNKNOWN ALBUM" }
+        val cleanAlbumArtist = albumArtist.trim()
+        val cleanGenre = genre.trim()
+        val cleanYear = year.filter { it.isDigit() }.take(4)
+        val cleanTrackNum = trackNumber.filter { it.isDigit() }.take(3)
+        val cleanComposer = composer.trim()
+        val cleanComment = comment.trim()
         val context = getApplication<Application>()
 
         viewModelScope.launch {
@@ -1935,7 +1954,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 title = cleanTitle,
                 artist = cleanArtist,
                 album = cleanAlbum,
-                customArtworkUri = persistedArtworkUri
+                customArtworkUri = persistedArtworkUri,
+                albumArtist = cleanAlbumArtist,
+                genre = cleanGenre,
+                year = cleanYear,
+                trackNumber = cleanTrackNum,
+                composer = cleanComposer,
+                comment = cleanComment
             )
             prefs.saveTagOverride(override)
             val nextOverrides = _uiState.value.tagOverrides + (trackId to override)

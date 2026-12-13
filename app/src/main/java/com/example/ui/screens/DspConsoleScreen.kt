@@ -52,6 +52,7 @@ import com.example.model.DspConfig
 import com.example.model.EqPreset
 import com.example.model.ParametricBand
 import com.example.ui.components.AnimatedSignalFlowBanner
+import com.example.ui.components.ChronosWarpHeaderCanvas
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.CyberMarqueeText
 import com.example.ui.components.CyberPanel
@@ -516,6 +517,12 @@ fun DspConsoleScreen(
                                 .testTag("dsp_speed_exact_button")
                         )
                     }
+
+                    // Live Chronos Time-Warp Visualizer
+                    ChronosWarpHeaderCanvas(
+                        playbackSpeed = dspConfig.playbackSpeed,
+                        playbackPitch = dspConfig.playbackPitch
+                    )
 
                     // Quick Speed Preset Strip
                     Row(

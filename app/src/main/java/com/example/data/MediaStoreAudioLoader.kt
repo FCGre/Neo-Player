@@ -69,11 +69,16 @@ object MediaStoreAudioLoader {
             add(MediaStore.Audio.Media.DISPLAY_NAME)
             add(MediaStore.Audio.Media.DATE_MODIFIED)
             add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.YEAR)
+            add(MediaStore.Audio.Media.TRACK)
+            add(MediaStore.Audio.Media.COMPOSER)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.BUCKET_DISPLAY_NAME)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.BITRATE)
+                add(MediaStore.Audio.Media.ALBUM_ARTIST)
+                add(MediaStore.Audio.Media.GENRE)
             }
         }.toTypedArray()
 
@@ -99,11 +104,20 @@ object MediaStoreAudioLoader {
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val modifiedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
                 val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val composerCol = cursor.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
                 val bucketCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.BUCKET_DISPLAY_NAME)
                 } else -1
                 val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+                } else -1
+                val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+                } else -1
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
                 } else -1
 
                 while (cursor.moveToNext()) {
@@ -194,6 +208,21 @@ object MediaStoreAudioLoader {
                         ((v1 * 0.65 + v2) * 0.85 + 0.15).toFloat().coerceIn(0.15f, 1f)
                     }
 
+                    val rawYear = if (yearCol >= 0) cursor.getInt(yearCol) else 0
+                    val yearText = rawYear.takeIf { it in 1900..2100 }?.toString().orEmpty()
+                    val rawTrackNum = if (trackCol >= 0) cursor.getInt(trackCol) else 0
+                    val trackNumNormalized = if (rawTrackNum > 1000) rawTrackNum % 1000 else rawTrackNum
+                    val trackNumberText = trackNumNormalized.takeIf { it in 1..999 }?.toString().orEmpty()
+                    val composerText = if (composerCol >= 0) {
+                        cursor.getString(composerCol)?.trim().orEmpty()
+                    } else ""
+                    val albumArtistText = if (albumArtistCol >= 0) {
+                        cursor.getString(albumArtistCol)?.trim().orEmpty()
+                    } else ""
+                    val genreText = if (genreCol >= 0) {
+                        cursor.getString(genreCol)?.trim().orEmpty()
+                    } else ""
+
                     result.add(
                         AudioTrack(
                             id = trackId,
@@ -214,7 +243,12 @@ object MediaStoreAudioLoader {
                             waveformPeaks = waveform,
                             folderName = folderName,
                             replayGainDb = cachedHeader?.replayGainDb,
-                            embeddedLyrics = cachedHeader?.embeddedLyrics
+                            embeddedLyrics = cachedHeader?.embeddedLyrics,
+                            albumArtist = albumArtistText,
+                            genre = genreText,
+                            year = yearText,
+                            trackNumber = trackNumberText,
+                            composer = composerText
                         )
                     )
                 }

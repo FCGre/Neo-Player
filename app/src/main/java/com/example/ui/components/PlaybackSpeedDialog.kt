@@ -112,9 +112,9 @@ fun PlaybackSpeedDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("PLAYBACK SPEED", style = MaterialTheme.typography.headlineSmall)
+                    Text("CHRONOS // SPEED", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = "RANGE 0.25X – 2.50X // REAL-TIME SONIC",
+                        text = "0.25X – 2.50X TIME-WARP // REAL-TIME SONIC",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                         color = NeonCyan
                     )
@@ -133,6 +133,12 @@ fun PlaybackSpeedDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Live Chronos Time-Warp Oscilloscope & Rotating Chronometer Dial
+                ChronosWarpHeaderCanvas(
+                    playbackSpeed = currentSpeed,
+                    playbackPitch = currentPitch
+                )
+
                 // Fine Stepper + Big Readout
                 Row(
                     modifier = Modifier
