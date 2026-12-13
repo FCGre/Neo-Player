@@ -1,0 +1,151 @@
+name: Release Split APKs (V8A & V7A)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+      release_name:
+        description: 'Release title'
+        required: false
+        default: 'Neo Player v1.0.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Prepare environment and signing keystores
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ ! -f .env ]; then
+            if [ -f .env.example ]; then
+              cp .env.example .env
+            else
+              touch .env
+            fi
+          fi
+
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            FALLBACK_PW="neoplayer-release-signing-key"
+            echo "::add-mask::$FALLBACK_PW"
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias upload \
+              -storepass "$FALLBACK_PW" \
+              -keypass "$FALLBACK_PW" \
+              -dname "CN=Neo Player, OU=FCGRE, O=NeoPlayer, L=Unknown, ST=Unknown, C=US"
+            echo "STORE_PASSWORD=$FALLBACK_PW" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$FALLBACK_PW" >> "$GITHUB_ENV"
+          fi
+
+          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+
+      - name: Resolve release metadata
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_NAME: ${{ inputs.release_name }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_NAME="$INPUT_TAG"
+            RELEASE_TITLE="${INPUT_NAME:-Neo Player $TAG_NAME}"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+            RELEASE_TITLE="Neo Player ${TAG_NAME}"
+          fi
+          echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=$RELEASE_TITLE" >> "$GITHUB_ENV"
+
+      - name: Build Release Split APKs (arm64-v8a & armeabi-v7a)
+        run: |
+          ./gradlew :app:assembleRelease -PenableAbiSplits=true --no-daemon --stacktrace
+
+      - name: Collect and rename split APKs
+        run: |
+          mkdir -p release-apks
+          V8A_APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)
+          V7A_APK=$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)
+
+          if [ -z "$V8A_APK" ] || [ -z "$V7A_APK" ]; then
+            echo "Error: Missing expected split APKs in app/build/outputs/apk/release/"
+            ls -la app/build/outputs/apk/release/
+            exit 1
+          fi
+
+          cp "$V8A_APK" "release-apks/NeoPlayer-${TAG_NAME}-arm64-v8a.apk"
+          cp "$V7A_APK" "release-apks/NeoPlayer-${TAG_NAME}-armeabi-v7a.apk"
+
+          (
+            cd release-apks
+            sha256sum "NeoPlayer-${TAG_NAME}-arm64-v8a.apk" "NeoPlayer-${TAG_NAME}-armeabi-v7a.apk" > SHA256SUMS.txt
+          )
+
+          V8A_SHA=$(awk 'NR==1 {print $1}' release-apks/SHA256SUMS.txt)
+          V7A_SHA=$(awk 'NR==2 {print $1}' release-apks/SHA256SUMS.txt)
+          echo "V8A_SHA=$V8A_SHA" >> "$GITHUB_ENV"
+          echo "V7A_SHA=$V7A_SHA" >> "$GITHUB_ENV"
+          ls -lh release-apks/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.RELEASE_TITLE }}
+          generate_release_notes: true
+          body: |
+            ## 📦 Downloads (Split APKs)
+
+            | Architecture | File | Recommended For | SHA-256 |
+            | :--- | :--- | :--- | :--- |
+            | **arm64-v8a (V8A)** | `NeoPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
+            | **armeabi-v7a (V7A)** | `NeoPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
+
+            > Engineered by **FCGRE** — verify APK integrity with the attached `SHA256SUMS.txt`.
+          files: |
+            release-apks/NeoPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk
+            release-apks/NeoPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk
+            release-apks/SHA256SUMS.txt

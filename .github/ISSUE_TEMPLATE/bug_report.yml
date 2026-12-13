@@ -1,0 +1,84 @@
+name: Bug Report
+description: Report an audio, DSP, UI, or hardware issue in Neo Player
+title: "[BUG] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **Neo Player**! Please fill in the audio and device telemetry below so we can reproduce the issue quickly.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including any audio distortion, UI glitch, or crash behavior.
+      placeholder: Example: Audio clips briefly when switching from Pure Direct to 10-band EQ on 24-bit FLAC...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to trigger the issue.
+      placeholder: |
+        1. Open Neo Player and play a track...
+        2. Go to DSP Core / System Config...
+        3. Toggle...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: abi
+    attributes:
+      label: APK Architecture
+      options:
+        - arm64-v8a (V8A)
+        - armeabi-v7a (V7A)
+        - Built from source
+    validations:
+      required: true
+
+  - type: dropdown
+    id: hardware_tier
+    attributes:
+      label: Hardware Performance Tier
+      options:
+        - ULTRA (Hermite 4-pt)
+        - BALANCED
+        - ECO
+        - Auto-detected
+    validations:
+      required: false
+
+  - type: dropdown
+    id: audio_format
+    attributes:
+      label: Audio Format (if playback/DSP related)
+      options:
+        - Not audio-specific
+        - FLAC (Lossless)
+        - WAV (PCM)
+        - MP3
+        - OPUS / OGG / AAC
+        - CUE Sheet Album
+    validations:
+      required: false
+
+  - type: input
+    id: device_info
+    attributes:
+      label: Device Model & Android Version
+      placeholder: "e.g., Pixel 8 / Android 15 (USB-C DAC)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logcat / Screenshots
+      description: Optional crash stacktrace, screenshots, or DSP preset settings.
+      render: shell
+    validations:
+      required: false

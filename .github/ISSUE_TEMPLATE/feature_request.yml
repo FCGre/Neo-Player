@@ -1,0 +1,39 @@
+name: Feature Request
+description: Propose a new DSP effect, HUD visual, codec feature, or workflow improvement
+title: "[FEAT] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea for **Neo Player**? Share the details below!
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Subsystem Area
+      options:
+        - 32-Bit Float DSP & Equalizer
+        - HUD, Visualizers & Overlays (Deck / CRT / Car HUD)
+        - Audio Vault, Parsers (FLAC / CUE / LRC)
+        - System Config, Hardware Tiers & Haptics
+        - Home Screen Cassette Widget
+        - Build, CI & Packaging
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What audiophile workflow or experience would this improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working in Neo Player.
+    validations:
+      required: true

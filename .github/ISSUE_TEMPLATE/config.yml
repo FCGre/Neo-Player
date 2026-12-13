@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Releases (Download V8A & V7A APKs)
+    url: ../../releases
+    about: Grab the latest signed arm64-v8a and armeabi-v7a builds directly from GitHub Releases.
