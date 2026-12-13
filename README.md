@@ -88,7 +88,7 @@
 
 ## 📦 Downloads (V8A & V7A)
 
-Pre-built signed APKs are published automatically in the repository's **Releases** section in two architecture-optimized builds:
+Pre-built signed releases are published automatically in the repository's **Releases** section as **two separate standalone `.apk` files** (direct install, not `.apks`):
 
 | Architecture | File Pattern | Recommended For |
 | :--- | :--- | :--- |
@@ -111,10 +111,10 @@ Pre-built signed APKs are published automatically in the repository's **Releases
 # 1. Standard Debug Build
 ./gradlew :app:assembleDebug
 
-# 2. Split APKs (arm64-v8a & armeabi-v7a) — Debug
+# 2. Separate V8A & V7A APKs — Debug
 ./gradlew :app:assembleDebug -PenableAbiSplits=true
 
-# 3. Split APKs (arm64-v8a & armeabi-v7a) — Signed Release
+# 3. Separate V8A & V7A APKs — Signed Release
 ./gradlew :app:assembleRelease -PenableAbiSplits=true
 
 # 4. Run Local Unit & Robolectric Tests
@@ -125,10 +125,10 @@ Pre-built signed APKs are published automatically in the repository's **Releases
 
 This repository includes two ready-to-use GitHub Actions workflows:
 
-1. **Continuous Integration (`.github/workflows/ci.yml`)** — Runs on every push to `main` and every Pull Request: compiles debug builds, verifies V8A/V7A split APK generation, and runs the JVM/Robolectric unit test suite.
-2. **Release Split APKs (`.github/workflows/release-apk.yml`)** — Automatically builds and publishes signed `arm64-v8a` and `armeabi-v7a` release APKs + `SHA256SUMS.txt` whenever you:
+1. **Continuous Integration (`.github/workflows/ci.yml`)** — Runs on every push to `main` and every Pull Request: runs the JVM/Robolectric unit test suite and builds two separate standalone debug `.apk` artifacts (`arm64-v8a` and `armeabi-v7a`).
+2. **Release APKs (`.github/workflows/release-apk.yml`)** — Automatically builds and publishes two separate signed standalone `.apk` files (`arm64-v8a` and `armeabi-v7a`) + `SHA256SUMS.txt` whenever you:
    - Push a semantic version tag (`git tag v1.0.0 && git push origin v1.0.0`), **or**
-   - Trigger **Release Split APKs (V8A & V7A)** manually from the **Actions** tab.
+   - Trigger **Release APKs (V8A & V7A)** manually from the **Actions** tab.
 
 <details>
 <summary><strong>Optional: Using Your Own Persistent Release Keystore in GitHub Actions</strong></summary>

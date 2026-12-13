@@ -1,4 +1,4 @@
-name: Release Split APKs (V8A & V7A)
+name: Release APKs (V8A & V7A)
 
 on:
   push:
@@ -22,6 +22,7 @@ permissions:
 
 jobs:
   build-and-release:
+    name: Build & Publish Separate V8A and V7A APKs
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -125,18 +126,18 @@ jobs:
           echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
           echo "RELEASE_TITLE=$RELEASE_TITLE" >> "$GITHUB_ENV"
 
-      - name: Build Release Split APKs (arm64-v8a & armeabi-v7a)
+      - name: Build Two Standalone Release APKs (arm64-v8a & armeabi-v7a)
         run: |
           gradle :app:assembleRelease -PenableAbiSplits=true --no-daemon --stacktrace
 
-      - name: Collect and rename split APKs
+      - name: Collect and verify standalone APK files
         run: |
           mkdir -p release-apks
           V8A_APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)
           V7A_APK=$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)
 
           if [ -z "$V8A_APK" ] || [ -z "$V7A_APK" ]; then
-            echo "Error: Missing expected split APKs in app/build/outputs/apk/release/"
+            echo "Error: Missing expected standalone APKs in app/build/outputs/apk/release/"
             ls -la app/build/outputs/apk/release/
             exit 1
           fi
@@ -155,7 +156,7 @@ jobs:
           echo "V7A_SHA=$V7A_SHA" >> "$GITHUB_ENV"
           ls -lh release-apks/
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release with Separate V8A & V7A APKs
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG_NAME }}
@@ -163,9 +164,11 @@ jobs:
           name: ${{ env.RELEASE_TITLE }}
           generate_release_notes: true
           body: |
-            ## 📦 Downloads (Split APKs)
+            ## 📦 Direct Downloads (Two Standalone `.apk` Files)
 
-            | Architecture | File | Recommended For | SHA-256 |
+            Choose and install **one** standalone `.apk` matching your device architecture (not `.apks`):
+
+            | Architecture | Standalone APK | Recommended For | SHA-256 |
             | :--- | :--- | :--- | :--- |
             | **arm64-v8a (V8A)** | `ZeroPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
             | **armeabi-v7a (V7A)** | `ZeroPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
