@@ -62,4 +62,11 @@
     <string name="widget_default_title">ZERO PLAYER</string>
     <string name="widget_default_artist">TAP DECK TO LOAD</string>
     <string name="widget_default_spec">FLOAT32 DSP</string>
+
+    <!-- System Media Notification Controls -->
+    <string name="notif_shuffle_on">Shuffle On</string>
+    <string name="notif_shuffle_off">Shuffle Off</string>
+    <string name="notif_repeat_off">Repeat Off</string>
+    <string name="notif_repeat_all">Repeat All</string>
+    <string name="notif_repeat_one">Repeat One</string>
 </resources>

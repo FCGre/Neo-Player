@@ -7,6 +7,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -28,11 +29,17 @@ import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.example.R
 import com.example.util.HardwareProfile
 import com.example.widget.NeoPlayerWidgetProvider
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +60,11 @@ class CyberPlaybackService : MediaSessionService() {
         const val ACTION_WIDGET_PLAY_PAUSE = "com.example.neoplayer.action.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "com.example.neoplayer.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.example.neoplayer.action.WIDGET_PREV"
+
+        private const val ACTION_NOTIF_TOGGLE_SHUFFLE = "com.example.zeroplayer.action.TOGGLE_SHUFFLE"
+        private const val ACTION_NOTIF_CYCLE_REPEAT = "com.example.zeroplayer.action.CYCLE_REPEAT"
+        private val COMMAND_TOGGLE_SHUFFLE = SessionCommand(ACTION_NOTIF_TOGGLE_SHUFFLE, Bundle.EMPTY)
+        private val COMMAND_CYCLE_REPEAT = SessionCommand(ACTION_NOTIF_CYCLE_REPEAT, Bundle.EMPTY)
     }
 
     private var mediaSession: MediaSession? = null
@@ -139,6 +151,14 @@ class CyberPlaybackService : MediaSessionService() {
                 syncHomeWidget(player)
             }
 
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                refreshNotificationMediaButtons(player)
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                refreshNotificationMediaButtons(player)
+            }
+
             override fun onTracksChanged(tracks: Tracks) {
                 for (group in tracks.groups) {
                     if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
@@ -208,9 +228,90 @@ class CyberPlaybackService : MediaSessionService() {
 
         registerDynamicAudioRouteWatcher()
 
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                val baseResult = super.onConnect(session, controller)
+                val sessionCommands = baseResult.availableSessionCommands
+                    .buildUpon()
+                    .add(COMMAND_TOGGLE_SHUFFLE)
+                    .add(COMMAND_CYCLE_REPEAT)
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailablePlayerCommands(baseResult.availablePlayerCommands)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .setMediaButtonPreferences(buildNotificationMediaButtons(player))
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle
+            ): ListenableFuture<SessionResult> {
+                when (customCommand.customAction) {
+                    ACTION_NOTIF_TOGGLE_SHUFFLE -> {
+                        player.shuffleModeEnabled = !player.shuffleModeEnabled
+                        refreshNotificationMediaButtons(player)
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    ACTION_NOTIF_CYCLE_REPEAT -> {
+                        player.repeatMode = when (player.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        refreshNotificationMediaButtons(player)
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setCallback(sessionCallback)
+            .setMediaButtonPreferences(buildNotificationMediaButtons(player))
             .build()
+    }
+
+    private fun buildNotificationMediaButtons(player: Player): List<CommandButton> {
+        val shuffleIcon = if (player.shuffleModeEnabled) {
+            CommandButton.ICON_SHUFFLE_ON
+        } else {
+            CommandButton.ICON_SHUFFLE_OFF
+        }
+        val shuffleLabel = getString(
+            if (player.shuffleModeEnabled) R.string.notif_shuffle_on else R.string.notif_shuffle_off
+        )
+        val shuffleButton = CommandButton.Builder(shuffleIcon)
+            .setDisplayName(shuffleLabel)
+            .setSessionCommand(COMMAND_TOGGLE_SHUFFLE)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setEnabled(true)
+            .build()
+
+        val (repeatIcon, repeatLabelRes) = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE to R.string.notif_repeat_one
+            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL to R.string.notif_repeat_all
+            else -> CommandButton.ICON_REPEAT_OFF to R.string.notif_repeat_off
+        }
+        val repeatButton = CommandButton.Builder(repeatIcon)
+            .setDisplayName(getString(repeatLabelRes))
+            .setSessionCommand(COMMAND_CYCLE_REPEAT)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setEnabled(true)
+            .build()
+
+        return listOf(shuffleButton, repeatButton)
+    }
+
+    private fun refreshNotificationMediaButtons(player: Player) {
+        mediaSession?.setMediaButtonPreferences(buildNotificationMediaButtons(player))
     }
 
     private fun canUseHardwareOffload(cfg: com.example.model.DspConfig): Boolean {

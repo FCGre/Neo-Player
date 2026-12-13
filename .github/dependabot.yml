@@ -9,29 +9,6 @@ updates:
       android-dependencies:
         patterns:
           - "*"
-    ignore:
-      # Toolchain-coupled plugins (must be upgraded together manually)
-      - dependency-name: "com.android.application"
-      - dependency-name: "org.jetbrains.kotlin.*"
-      - dependency-name: "com.google.devtools.ksp"
-      # Prevent automated breaking major-version or SDK-37-only migrations
-      - dependency-name: "androidx.compose:compose-bom"
-      - dependency-name: "androidx.lifecycle:*"
-        versions: [">= 2.11.0"]
-      - dependency-name: "io.coil-kt:*"
-        update-types: ["version-update:semver-major"]
-      # Unused commented-out template dependencies in libs.versions.toml
-      - dependency-name: "androidx.room:*"
-      - dependency-name: "androidx.camera:*"
-      - dependency-name: "androidx.navigation:*"
-      - dependency-name: "androidx.credentials:*"
-      - dependency-name: "com.google.android.libraries.identity.googleid:*"
-      - dependency-name: "com.google.firebase:*"
-      - dependency-name: "com.google.accompanist:*"
-      - dependency-name: "com.google.android.gms:*"
-      - dependency-name: "com.squareup.retrofit2:*"
-      - dependency-name: "com.squareup.okhttp3:*"
-      - dependency-name: "com.squareup.moshi:*"
     labels:
       - "dependencies"
       - "android"

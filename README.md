@@ -103,7 +103,7 @@ Pre-built signed releases are published automatically in the repository's **Rele
 
 ### Prerequisites
 - **JDK 21** (Temurin / OpenJDK 21)
-- **Android SDK 36 (minor 1)** &amp; Gradle Wrapper (`./gradlew`)
+- **Android SDK 37 (minor 1)** &amp; Gradle 9.9.3 (`./gradlew`)
 
 ### Local Commands
 
