@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/neo-player-banner.svg" alt="Neo Player — Retro-Futuristic Audiophile Music Player by FCGRE" width="100%" />
+  <img src="docs/assets/zero-player-banner.svg" alt="Zero Player — Retro-Futuristic Audiophile Music Player by FCGRE" width="100%" />
 
   <br />
   <br />
@@ -81,7 +81,7 @@
 ## 🔊 DSP Signal Architecture
 
 <div align="center">
-  <img src="docs/assets/dsp-pipeline.svg" alt="Neo Player 32-Bit Float Audio DSP Signal Pipeline" width="100%" />
+  <img src="docs/assets/dsp-pipeline.svg" alt="Zero Player 32-Bit Float Audio DSP Signal Pipeline" width="100%" />
 </div>
 
 ---
@@ -92,8 +92,8 @@ Pre-built signed APKs are published automatically in the repository's **Releases
 
 | Architecture | File Pattern | Recommended For |
 | :--- | :--- | :--- |
-| **arm64-v8a (V8A)** | `NeoPlayer-v*-arm64-v8a.apk` | **Recommended** — Modern 64-bit Android smartphones &amp; tablets (2017+). |
-| **armeabi-v7a (V7A)** | `NeoPlayer-v*-armeabi-v7a.apk` | Older 32-bit Android devices and legacy ARMv7 hardware. |
+| **arm64-v8a (V8A)** | `ZeroPlayer-v*-arm64-v8a.apk` | **Recommended** — Modern 64-bit Android smartphones &amp; tablets (2017+). |
+| **armeabi-v7a (V7A)** | `ZeroPlayer-v*-armeabi-v7a.apk` | Older 32-bit Android devices and legacy ARMv7 hardware. |
 
 > Each GitHub Release also includes a `SHA256SUMS.txt` file so you can verify APK integrity before installing.
 
@@ -182,5 +182,5 @@ Released under the [MIT License](LICENSE).
 
 <div align="center">
   <br />
-  <sub><strong>NEO PLAYER</strong> // Engineered by <strong>FCGRE</strong></sub>
+  <sub><strong>ZERO PLAYER</strong> // Engineered by <strong>FCGRE</strong></sub>
 </div>

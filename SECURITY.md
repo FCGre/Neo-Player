@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest release of **Neo Player**:
+Security fixes are applied to the latest release of **Zero Player**:
 
 | Version | Supported |
 | :--- | :--- |

@@ -25,7 +25,7 @@ class NeoPlayerWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-        val title = prefs.getString(KEY_TITLE, "NEO PLAYER") ?: "NEO PLAYER"
+        val title = prefs.getString(KEY_TITLE, "ZERO PLAYER") ?: "ZERO PLAYER"
         val artist = prefs.getString(KEY_ARTIST, "TAP DECK TO LOAD") ?: "TAP DECK TO LOAD"
         val spec = prefs.getString(KEY_SPEC, "FLOAT32 DSP") ?: "FLOAT32 DSP"
         val isPlaying = prefs.getBoolean(KEY_PLAYING, false)

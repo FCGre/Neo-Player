@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Neo Player"
+rootProject.name = "Zero Player"
 
 include(":app")

@@ -665,7 +665,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             if (mediaController == null || mediaController?.mediaItemCount == 0) {
                 NeoPlayerWidgetProvider.updateAllWidgets(
                     context = context,
-                    title = activeTrack?.title ?: "NEO PLAYER",
+                    title = activeTrack?.title ?: "ZERO PLAYER",
                     artist = activeTrack?.artist ?: "TAP DECK TO LOAD",
                     spec = activeTrack?.techSpecSummary ?: "FLOAT32 DSP",
                     isPlaying = _uiState.value.isPlaying

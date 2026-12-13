@@ -341,7 +341,7 @@ class CyberPlaybackService : MediaSessionService() {
 
     private fun syncHomeWidget(player: ExoPlayer) {
         val meta = player.currentMediaItem?.mediaMetadata
-        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "NEO PLAYER"
+        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "ZERO PLAYER"
         val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "TAP DECK TO LOAD"
         val t = AudioEngineBus.telemetry.value
         val spec = "${t.activeCodec} // ${t.activeSampleRateHz / 1000}KHZ"

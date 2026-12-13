@@ -14,7 +14,7 @@ on:
       release_name:
         description: 'Release title'
         required: false
-        default: 'Neo Player v1.0.0'
+        default: 'Zero Player v1.0.0'
         type: string
 
 permissions:
@@ -92,7 +92,7 @@ jobs:
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
           else
-            FALLBACK_PW="neoplayer-release-signing-key"
+            FALLBACK_PW="zeroplayer-release-signing-key"
             echo "::add-mask::$FALLBACK_PW"
             keytool -genkeypair -noprompt \
               -keystore my-upload-key.jks \
@@ -103,7 +103,7 @@ jobs:
               -alias upload \
               -storepass "$FALLBACK_PW" \
               -keypass "$FALLBACK_PW" \
-              -dname "CN=Neo Player, OU=FCGRE, O=NeoPlayer, L=Unknown, ST=Unknown, C=US"
+              -dname "CN=Zero Player, OU=FCGRE, O=ZeroPlayer, L=Unknown, ST=Unknown, C=US"
             echo "STORE_PASSWORD=$FALLBACK_PW" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$FALLBACK_PW" >> "$GITHUB_ENV"
           fi
@@ -117,10 +117,10 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG_NAME="$INPUT_TAG"
-            RELEASE_TITLE="${INPUT_NAME:-Neo Player $TAG_NAME}"
+            RELEASE_TITLE="${INPUT_NAME:-Zero Player $TAG_NAME}"
           else
             TAG_NAME="${GITHUB_REF_NAME}"
-            RELEASE_TITLE="Neo Player ${TAG_NAME}"
+            RELEASE_TITLE="Zero Player ${TAG_NAME}"
           fi
           echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
           echo "RELEASE_TITLE=$RELEASE_TITLE" >> "$GITHUB_ENV"
@@ -141,12 +141,12 @@ jobs:
             exit 1
           fi
 
-          cp "$V8A_APK" "release-apks/NeoPlayer-${TAG_NAME}-arm64-v8a.apk"
-          cp "$V7A_APK" "release-apks/NeoPlayer-${TAG_NAME}-armeabi-v7a.apk"
+          cp "$V8A_APK" "release-apks/ZeroPlayer-${TAG_NAME}-arm64-v8a.apk"
+          cp "$V7A_APK" "release-apks/ZeroPlayer-${TAG_NAME}-armeabi-v7a.apk"
 
           (
             cd release-apks
-            sha256sum "NeoPlayer-${TAG_NAME}-arm64-v8a.apk" "NeoPlayer-${TAG_NAME}-armeabi-v7a.apk" > SHA256SUMS.txt
+            sha256sum "ZeroPlayer-${TAG_NAME}-arm64-v8a.apk" "ZeroPlayer-${TAG_NAME}-armeabi-v7a.apk" > SHA256SUMS.txt
           )
 
           V8A_SHA=$(awk 'NR==1 {print $1}' release-apks/SHA256SUMS.txt)
@@ -167,11 +167,11 @@ jobs:
 
             | Architecture | File | Recommended For | SHA-256 |
             | :--- | :--- | :--- | :--- |
-            | **arm64-v8a (V8A)** | `NeoPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
-            | **armeabi-v7a (V7A)** | `NeoPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
+            | **arm64-v8a (V8A)** | `ZeroPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
+            | **armeabi-v7a (V7A)** | `ZeroPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
 
             > Engineered by **FCGRE** — verify APK integrity with the attached `SHA256SUMS.txt`.
           files: |
-            release-apks/NeoPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk
-            release-apks/NeoPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk
+            release-apks/ZeroPlayer-${{ env.TAG_NAME }}-arm64-v8a.apk
+            release-apks/ZeroPlayer-${{ env.TAG_NAME }}-armeabi-v7a.apk
             release-apks/SHA256SUMS.txt

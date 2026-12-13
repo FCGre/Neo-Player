@@ -197,7 +197,7 @@ fun LyricsTerminalSheet(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "NEO PLAYER AUTO-LOADS EMBEDDED FLAC LYRICS TAGS AND SIBLING .LRC FILES. TAP BELOW TO ATTACH A .LRC FILE.",
+                            text = "ZERO PLAYER AUTO-LOADS EMBEDDED FLAC LYRICS TAGS AND SIBLING .LRC FILES. TAP BELOW TO ATTACH A .LRC FILE.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MutedSteel
                         )

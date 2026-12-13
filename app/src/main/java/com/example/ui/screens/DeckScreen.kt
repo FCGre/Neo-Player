@@ -425,7 +425,7 @@ private fun DeckHeaderBar(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "NEO PLAYER",
+                text = "ZERO PLAYER",
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontSize = if (compactWidth) 15.5.sp else 17.5.sp
                 ),

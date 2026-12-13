@@ -1,6 +1,6 @@
-# Contributing to Neo Player
+# Contributing to Zero Player
 
-Thank you for your interest in contributing to **Neo Player**!
+Thank you for your interest in contributing to **Zero Player**!
 
 ## Development Setup
 
