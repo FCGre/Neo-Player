@@ -96,6 +96,8 @@ class CyberDspAudioProcessor(
     private val fft = RealTimeFft(fftSize = 512, bandCount = 32)
     private val fftRing = FloatArray(512)
     private val fftOrdered = FloatArray(512)
+    private val liveBandScratch = FloatArray(32)
+    private val livePeakScratch = FloatArray(32)
     private var fftWriteIndex = 0
 
     // Real-time stereo oscilloscope capture rings (256 samples for rising zero-crossing trigger)
@@ -104,7 +106,8 @@ class CyberDspAudioProcessor(
     private var oscWriteIndex = 0
     private var oscDecimCounter = 0
 
-    private var lastPublishNs = 0L
+    private var lastLivePublishNs = 0L
+    private var lastFlowPublishNs = 0L
 
     private var smoothedVuL = 0f
     private var smoothedVuR = 0f
@@ -714,28 +717,58 @@ class CyberDspAudioProcessor(
     ) {
         val nowNs = System.nanoTime()
         val hwIntervalMs = HardwareProfile.current.telemetryIntervalMs
-        val effectiveIntervalMs = if (scopeOn) hwIntervalMs.coerceAtMost(33L) else hwIntervalMs
-        val publishIntervalNs = effectiveIntervalMs * 1_000_000L
-        if (nowNs - lastPublishNs < publishIntervalNs) return
-        lastPublishNs = nowNs
+        val liveIntervalNs = hwIntervalMs * 1_000_000L
+        if (nowNs - lastLivePublishNs < liveIntervalNs) return
+        lastLivePublishNs = nowNs
 
         try {
             val rmsL = sqrt((sumSqL / frameCount).coerceAtLeast(0f)).coerceIn(0f, 1f)
             val rmsR = sqrt((sumSqR / frameCount).coerceAtLeast(0f)).coerceIn(0f, 1f)
-            val meterL = max(rmsL * 1.45f, peakL * 0.85f).coerceIn(0f, 1f)
-            val meterR = max(rmsR * 1.45f, peakR * 0.85f).coerceIn(0f, 1f)
-            smoothedVuL = (if (meterL > smoothedVuL) meterL else smoothedVuL * 0.72f + meterL * 0.28f).coerceIn(0f, 1f)
-            smoothedVuR = (if (meterR > smoothedVuR) meterR else smoothedVuR * 0.72f + meterR * 0.28f).coerceIn(0f, 1f)
+            val meterL = max(rmsL * 1.48f, peakL * 0.88f).coerceIn(0f, 1f)
+            val meterR = max(rmsR * 1.48f, peakR * 0.88f).coerceIn(0f, 1f)
+            smoothedVuL = (if (meterL > smoothedVuL) meterL else smoothedVuL * 0.62f + meterL * 0.38f).coerceIn(0f, 1f)
+            smoothedVuR = (if (meterR > smoothedVuR) meterR else smoothedVuR * 0.62f + meterR * 0.38f).coerceIn(0f, 1f)
 
             val tailLen = 512 - fftWriteIndex
             System.arraycopy(fftRing, fftWriteIndex, fftOrdered, 0, tailLen)
             if (fftWriteIndex > 0) {
                 System.arraycopy(fftRing, 0, fftOrdered, tailLen, fftWriteIndex)
             }
-            val (rawBands, rawPeaks, bass) = fft.analyze(fftOrdered, outputSampleRate)
             val vizSens = AudioEngineBus.visualizerSensitivity.coerceIn(0.6f, 1.5f)
-            val bands = if (abs(vizSens - 1.0f) < 0.02f) rawBands else rawBands.map { (it * vizSens).coerceIn(0f, 1f) }
-            val peaks = if (abs(vizSens - 1.0f) < 0.02f) rawPeaks else rawPeaks.map { (it * vizSens).coerceIn(0f, 1f) }
+            val bass = fft.analyzeFast(
+                monoSamples = fftOrdered,
+                sampleRateHz = outputSampleRate,
+                sensitivity = vizSens,
+                outBands = liveBandScratch,
+                outPeaks = livePeakScratch
+            ).coerceIn(0f, 1f)
+
+            val clipL = peakL >= 0.985f
+            val clipR = peakR >= 0.985f
+
+            // Immediate zero-allocation live feed for 60-120fps VSync Canvas visualizers
+            AudioEngineBus.publishLiveFast(
+                bands = liveBandScratch,
+                peaks = livePeakScratch,
+                vuLeft = smoothedVuL,
+                vuRight = smoothedVuR,
+                clipLeft = clipL,
+                clipRight = clipR,
+                bassEnergy = bass
+            )
+
+            // Throttle StateFlow emissions (~48ms normally, ~24ms when full-screen Oscilloscope is open)
+            // so Compose non-Canvas readers never experience high-frequency recomposition overhead
+            val flowIntervalNs = (if (scopeOn) 24L else 48L) * 1_000_000L
+            if (nowNs - lastFlowPublishNs < flowIntervalNs) return
+            lastFlowPublishNs = nowNs
+
+            val bands = ArrayList<Float>(liveBandScratch.size)
+            val peaks = ArrayList<Float>(livePeakScratch.size)
+            for (i in liveBandScratch.indices) {
+                bands.add(liveBandScratch[i])
+                peaks.add(livePeakScratch[i])
+            }
             val oscPair = if (scopeOn) extractTriggeredOscilloscope() else null
 
             val pathLabel = when {
@@ -755,9 +788,9 @@ class CyberDspAudioProcessor(
                 oscRight = oscPair?.second,
                 vuLeft = smoothedVuL,
                 vuRight = smoothedVuR,
-                clipLeft = peakL >= 0.985f,
-                clipRight = peakR >= 0.985f,
-                bassEnergy = bass.coerceIn(0f, 1f),
+                clipLeft = clipL,
+                clipRight = clipR,
+                bassEnergy = bass,
                 sampleRateHz = inputSampleRate,
                 channels = channels,
                 processingPath = pathLabel,
@@ -991,5 +1024,6 @@ class CyberDspAudioProcessor(
         currentSleepFade = 1f
         currentCrossfade = 1f
         smoothedPhaseCorr = 1f
+        AudioEngineBus.clearLiveFast()
     }
 }

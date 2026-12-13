@@ -329,7 +329,7 @@ class CyberDspAudioProcessorTest {
         assertTrue(lowRamState.preferRgb565Thumbnails)
         assertEquals(2, lowRamState.ioParallelism)
         assertEquals(0.12, lowRamState.coilMemoryPercent, 0.001)
-        assertEquals(500_000, lowRamState.pcmMinBufferUs)
+        assertEquals(200_000, lowRamState.pcmMinBufferUs)
         assertEquals(30_000, lowRamState.exoMaxBufferMs)
 
         val ultraState = HardwareProfileState(
@@ -405,12 +405,12 @@ class CyberDspAudioProcessorTest {
         )
         assertFalse(fourCoreUltra.useLightweightResampler)
         assertEquals(4, fourCoreUltra.ioParallelism)
-        assertEquals(24L, fourCoreUltra.telemetryIntervalMs)
+        assertEquals(10L, fourCoreUltra.telemetryIntervalMs)
         try {
             HardwareProfile.setUserMode(PerformanceMode.ULTRA)
             assertEquals(PerformanceMode.ULTRA, HardwareProfile.current.userMode)
             assertEquals(PerformanceTier.ULTRA, HardwareProfile.current.effectiveTier)
-            assertEquals(24L, HardwareProfile.current.telemetryIntervalMs)
+            assertEquals(10L, HardwareProfile.current.telemetryIntervalMs)
             assertFalse(HardwareProfile.current.useLightweightResampler)
         } finally {
             HardwareProfile.setUserMode(PerformanceMode.AUTO)

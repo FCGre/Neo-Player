@@ -92,10 +92,18 @@ class RealTimeFft(
         }
     }
 
-    fun analyze(
+    /**
+     * Zero-allocation fast FFT analysis writing directly into [outBands] and [outPeaks].
+     * Uses ultra-snappy transient attack so kicks/snares register instantaneously on the visualizer,
+     * while the UI Canvas handles 60-120fps VSync interpolation smoothly.
+     */
+    fun analyzeFast(
         monoSamples: FloatArray,
-        sampleRateHz: Int
-    ): Triple<List<Float>, List<Float>, Float> {
+        sampleRateHz: Int,
+        sensitivity: Float = 1.0f,
+        outBands: FloatArray,
+        outPeaks: FloatArray
+    ): Float {
         ensureBinTable(sampleRateHz)
 
         val count = min(fftSize, monoSamples.size)
@@ -137,6 +145,8 @@ class RealTimeFft(
             }
         }
 
+        val sens = sensitivity.coerceIn(0.6f, 1.5f)
+        val outLen = min(bandCount, min(outBands.size, outPeaks.size))
         var bassAccum = 0f
         for (band in 0 until bandCount) {
             val binStart = bandBinStart[band]
@@ -156,10 +166,11 @@ class RealTimeFft(
             val normalized = ((db + 58f) * (1f / 52f)).coerceIn(0f, 1f)
 
             val prev = smoothedBands[band]
+            // Ultra-responsive attack (90% immediate snap) & crisp release for zero perceived lag
             val next = if (normalized > prev) {
-                prev * 0.35f + normalized * 0.65f
+                prev * 0.10f + normalized * 0.90f
             } else {
-                prev * 0.78f + normalized * 0.22f
+                prev * 0.66f + normalized * 0.34f
             }
             smoothedBands[band] = next
 
@@ -167,20 +178,39 @@ class RealTimeFft(
             peakHoldBands[band] = if (next >= prevPeak) {
                 next
             } else {
-                max(0f, prevPeak - 0.018f)
+                max(0f, prevPeak - 0.014f)
             }
 
             if (band < 5) {
                 bassAccum += next
             }
+            if (band < outLen) {
+                outBands[band] = (next * sens).coerceIn(0f, 1f)
+                outPeaks[band] = (peakHoldBands[band] * sens).coerceIn(0f, 1f)
+            }
         }
 
-        val bassEnergy = (bassAccum * 0.2f).coerceIn(0f, 1f)
+        return (bassAccum * 0.2f).coerceIn(0f, 1f)
+    }
+
+    fun analyze(
+        monoSamples: FloatArray,
+        sampleRateHz: Int
+    ): Triple<List<Float>, List<Float>, Float> {
+        val tempBands = FloatArray(bandCount)
+        val tempPeaks = FloatArray(bandCount)
+        val bassEnergy = analyzeFast(
+            monoSamples = monoSamples,
+            sampleRateHz = sampleRateHz,
+            sensitivity = 1.0f,
+            outBands = tempBands,
+            outPeaks = tempPeaks
+        )
         val bandsSnapshot = ArrayList<Float>(bandCount)
         val peaksSnapshot = ArrayList<Float>(bandCount)
         for (i in 0 until bandCount) {
-            bandsSnapshot.add(smoothedBands[i])
-            peaksSnapshot.add(peakHoldBands[i])
+            bandsSnapshot.add(tempBands[i])
+            peaksSnapshot.add(tempPeaks[i])
         }
         return Triple(bandsSnapshot, peaksSnapshot, bassEnergy)
     }

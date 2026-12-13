@@ -45,9 +45,9 @@ data class HardwareProfileState(
 ) {
     val telemetryIntervalMs: Long
         get() = when (effectiveTier) {
-            PerformanceTier.ULTRA -> 24L
-            PerformanceTier.BALANCED -> 33L
-            PerformanceTier.ECO -> 66L
+            PerformanceTier.ULTRA -> 10L
+            PerformanceTier.BALANCED -> 14L
+            PerformanceTier.ECO -> 20L
         }
 
     val enableCrtScanlines: Boolean
@@ -81,7 +81,7 @@ data class HardwareProfileState(
         get() = isLowRamDevice || totalRamGb <= 4.5f
 
     val pcmMinBufferUs: Int
-        get() = if (isLowRamDevice || cpuCores <= 4 || effectiveTier == PerformanceTier.ECO) 500_000 else 400_000
+        get() = if (isLowRamDevice || cpuCores <= 4 || effectiveTier == PerformanceTier.ECO) 200_000 else 140_000
 
     val exoMaxBufferMs: Int
         get() = if (isLowRamDevice || totalRamGb <= 3.5f) 30_000 else 60_000

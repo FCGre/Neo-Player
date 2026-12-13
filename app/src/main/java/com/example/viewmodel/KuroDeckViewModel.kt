@@ -242,6 +242,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
+        WalkmanSfxEngine.init(application)
         deviceProfiler.start()
         observeOutputDeviceChanges()
         connectMediaSession()

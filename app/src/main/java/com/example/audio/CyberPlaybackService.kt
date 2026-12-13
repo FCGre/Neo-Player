@@ -33,6 +33,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -41,6 +42,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.util.HardwareProfile
 import com.example.widget.NeoPlayerWidgetProvider
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -115,9 +117,9 @@ class CyberPlaybackService : MediaSessionService() {
         dspProcessor = activeDsp
 
         val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(hw.pcmMinBufferUs) // 400ms standard, 500ms on Low-RAM/ECO devices
-            .setMaxPcmBufferDurationUs(1_000_000)         // 1000ms max buffer headroom for Hi-Res & Bluetooth
-            .setPcmBufferMultiplicationFactor(4)          // 4x hardware minBufferSize margin
+            .setMinPcmBufferDurationUs(hw.pcmMinBufferUs) // 140ms standard (instant visualizer sync), 200ms ECO
+            .setMaxPcmBufferDurationUs(450_000)           // 450ms headroom for Hi-Res FLAC & Bluetooth
+            .setPcmBufferMultiplicationFactor(2)          // 2x hardware minBufferSize margin
             .build()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -324,6 +326,8 @@ class CyberPlaybackService : MediaSessionService() {
             }
         }
 
+        setMediaNotificationProvider(buildWalkmanNotificationProvider())
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
             .setBitmapLoader(CacheBitmapLoader(WalkmanBitmapLoader(this)))
@@ -332,28 +336,79 @@ class CyberPlaybackService : MediaSessionService() {
             .build()
     }
 
+    private fun buildWalkmanNotificationProvider(): DefaultMediaNotificationProvider {
+        return object : DefaultMediaNotificationProvider(this) {
+            override fun getMediaButtons(
+                session: MediaSession,
+                playerCommands: Player.Commands,
+                mediaButtonPreferences: ImmutableList<CommandButton>,
+                showPauseButton: Boolean
+            ): ImmutableList<CommandButton> {
+                val base = super.getMediaButtons(
+                    session,
+                    playerCommands,
+                    mediaButtonPreferences,
+                    showPauseButton
+                )
+                val styled = ImmutableList.builder<CommandButton>()
+                for (btn in base) {
+                    val customIcon = when (btn.playerCommand) {
+                        Player.COMMAND_PLAY_PAUSE -> {
+                            if (showPauseButton) R.drawable.ic_walkman_notif_pause
+                            else R.drawable.ic_walkman_notif_play
+                        }
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> R.drawable.ic_walkman_notif_prev
+                        Player.COMMAND_SEEK_TO_NEXT,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> R.drawable.ic_walkman_notif_next
+                        else -> null
+                    }
+                    if (customIcon != null) {
+                        styled.add(
+                            CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                                .setPlayerCommand(btn.playerCommand)
+                                .setDisplayName(btn.displayName)
+                                .setCustomIconResId(customIcon)
+                                .setEnabled(btn.isEnabled)
+                                .setSlots(*btn.slots.toArray())
+                                .setExtras(btn.extras)
+                                .build()
+                        )
+                    } else {
+                        styled.add(btn)
+                    }
+                }
+                return styled.build()
+            }
+        }.apply {
+            setSmallIcon(R.drawable.ic_walkman_notif_small)
+        }
+    }
+
     private fun buildNotificationMediaButtons(player: Player): List<CommandButton> {
-        val shuffleIcon = if (player.shuffleModeEnabled) {
-            CommandButton.ICON_SHUFFLE_ON
+        val shuffleIconRes = if (player.shuffleModeEnabled) {
+            R.drawable.ic_walkman_notif_shuffle_on
         } else {
-            CommandButton.ICON_SHUFFLE_OFF
+            R.drawable.ic_walkman_notif_shuffle_off
         }
         val shuffleLabel = getString(
             if (player.shuffleModeEnabled) R.string.notif_shuffle_on else R.string.notif_shuffle_off
         )
-        val shuffleButton = CommandButton.Builder(shuffleIcon)
+        val shuffleButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(shuffleIconRes)
             .setDisplayName(shuffleLabel)
             .setSessionCommand(COMMAND_TOGGLE_SHUFFLE)
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .setEnabled(true)
             .build()
 
-        val (repeatIcon, repeatLabelRes) = when (player.repeatMode) {
-            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE to R.string.notif_repeat_one
-            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL to R.string.notif_repeat_all
-            else -> CommandButton.ICON_REPEAT_OFF to R.string.notif_repeat_off
+        val (repeatIconRes, repeatLabelRes) = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> R.drawable.ic_walkman_notif_repeat_one to R.string.notif_repeat_one
+            Player.REPEAT_MODE_ALL -> R.drawable.ic_walkman_notif_repeat_all to R.string.notif_repeat_all
+            else -> R.drawable.ic_walkman_notif_repeat_off to R.string.notif_repeat_off
         }
-        val repeatButton = CommandButton.Builder(repeatIcon)
+        val repeatButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(repeatIconRes)
             .setDisplayName(getString(repeatLabelRes))
             .setSessionCommand(COMMAND_CYCLE_REPEAT)
             .setSlots(CommandButton.SLOT_OVERFLOW)

@@ -60,15 +60,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -102,6 +105,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.audio.AudioEngineBus
 import com.example.model.AudioTrack
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.ChassisDark
@@ -118,6 +122,9 @@ import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import com.example.util.HardwareProfile
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 fun cyberCutShape(cut: Dp = 10.dp) = CutCornerShape(
@@ -138,7 +145,8 @@ fun CyberPanel(
     content: @Composable BoxScope.() -> Unit
 ) {
     val allowPulse = pulseBorder && HardwareProfile.current.enablePulseAnimations
-    val pulse = if (allowPulse) {
+    // Keep pulse as State<Float> read ONLY inside DrawScope so panel children never recompose per frame!
+    val pulseState = if (allowPulse) {
         val infinite = rememberInfiniteTransition(label = "panel_pulse")
         infinite.animateFloat(
             initialValue = 0.55f,
@@ -148,17 +156,12 @@ fun CyberPanel(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "border_pulse"
-        ).value
+        )
     } else {
-        1f
-    }
-    val effectiveBorder = if (allowPulse) {
-        borderColor.copy(alpha = pulse.coerceIn(0f, 1f))
-    } else {
-        borderColor
+        null
     }
 
-    val shape = cyberCutShape(cutSize)
+    val shape = remember(cutSize) { cyberCutShape(cutSize) }
     val bgBrush = remember(backgroundColor) {
         Brush.verticalGradient(
             colors = listOf(
@@ -173,7 +176,6 @@ fun CyberPanel(
             .background(bgBrush)
             .then(
                 if (glowAccent != null) {
-                    val glowAlpha = (if (allowPulse) 0.14f + pulse * 0.08f else 0.16f).coerceIn(0f, 1f)
                     Modifier.drawWithCache {
                         val r = (size.maxDimension * 0.9f).coerceAtLeast(1f)
                         val cachedBrush = Brush.radialGradient(
@@ -182,12 +184,27 @@ fun CyberPanel(
                             radius = r
                         )
                         onDrawBehind {
+                            val p = pulseState?.value ?: 1f
+                            val glowAlpha = (if (allowPulse) 0.14f + p * 0.08f else 0.16f).coerceIn(0f, 1f)
                             drawRect(brush = cachedBrush, alpha = glowAlpha)
                         }
                     }
                 } else Modifier
             )
-            .border(BorderStroke(if (allowPulse) 1.4.dp else 1.dp, effectiveBorder), shape),
+            .drawWithCache {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val strokeW = (if (allowPulse) 1.4.dp else 1.dp).toPx()
+                val strokeStyle = Stroke(width = strokeW)
+                onDrawWithContent {
+                    drawContent()
+                    val alpha = (if (allowPulse) (pulseState?.value ?: 1f) else 1f).coerceIn(0f, 1f)
+                    drawOutline(
+                        outline = outline,
+                        color = borderColor.copy(alpha = borderColor.alpha * alpha),
+                        style = strokeStyle
+                    )
+                }
+            },
         content = content
     )
 }
@@ -208,25 +225,25 @@ fun CyberTacticalButton(
     val cyberHaptics = rememberCyberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
+    val scaleState = animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessHigh
+            dampingRatio = 0.72f,
+            stiffness = 620f
         ),
         label = "btn_scale"
     )
     val animatedContainer by animateColorAsState(
         targetValue = containerColor,
-        animationSpec = tween(180),
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
         label = "btn_bg"
     )
     val animatedBorder by animateColorAsState(
         targetValue = borderColor,
-        animationSpec = tween(180),
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
         label = "btn_border"
     )
-    val shape = cyberCutShape(cutSize)
+    val shape = remember(cutSize) { cyberCutShape(cutSize) }
     val safePulse = pulseIntensity.coerceIn(0f, 1f)
 
     Surface(
@@ -251,7 +268,11 @@ fun CyberTacticalButton(
                     }
                 } else Modifier
             )
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         shape = shape,
         color = animatedContainer,
@@ -271,7 +292,7 @@ fun CyberTacticalButton(
 
 /**
  * Rugged, harsh Replaced-style mechanical hardware bottom navigation bar with
- * animated sliding neon ember rail, blinking active LED, and Minecraft pixel labels.
+ * GPU-accelerated sliding neon ember rail, zero-recomposition blinking LED, and silky spring physics.
  */
 data class TacticalNavItem(
     val id: String,
@@ -290,21 +311,43 @@ fun ReplacedTacticalNavBar(
 ) {
     val cyberHaptics = rememberCyberHaptics()
     val selectedIndex = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
-    val animatedTabIndex by animateFloatAsState(
+    // Kept as State<Float> and read strictly inside Canvas/DrawScope — ZERO recompositions during slide or idle blink!
+    val animatedTabIndexState = animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.78f,
+            stiffness = 460f
         ),
         label = "sliding_rail_idx"
     )
-    val infinite = rememberInfiniteTransition(label = "nav_led")
-    val ledBlink by infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-        label = "led_blink"
-    )
+    val ledBlinkState = if (HardwareProfile.current.enablePulseAnimations) {
+        val infinite = rememberInfiniteTransition(label = "nav_led")
+        infinite.animateFloat(
+            initialValue = 0.48f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(720, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "led_blink"
+        )
+    } else {
+        null
+    }
+
+    val selectedBgBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                CyberYellow,
+                KatanaCrimson.copy(alpha = 0.92f)
+            )
+        )
+    }
+    val unselectedBgBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(PanelSlate, ChassisDark)
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -317,9 +360,17 @@ fun ReplacedTacticalNavBar(
         val cutDp = if (compact) 7.dp else 9.dp
         val labelFontSize = if (compact) 12.5.sp else 14.5.sp
         val labelSpacing = if (compact) 0.4.sp else 0.85.sp
+        val switchShape = remember(cutDp) {
+            CutCornerShape(
+                topStart = 2.dp,
+                topEnd = cutDp,
+                bottomEnd = 2.dp,
+                bottomStart = cutDp
+            )
+        }
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Animated sliding fiery ember laser rail above the active hardware switch
+            // Animated sliding fiery ember laser rail — reads animatedTabIndexState exclusively in DrawScope
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -328,7 +379,21 @@ fun ReplacedTacticalNavBar(
                 drawRect(color = SteelBorder.copy(alpha = 0.45f))
                 val count = items.size.coerceAtLeast(1)
                 val segW = size.width / count
-                val activeX = animatedTabIndex * segW
+                val activeX = animatedTabIndexState.value * segW
+                // Soft wider bloom trail behind active laser rail
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            CyberYellow.copy(alpha = 0.35f),
+                            Color.Transparent
+                        ),
+                        startX = (activeX - segW * 0.25f).coerceAtLeast(0f),
+                        endX = (activeX + segW * 1.25f).coerceAtMost(size.width)
+                    ),
+                    topLeft = Offset(0f, 0f),
+                    size = size
+                )
                 drawRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(KatanaCrimson, CyberYellow, NeonCyan, CyberYellow, KatanaCrimson),
@@ -349,52 +414,110 @@ fun ReplacedTacticalNavBar(
             ) {
                 items.forEach { item ->
                     val selected = item.id == selectedId
-                    val interactionSource = remember { MutableInteractionSource() }
+                    val interactionSource = remember(item.id) { MutableInteractionSource() }
                     val pressed by interactionSource.collectIsPressedAsState()
-                    val scale by animateFloatAsState(
+
+                    // GPU-only spring scale & mechanical detent press travel (read inside graphicsLayer only)
+                    val scaleState = animateFloatAsState(
                         targetValue = when {
-                            pressed -> 0.91f
-                            selected -> 1.015f
+                            pressed -> 0.92f
+                            selected -> 1.018f
                             else -> 0.985f
                         },
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessHigh
+                            dampingRatio = 0.70f,
+                            stiffness = 620f
                         ),
                         label = "nav_scale_${item.id}"
                     )
-                    val switchShape = CutCornerShape(
-                        topStart = 2.dp,
-                        topEnd = cutDp,
-                        bottomEnd = 2.dp,
-                        bottomStart = cutDp
+                    val liftState = animateFloatAsState(
+                        targetValue = when {
+                            pressed -> 2.0f
+                            selected -> -1.2f
+                            else -> 0f
+                        },
+                        animationSpec = spring(
+                            dampingRatio = 0.74f,
+                            stiffness = 560f
+                        ),
+                        label = "nav_lift_${item.id}"
                     )
+                    val selectFillState = animateFloatAsState(
+                        targetValue = if (selected) 1f else 0f,
+                        animationSpec = tween(durationMillis = 185, easing = FastOutSlowInEasing),
+                        label = "nav_fill_${item.id}"
+                    )
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) VoidBlack else MutedSteel,
+                        animationSpec = tween(165, easing = FastOutSlowInEasing),
+                        label = "nav_icon_tint_${item.id}"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) VoidBlack else BoneWhite.copy(alpha = 0.88f),
+                        animationSpec = tween(165, easing = FastOutSlowInEasing),
+                        label = "nav_label_color_${item.id}"
+                    )
+                    val codeColor by animateColorAsState(
+                        targetValue = if (selected) VoidBlack.copy(alpha = 0.78f) else DimSteel,
+                        animationSpec = tween(165, easing = FastOutSlowInEasing),
+                        label = "nav_code_color_${item.id}"
+                    )
+                    val isDeckPlayingLed = !selected && item.id == "deck" && isAudioPlaying
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(navHeight)
-                            .scale(scale)
+                            .graphicsLayer {
+                                val s = scaleState.value
+                                scaleX = s
+                                scaleY = s
+                                translationY = liftState.value.dp.toPx()
+                            }
                             .clip(switchShape)
-                            .background(
-                                if (selected) {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            CyberYellow,
-                                            KatanaCrimson.copy(alpha = 0.92f)
+                            .drawWithCache {
+                                val outline = switchShape.createOutline(size, layoutDirection, this)
+                                val ledH = 2.5.dp.toPx()
+                                val thinStroke = Stroke(width = 1.dp.toPx())
+                                val boldStroke = Stroke(width = 1.5.dp.toPx())
+                                onDrawWithContent {
+                                    val fillAlpha = selectFillState.value.coerceIn(0f, 1f)
+                                    drawRect(brush = unselectedBgBrush)
+                                    if (fillAlpha > 0.01f) {
+                                        drawRect(brush = selectedBgBrush, alpha = fillAlpha)
+                                    }
+                                    drawContent()
+
+                                    // Top hardware LED notch animated strictly in DrawScope (zero recompositions)
+                                    val blink = (ledBlinkState?.value ?: 1f).coerceIn(0f, 1f)
+                                    val ledW = size.width * 0.46f
+                                    val ledX = (size.width - ledW) * 0.5f
+                                    val ledColor = when {
+                                        selected -> VoidBlack.copy(alpha = blink)
+                                        isDeckPlayingLed -> KatanaCrimson.copy(alpha = blink)
+                                        else -> SteelBorder.copy(alpha = 0.5f)
+                                    }
+                                    drawRect(
+                                        color = ledColor,
+                                        topLeft = Offset(ledX, 0f),
+                                        size = Size(ledW, ledH)
+                                    )
+
+                                    // Smoothly cross-faded beveled chassis border
+                                    drawOutline(
+                                        outline = outline,
+                                        color = SteelBorder,
+                                        style = thinStroke
+                                    )
+                                    if (fillAlpha > 0.01f) {
+                                        drawOutline(
+                                            outline = outline,
+                                            color = BoneWhite.copy(alpha = 0.90f * fillAlpha),
+                                            style = boldStroke
                                         )
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        colors = listOf(PanelSlate, ChassisDark)
-                                    )
+                                    }
                                 }
-                            )
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) BoneWhite.copy(alpha = 0.9f) else SteelBorder,
-                                shape = switchShape
-                            )
+                            }
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null
@@ -404,25 +527,12 @@ fun ReplacedTacticalNavBar(
                             }
                             .testTag("nav_${item.id}")
                     ) {
-                        // Blinking hardware LED notch at top center
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth(0.46f)
-                                .height(2.5.dp)
-                                .background(
-                                    if (selected) VoidBlack.copy(alpha = ledBlink.coerceIn(0f, 1f))
-                                    else if (item.id == "deck" && isAudioPlaying) KatanaCrimson.copy(alpha = ledBlink.coerceIn(0f, 1f))
-                                    else SteelBorder.copy(alpha = 0.5f)
-                                )
-                        )
-
                         Text(
                             text = item.code,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = if (compact) 7.5.sp else 8.5.sp
                             ),
-                            color = if (selected) VoidBlack.copy(alpha = 0.78f) else DimSteel,
+                            color = codeColor,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier
@@ -440,7 +550,7 @@ fun ReplacedTacticalNavBar(
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
-                                tint = if (selected) VoidBlack else MutedSteel,
+                                tint = iconTint,
                                 modifier = Modifier.size(if (compact) 16.dp else 18.dp)
                             )
                             Text(
@@ -449,7 +559,7 @@ fun ReplacedTacticalNavBar(
                                     fontSize = labelFontSize,
                                     letterSpacing = labelSpacing
                                 ),
-                                color = if (selected) VoidBlack else BoneWhite.copy(alpha = 0.88f),
+                                color = labelColor,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Clip
@@ -1120,26 +1230,98 @@ fun PixelLedSpectrumVisualizer(
     peaks: List<Float>,
     chronosActive: Boolean,
     barHeight: Dp = 44.dp,
+    isPlaying: Boolean = true,
+    useLiveBus: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val displayBands = remember { FloatArray(32) }
+    val displayPeaks = remember { FloatArray(32) }
+    val peakHoldTimer = remember { FloatArray(32) }
+    val frameTick = remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(useLiveBus, isPlaying) {
+        if (!useLiveBus) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isActive) {
+            var anyActive = false
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = now
+
+                // Frame-rate-independent ballistics: instant transient attack + silky 60-120fps falloff
+                val attackAlpha = (1f - exp(-dt * 58f)).coerceIn(0.15f, 1f)
+                val releaseAlpha = (1f - exp(-dt * 15f)).coerceIn(0.05f, 0.85f)
+                val targets = AudioEngineBus.liveSpectrumTargets
+
+                for (i in 0 until 32) {
+                    val target = if (isPlaying) targets[i].coerceIn(0f, 1f) else 0f
+                    val cur = displayBands[i]
+                    val next = if (target > cur) {
+                        cur + (target - cur) * attackAlpha
+                    } else {
+                        cur + (target - cur) * releaseAlpha
+                    }
+                    val clamped = if (next < 0.002f) 0f else next
+                    displayBands[i] = clamped
+
+                    val curPeak = displayPeaks[i]
+                    if (clamped >= curPeak) {
+                        displayPeaks[i] = clamped
+                        peakHoldTimer[i] = 0.11f // crisp 110ms peak hang before gliding down
+                    } else if (peakHoldTimer[i] > 0f) {
+                        peakHoldTimer[i] = (peakHoldTimer[i] - dt).coerceAtLeast(0f)
+                    } else {
+                        val nextPeak = max(clamped, curPeak - dt * 0.72f)
+                        displayPeaks[i] = if (nextPeak < 0.003f) 0f else nextPeak
+                    }
+
+                    if (clamped > 0.002f || displayPeaks[i] > 0.003f) {
+                        anyActive = true
+                    }
+                }
+                frameTick.longValue = now
+            }
+            if (!isPlaying && !anyActive) break
+        }
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(barHeight)
     ) {
-        val count = bands.size.coerceAtLeast(1)
-        val gapX = 2.dp.toPx()
+        // Trigger DrawScope invalidation only (0 Compose recompositions) when driven by live VSync bus
+        if (useLiveBus) {
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick.longValue
+        }
+
+        val count = if (useLiveBus) 32 else bands.size.coerceAtLeast(1)
+        val gapX = 1.8.dp.toPx()
         val barWidth = ((size.width - gapX * (count - 1)) / count).coerceAtLeast(2f)
-        val segments = 10
-        val gapY = 1.8.dp.toPx()
-        val segHeight = ((size.height - gapY * (segments - 1)) / segments).coerceAtLeast(2f)
+        val segments = 12
+        val gapY = 1.4.dp.toPx()
+        val segHeight = ((size.height - gapY * (segments - 1)) / segments).coerceAtLeast(1.8f)
+        val unlitColor = SteelBorder.copy(alpha = 0.24f)
+        val showPeakHold = AudioEngineBus.visualizerPeakHold
 
         for (i in 0 until count) {
-            val mag = bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
-            val peak = peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            val mag = if (useLiveBus) {
+                displayBands[i].coerceIn(0f, 1f)
+            } else {
+                bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            }
+            val peak = if (useLiveBus) {
+                displayPeaks[i].coerceIn(0f, 1f)
+            } else {
+                peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            }
+
             val x = i * (barWidth + gapX)
-            val activeSegs = (mag * segments).roundToInt().coerceIn(0, segments)
-            val peakSeg = (peak * segments).roundToInt().coerceIn(0, segments - 1)
+            val exactLit = mag * segments
+            val fullLit = exactLit.toInt().coerceIn(0, segments)
+            val topFrac = (exactLit - fullLit).coerceIn(0f, 1f)
+            val peakSeg = (peak * (segments - 1)).roundToInt().coerceIn(0, segments - 1)
 
             for (s in 0 until segments) {
                 val y = size.height - (s + 1) * segHeight - s * gapY
@@ -1147,23 +1329,49 @@ fun PixelLedSpectrumVisualizer(
                 val segColor = when {
                     chronosActive && ratio > 0.65f -> NeonCyan
                     chronosActive -> KatanaCrimson
-                    ratio > 0.70f -> KatanaCrimson
+                    ratio > 0.72f -> KatanaCrimson
                     ratio > 0.34f -> CyberYellow
                     else -> NeonCyan
                 }
 
-                val isLit = s < activeSegs
-                val isPeakCap = com.example.audio.AudioEngineBus.visualizerPeakHold && peak > 0.04f && s == peakSeg
+                val isPeakCap = showPeakHold && peak > 0.035f && s == peakSeg
 
-                drawRect(
-                    color = when {
-                        isPeakCap -> BoneWhite
-                        isLit -> segColor
-                        else -> SteelBorder.copy(alpha = 0.28f)
-                    },
-                    topLeft = Offset(x, y),
-                    size = Size(barWidth, segHeight)
-                )
+                when {
+                    isPeakCap -> {
+                        drawRect(
+                            color = BoneWhite,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                    s < fullLit -> {
+                        drawRect(
+                            color = segColor,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                    s == fullLit && topFrac > 0.06f -> {
+                        // Sub-cell fractional LED lighting eliminates stair-stepping at 60-120fps
+                        drawRect(
+                            color = unlitColor,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                        drawRect(
+                            color = segColor.copy(alpha = (0.18f + topFrac * 0.82f).coerceIn(0f, 1f)),
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                    else -> {
+                        drawRect(
+                            color = unlitColor,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1175,14 +1383,156 @@ fun DualStereoVuBar(
     vuRight: Float,
     clipLeft: Boolean,
     clipRight: Boolean,
+    isPlaying: Boolean = true,
+    useLiveBus: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    if (!useLiveBus) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            SingleChannelVuRow(label = "L", level = vuLeft, clipping = clipLeft)
+            SingleChannelVuRow(label = "R", level = vuRight, clipping = clipRight)
+        }
+        return
+    }
+
+    val liveVuL = remember { mutableFloatStateOf(0f) }
+    val liveVuR = remember { mutableFloatStateOf(0f) }
+    val livePeakL = remember { mutableFloatStateOf(0f) }
+    val livePeakR = remember { mutableFloatStateOf(0f) }
+    val clipLatchL = remember { mutableStateOf(false) }
+    val clipLatchR = remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPlaying) {
+        var lastNanos = 0L
+        var clipTimerL = 0f
+        var clipTimerR = 0f
+        while (isActive) {
+            var active = false
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = now
+
+                val attack = (1f - exp(-dt * 54f)).coerceIn(0.15f, 1f)
+                val release = (1f - exp(-dt * 14f)).coerceIn(0.05f, 0.85f)
+
+                val targetL = if (isPlaying) AudioEngineBus.liveVuLeft.coerceIn(0f, 1f) else 0f
+                val targetR = if (isPlaying) AudioEngineBus.liveVuRight.coerceIn(0f, 1f) else 0f
+
+                val curL = liveVuL.floatValue
+                val nextL = if (targetL > curL) curL + (targetL - curL) * attack else curL + (targetL - curL) * release
+                val clampedL = if (nextL < 0.002f) 0f else nextL
+                liveVuL.floatValue = clampedL
+
+                val curR = liveVuR.floatValue
+                val nextR = if (targetR > curR) curR + (targetR - curR) * attack else curR + (targetR - curR) * release
+                val clampedR = if (nextR < 0.002f) 0f else nextR
+                liveVuR.floatValue = clampedR
+
+                val nextPeakL = if (clampedL >= livePeakL.floatValue) clampedL else max(clampedL, livePeakL.floatValue - dt * 0.65f)
+                val nextPeakR = if (clampedR >= livePeakR.floatValue) clampedR else max(clampedR, livePeakR.floatValue - dt * 0.65f)
+                livePeakL.floatValue = if (nextPeakL < 0.003f) 0f else nextPeakL
+                livePeakR.floatValue = if (nextPeakR < 0.003f) 0f else nextPeakR
+
+                if (isPlaying && AudioEngineBus.liveClipLeft) clipTimerL = 0.35f else clipTimerL = (clipTimerL - dt).coerceAtLeast(0f)
+                if (isPlaying && AudioEngineBus.liveClipRight) clipTimerR = 0.35f else clipTimerR = (clipTimerR - dt).coerceAtLeast(0f)
+                if (clipLatchL.value != (clipTimerL > 0f)) clipLatchL.value = clipTimerL > 0f
+                if (clipLatchR.value != (clipTimerR > 0f)) clipLatchR.value = clipTimerR > 0f
+
+                active = clampedL > 0.002f || clampedR > 0.002f || livePeakL.floatValue > 0.003f || livePeakR.floatValue > 0.003f || clipTimerL > 0f || clipTimerR > 0f
+            }
+            if (!isPlaying && !active) break
+        }
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        SingleChannelVuRow(label = "L", level = vuLeft, clipping = clipLeft)
-        SingleChannelVuRow(label = "R", level = vuRight, clipping = clipRight)
+        LiveSingleChannelVuRow(
+            label = "L",
+            readLevel = { liveVuL.floatValue },
+            readPeak = { livePeakL.floatValue },
+            clipping = clipLatchL.value
+        )
+        LiveSingleChannelVuRow(
+            label = "R",
+            readLevel = { liveVuR.floatValue },
+            readPeak = { livePeakR.floatValue },
+            clipping = clipLatchR.value
+        )
+    }
+}
+
+@Composable
+private fun LiveSingleChannelVuRow(
+    label: String,
+    readLevel: () -> Float,
+    readPeak: () -> Float,
+    clipping: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = NeonCyan,
+            modifier = Modifier.width(12.dp)
+        )
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+        ) {
+            val segments = 32
+            val gap = 1.6.dp.toPx()
+            val segW = ((size.width - gap * (segments - 1)) / segments).coerceAtLeast(2f)
+            val level = readLevel().coerceIn(0f, 1f)
+            val peak = readPeak().coerceIn(0f, 1f)
+            val exactLit = level * segments
+            val fullLit = exactLit.toInt().coerceIn(0, segments)
+            val leadFrac = (exactLit - fullLit).coerceIn(0f, 1f)
+            val peakIdx = (peak * (segments - 1)).roundToInt().coerceIn(0, segments - 1)
+            val unlit = SteelBorder.copy(alpha = 0.30f)
+
+            for (i in 0 until segments) {
+                val frac = i.toFloat() / segments
+                val c = when {
+                    frac > 0.84f -> KatanaCrimson
+                    frac > 0.58f -> CyberYellow
+                    else -> SignalGreen
+                }
+                val isPeak = peak > 0.04f && i == peakIdx
+                val x = i * (segW + gap)
+                when {
+                    isPeak -> drawRect(color = BoneWhite, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                    i < fullLit -> drawRect(color = c, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                    i == fullLit && leadFrac > 0.06f -> {
+                        drawRect(color = unlit, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                        drawRect(
+                            color = c.copy(alpha = (0.2f + leadFrac * 0.8f).coerceIn(0f, 1f)),
+                            topLeft = Offset(x, 0f),
+                            size = Size(segW, size.height)
+                        )
+                    }
+                    else -> drawRect(color = unlit, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                }
+            }
+        }
+        Text(
+            text = if (clipping) "CLIP" else "NOM",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (clipping) KatanaCrimson else DimSteel,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+            modifier = Modifier.widthIn(min = 42.dp)
+        )
     }
 }
 

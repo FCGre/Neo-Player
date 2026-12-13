@@ -98,6 +98,66 @@ object AudioEngineBus {
         _dspConfig.value = config
     }
 
+    /**
+     * Zero-allocation lock-free live telemetry buffers read directly by 60-120fps VSync Canvas
+     * visualizers & VU meters without causing Jetpack Compose recompositions.
+     */
+    val liveSpectrumTargets: FloatArray = FloatArray(32)
+    val livePeakTargets: FloatArray = FloatArray(32)
+
+    @Volatile
+    var liveVuLeft: Float = 0f
+
+    @Volatile
+    var liveVuRight: Float = 0f
+
+    @Volatile
+    var liveClipLeft: Boolean = false
+
+    @Volatile
+    var liveClipRight: Boolean = false
+
+    @Volatile
+    var liveBassEnergy: Float = 0f
+
+    @Volatile
+    var liveAnalysisSequence: Long = 0L
+
+    fun publishLiveFast(
+        bands: FloatArray,
+        peaks: FloatArray,
+        vuLeft: Float,
+        vuRight: Float,
+        clipLeft: Boolean,
+        clipRight: Boolean,
+        bassEnergy: Float
+    ) {
+        val count = minOf(bands.size, liveSpectrumTargets.size)
+        for (i in 0 until count) {
+            liveSpectrumTargets[i] = bands[i]
+            livePeakTargets[i] = peaks[i]
+        }
+        liveVuLeft = vuLeft
+        liveVuRight = vuRight
+        liveClipLeft = clipLeft
+        liveClipRight = clipRight
+        liveBassEnergy = bassEnergy
+        liveAnalysisSequence += 1L
+    }
+
+    fun clearLiveFast() {
+        for (i in liveSpectrumTargets.indices) {
+            liveSpectrumTargets[i] = 0f
+            livePeakTargets[i] = 0f
+        }
+        liveVuLeft = 0f
+        liveVuRight = 0f
+        liveClipLeft = false
+        liveClipRight = false
+        liveBassEnergy = 0f
+        liveAnalysisSequence += 1L
+    }
+
     fun publishAnalysis(
         spectrum: List<Float>,
         peaks: List<Float>,
@@ -157,6 +217,18 @@ object AudioEngineBus {
     }
 
     fun publishIdleDecay(spectrum: List<Float>, peaks: List<Float>) {
+        val count = minOf(spectrum.size, liveSpectrumTargets.size)
+        for (i in 0 until count) {
+            liveSpectrumTargets[i] = spectrum[i]
+            livePeakTargets[i] = peaks.getOrElse(i) { 0f }
+        }
+        liveVuLeft = (liveVuLeft * 0.72f).takeIf { it > 0.008f } ?: 0f
+        liveVuRight = (liveVuRight * 0.72f).takeIf { it > 0.008f } ?: 0f
+        liveClipLeft = false
+        liveClipRight = false
+        liveBassEnergy = (liveBassEnergy * 0.72f).takeIf { it > 0.008f } ?: 0f
+        liveAnalysisSequence += 1L
+
         _telemetry.update { current ->
             val decayedOscL = if (oscilloscopeActive) {
                 current.oscilloscopeLeft.map { if (kotlin.math.abs(it) > 0.005f) it * 0.72f else 0f }

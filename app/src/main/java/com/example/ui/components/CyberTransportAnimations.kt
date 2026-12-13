@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,13 +74,16 @@ import com.example.ui.theme.KatanaCrimson
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.PanelElevated
 import com.example.ui.theme.PanelSlate
+import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 private fun lerpFloat(start: Float, end: Float, fraction: Float): Float =
@@ -86,7 +92,7 @@ private fun lerpFloat(start: Float, end: Float, fraction: Float): Float =
 /**
  * Custom Walkman geometric Play <-> Pause morphing icon.
  * Smoothly splits the razor Play triangle down its center into twin mechanical Pause bars
- * (and fuses them back on pause/stop) using a spring-driven polygon morph.
+ * (and fuses them back on pause/stop) using a zero-recomposition, zero-allocation GPU Canvas morph.
  */
 @Composable
 fun CyberPlayPauseMorphIcon(
@@ -95,50 +101,43 @@ fun CyberPlayPauseMorphIcon(
     modifier: Modifier = Modifier,
     glowColor: Color = Color.Transparent
 ) {
-    val morph by animateFloatAsState(
+    val morphState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.68f,
+            stiffness = 520f
         ),
         label = "play_pause_morph"
     )
-    val t = morph.coerceIn(0f, 1f)
+    val leftPath = remember { Path() }
+    val rightPath = remember { Path() }
 
     Canvas(modifier = modifier) {
+        val t = morphState.value.coerceIn(0f, 1f)
         val w = size.width
         val h = size.height
         val seamOverlap = if (t < 0.08f) 0.012f * (1f - t / 0.08f) else 0f
 
-        // Left polygon: Play left trapezoid -> Pause left blade
-        val leftPath = Path().apply {
-            moveTo(w * lerpFloat(0.20f, 0.19f, t), h * lerpFloat(0.13f, 0.16f, t))
-            lineTo(w * (lerpFloat(0.54f, 0.42f, t) + seamOverlap), h * lerpFloat(0.31f, 0.16f, t))
-            lineTo(w * (lerpFloat(0.54f, 0.42f, t) + seamOverlap), h * lerpFloat(0.69f, 0.84f, t))
-            lineTo(w * lerpFloat(0.20f, 0.19f, t), h * lerpFloat(0.87f, 0.84f, t))
-            close()
-        }
+        // Left polygon: Play left trapezoid -> Pause left blade (reused Path — zero per-frame allocations)
+        leftPath.reset()
+        leftPath.moveTo(w * lerpFloat(0.20f, 0.19f, t), h * lerpFloat(0.13f, 0.16f, t))
+        leftPath.lineTo(w * (lerpFloat(0.54f, 0.42f, t) + seamOverlap), h * lerpFloat(0.31f, 0.16f, t))
+        leftPath.lineTo(w * (lerpFloat(0.54f, 0.42f, t) + seamOverlap), h * lerpFloat(0.69f, 0.84f, t))
+        leftPath.lineTo(w * lerpFloat(0.20f, 0.19f, t), h * lerpFloat(0.87f, 0.84f, t))
+        leftPath.close()
 
         // Right polygon: Play right arrow tip -> Pause right blade
-        val rightPath = Path().apply {
-            moveTo(w * lerpFloat(0.54f, 0.58f, t), h * lerpFloat(0.31f, 0.16f, t))
-            lineTo(w * lerpFloat(0.88f, 0.81f, t), h * lerpFloat(0.50f, 0.16f, t))
-            lineTo(w * lerpFloat(0.88f, 0.81f, t), h * lerpFloat(0.50f, 0.84f, t))
-            lineTo(w * lerpFloat(0.54f, 0.58f, t), h * lerpFloat(0.69f, 0.84f, t))
-            close()
-        }
+        rightPath.reset()
+        rightPath.moveTo(w * lerpFloat(0.54f, 0.58f, t), h * lerpFloat(0.31f, 0.16f, t))
+        rightPath.lineTo(w * lerpFloat(0.88f, 0.81f, t), h * lerpFloat(0.50f, 0.16f, t))
+        rightPath.lineTo(w * lerpFloat(0.88f, 0.81f, t), h * lerpFloat(0.50f, 0.84f, t))
+        rightPath.lineTo(w * lerpFloat(0.54f, 0.58f, t), h * lerpFloat(0.69f, 0.84f, t))
+        rightPath.close()
 
         if (glowColor.alpha > 0.01f) {
-            drawPath(
-                path = leftPath,
-                color = glowColor,
-                style = Stroke(width = 3.dp.toPx())
-            )
-            drawPath(
-                path = rightPath,
-                color = glowColor,
-                style = Stroke(width = 3.dp.toPx())
-            )
+            val stroke = Stroke(width = 3.dp.toPx())
+            drawPath(path = leftPath, color = glowColor, style = stroke)
+            drawPath(path = rightPath, color = glowColor, style = stroke)
         }
 
         drawPath(path = leftPath, color = tint)
@@ -148,42 +147,64 @@ fun CyberPlayPauseMorphIcon(
 
 /**
  * Main Deck Walkman mechanical transport Play/Pause button featuring:
- * - Geometric Play <-> Pause morphing icon
- * - Tactile spring press recoil
- * - Expanding chamfered cybernetic shockwave ring on every Play/Pause toggle
- * - Bass-reactive perimeter glow & animated side LED bars while engaged
- * - Calm breathing standby reticle while paused
+ * - Zero-recomposition GPU-layer press recoil & VSync-smoothed bass pulse
+ * - Geometric Play <-> Pause polygon morph
+ * - Expanding chamfered cybernetic shockwave ring & scan flash on every Play/Pause toggle
+ * - Live side equalizer ticks running purely inside DrawScope (60-120fps)
  */
 @Composable
 fun CyberAnimatedPlayPauseButton(
     isPlaying: Boolean,
     accentColor: Color,
-    bassEnergy: Float,
+    bassEnergy: Float = 0f,
     contentDescriptionText: String,
     compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    readBassEnergy: (() -> Float)? = null,
     testTag: String = "transport_play_pause_button"
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val safeBass = (if (isPlaying) bassEnergy else 0f).coerceIn(0f, 1f)
 
-    // Press recoil + subtle playing bass breath
-    val scale by animateFloatAsState(
-        targetValue = when {
-            isPressed -> 0.90f
-            isPlaying -> 1.0f + safeBass * 0.035f
-            else -> 1.0f
-        },
+    // Pure GPU press recoil state (read ONLY inside graphicsLayer)
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.68f,
+            stiffness = 620f
         ),
-        label = "transport_btn_scale"
+        label = "transport_btn_press_scale"
     )
 
-    // Shockwave burst whenever isPlaying toggles
+    // Smooth VSync-followed bass energy (read ONLY inside graphicsLayer & DrawScope)
+    val smoothBassState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying, readBassEnergy) {
+        if (readBassEnergy == null) {
+            smoothBassState.floatValue = if (isPlaying) bassEnergy.coerceIn(0f, 1f) else 0f
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (isActive) {
+            var keepGoing = isPlaying
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = now
+                val target = if (isPlaying) readBassEnergy().coerceIn(0f, 1f) else 0f
+                val cur = smoothBassState.floatValue
+                val alpha = if (target > cur) (1f - exp(-dt * 42f)) else (1f - exp(-dt * 14f))
+                val next = cur + (target - cur) * alpha.coerceIn(0.05f, 1f)
+                smoothBassState.floatValue = if (next < 0.003f) 0f else next
+                if (smoothBassState.floatValue > 0.003f) keepGoing = true
+            }
+            if (!keepGoing) break
+        }
+    }
+    if (readBassEnergy == null) {
+        smoothBassState.floatValue = if (isPlaying) bassEnergy.coerceIn(0f, 1f) else 0f
+    }
+
+    // Shockwave burst & flash whenever isPlaying toggles
     var hasInitialized by remember { mutableStateOf(false) }
     val shockwave = remember { Animatable(1f) }
     val scanFlash = remember { Animatable(0f) }
@@ -192,26 +213,27 @@ fun CyberAnimatedPlayPauseButton(
             hasInitialized = true
             return@LaunchedEffect
         }
-        shockwave.snapTo(0f)
-        scanFlash.snapTo(1f)
-        shockwave.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-        )
-    }
-    LaunchedEffect(isPlaying) {
-        if (!hasInitialized) return@LaunchedEffect
-        delay(55)
-        scanFlash.animateTo(0f, animationSpec = tween(220))
+        launch {
+            shockwave.snapTo(0f)
+            shockwave.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            scanFlash.snapTo(1f)
+            delay(45)
+            scanFlash.animateTo(0f, animationSpec = tween(200, easing = FastOutSlowInEasing))
+        }
     }
 
-    // Active laser rail scan while playing, or calm standby pulse when paused
+    // Kept as State<Float> read STRICTLY inside drawBehind / Canvas (0 recompositions/sec!)
     val infinite = rememberInfiniteTransition(label = "transport_idle_anim")
-    val railPhase by infinite.animateFloat(
+    val railPhaseState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isPlaying) 900 else 1800, easing = LinearEasing),
+            animation = tween(durationMillis = if (isPlaying) 880 else 1800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "transport_rail_phase"
@@ -219,22 +241,23 @@ fun CyberAnimatedPlayPauseButton(
 
     val containerBg by animateColorAsState(
         targetValue = if (isPlaying) accentColor else PanelElevated,
-        animationSpec = tween(220),
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
         label = "transport_bg"
     )
     val iconTint by animateColorAsState(
         targetValue = if (isPlaying) VoidBlack else accentColor,
-        animationSpec = tween(200),
+        animationSpec = tween(175, easing = FastOutSlowInEasing),
         label = "transport_icon_tint"
     )
     val borderColor by animateColorAsState(
         targetValue = if (isPlaying) BoneWhite.copy(alpha = 0.92f) else accentColor.copy(alpha = 0.85f),
-        animationSpec = tween(220),
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
         label = "transport_border"
     )
 
     val cutSize = 12.dp
-    val shape = cyberCutShape(cutSize)
+    val shape = remember(cutSize) { cyberCutShape(cutSize) }
+    val ringPath = remember { Path() }
     val width = if (compact) 84.dp else 92.dp
     val height = if (compact) 48.dp else 56.dp
 
@@ -242,25 +265,26 @@ fun CyberAnimatedPlayPauseButton(
         modifier = modifier
             .size(width = width, height = height)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val bassPulse = if (isPlaying) smoothBassState.floatValue * 0.036f else 0f
+                val s = pressScaleState.value * (1f + bassPulse)
+                scaleX = s
+                scaleY = s
             }
             .drawBehind {
-                // Expanding cybernetic chamfered shockwave on Play/Pause toggle
+                // Expanding cybernetic chamfered shockwave on Play/Pause toggle (reused Path)
                 val sw = shockwave.value
                 if (sw < 0.99f) {
                     val expand = sw * 14.dp.toPx()
                     val alpha = ((1f - sw) * 0.85f).coerceIn(0f, 1f)
                     val cut = cutSize.toPx() + expand * 0.35f
-                    val ringPath = Path().apply {
-                        moveTo(-expand + cut, -expand)
-                        lineTo(size.width + expand, -expand)
-                        lineTo(size.width + expand, size.height + expand - cut)
-                        lineTo(size.width + expand - cut, size.height + expand)
-                        lineTo(-expand, size.height + expand)
-                        lineTo(-expand, -expand + cut)
-                        close()
-                    }
+                    ringPath.reset()
+                    ringPath.moveTo(-expand + cut, -expand)
+                    ringPath.lineTo(size.width + expand, -expand)
+                    ringPath.lineTo(size.width + expand, size.height + expand - cut)
+                    ringPath.lineTo(size.width + expand - cut, size.height + expand)
+                    ringPath.lineTo(-expand, size.height + expand)
+                    ringPath.lineTo(-expand, -expand + cut)
+                    ringPath.close()
                     drawPath(
                         path = ringPath,
                         color = accentColor.copy(alpha = alpha),
@@ -269,10 +293,12 @@ fun CyberAnimatedPlayPauseButton(
                 }
 
                 // Ambient bass-reactive or standby halo
+                val liveBass = smoothBassState.floatValue
+                val rail = railPhaseState.value
                 val glowAlpha = if (isPlaying) {
-                    (0.24f + safeBass * 0.42f).coerceIn(0f, 0.72f)
+                    (0.24f + liveBass * 0.42f).coerceIn(0f, 0.72f)
                 } else {
-                    (0.10f + railPhase * 0.14f).coerceIn(0f, 0.3f)
+                    (0.10f + rail * 0.14f).coerceIn(0f, 0.3f)
                 }
                 drawRoundRect(
                     brush = Brush.radialGradient(
@@ -297,18 +323,19 @@ fun CyberAnimatedPlayPauseButton(
     ) {
         // Side kinetic equalizer LED ticks & toggle scan-wipe inside the transport deck switch
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val tickColor = if (isPlaying) VoidBlack.copy(alpha = 0.42f) else accentColor.copy(alpha = 0.50f)
+            val liveBass = smoothBassState.floatValue
+            val rail = railPhaseState.value
+            val tickColor = if (isPlaying) VoidBlack.copy(alpha = 0.44f) else accentColor.copy(alpha = 0.50f)
             val leftX = 11.dp.toPx()
             val rightX = size.width - 11.dp.toPx()
             val centerY = size.height * 0.5f
             val activeHalfH = if (isPlaying) {
-                (5.dp.toPx() + (safeBass * 6.dp.toPx()) + (railPhase * 3.dp.toPx())).coerceAtMost(size.height * 0.34f)
+                (5.dp.toPx() + (liveBass * 6.5.dp.toPx()) + (rail * 2.8.dp.toPx())).coerceAtMost(size.height * 0.35f)
             } else {
-                (3.dp.toPx() + railPhase * 2.5.dp.toPx())
+                (3.dp.toPx() + rail * 2.5.dp.toPx())
             }
             val barStroke = 2.dp.toPx()
 
-            // Left & right symmetric mechanical transport LEDs
             drawLine(
                 color = tickColor,
                 start = Offset(leftX, centerY - activeHalfH),
@@ -324,7 +351,7 @@ fun CyberAnimatedPlayPauseButton(
                 cap = StrokeCap.Square
             )
 
-            // Brief white-hot diagonal flash when toggling Play <-> Pause
+            // Brief white-hot flash when toggling Play <-> Pause
             val flash = scanFlash.value
             if (flash > 0.02f) {
                 drawRect(color = BoneWhite.copy(alpha = (flash * 0.38f).coerceIn(0f, 0.45f)))
@@ -336,6 +363,129 @@ fun CyberAnimatedPlayPauseButton(
             tint = iconTint,
             glowColor = if (!isPlaying) accentColor.copy(alpha = 0.25f) else Color.Transparent,
             modifier = Modifier.size(if (compact) 26.dp else 30.dp)
+        )
+    }
+}
+
+/**
+ * Dedicated GPU-accelerated Previous / Next Walkman mechanical transport button.
+ * Delivers an immediate directional kinetic kick (-X for Previous, +X for Next),
+ * tactile spring press recoil, and a directional ember streak with zero recompositions.
+ */
+@Composable
+fun CyberTransportSkipButton(
+    direction: Int, // -1 for Previous, +1 for Next
+    icon: ImageVector,
+    contentDescriptionText: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String
+) {
+    val haptics = rememberCyberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (isPressed) 0.89f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = 680f
+        ),
+        label = "skip_press_scale"
+    )
+    val pressNudgeState = animateFloatAsState(
+        targetValue = if (isPressed) direction * 2.5f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 640f
+        ),
+        label = "skip_press_nudge"
+    )
+
+    var triggerCount by remember { mutableIntStateOf(0) }
+    val kickOffsetDp = remember { Animatable(0f) }
+    val streakAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(triggerCount) {
+        if (triggerCount == 0) return@LaunchedEffect
+        launch {
+            kickOffsetDp.snapTo(direction * 6.5f)
+            kickOffsetDp.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.56f,
+                    stiffness = 520f
+                )
+            )
+        }
+        launch {
+            streakAlpha.snapTo(1f)
+            streakAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val shape = remember { cyberCutShape(8.dp) }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
+                translationX = (pressNudgeState.value + kickOffsetDp.value * 0.35f).dp.toPx()
+            }
+            .clip(shape)
+            .background(PanelElevated)
+            .border(1.2.dp, SteelBorder, shape)
+            .semantics { contentDescription = contentDescriptionText }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = accentColor),
+                role = Role.Button,
+                onClick = {
+                    haptics.click()
+                    triggerCount += 1
+                    onClick()
+                }
+            )
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        // Directional kinetic flash streak rendered strictly in DrawScope
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val a = streakAlpha.value
+            if (a > 0.02f) {
+                val colors = if (direction > 0) {
+                    listOf(Color.Transparent, accentColor.copy(alpha = a * 0.45f), BoneWhite.copy(alpha = a * 0.55f))
+                } else {
+                    listOf(BoneWhite.copy(alpha = a * 0.55f), accentColor.copy(alpha = a * 0.45f), Color.Transparent)
+                }
+                drawRect(brush = Brush.horizontalGradient(colors = colors))
+                val edgeX = if (direction > 0) size.width - 2.dp.toPx() else 2.dp.toPx()
+                drawLine(
+                    color = accentColor.copy(alpha = a.coerceIn(0f, 1f)),
+                    start = Offset(edgeX, size.height * 0.18f),
+                    end = Offset(edgeX, size.height * 0.82f),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Square
+                )
+            }
+        }
+
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = BoneWhite,
+            modifier = Modifier
+                .size(25.dp)
+                .graphicsLayer {
+                    // Inner icon leads the chassis slightly for crisp mechanical inertia
+                    translationX = kickOffsetDp.value.dp.toPx()
+                }
         )
     }
 }
@@ -357,9 +507,9 @@ fun CyberMiniPlayPauseButton(
     val haptics = rememberCyberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 620f),
         label = "mini_play_scale"
     )
     var initialized by remember { mutableStateOf(false) }
@@ -370,18 +520,18 @@ fun CyberMiniPlayPauseButton(
             return@LaunchedEffect
         }
         pulse.snapTo(0f)
-        pulse.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        pulse.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
     }
 
-    val shape = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
+    val shape = remember { CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp) }
     val bg by animateColorAsState(
         targetValue = if (isPlaying) accentColor else accentColor.copy(alpha = 0.14f),
-        animationSpec = tween(180),
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
         label = "mini_play_bg"
     )
     val tint by animateColorAsState(
         targetValue = if (isPlaying) VoidBlack else accentColor,
-        animationSpec = tween(180),
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
         label = "mini_play_tint"
     )
 
@@ -405,8 +555,9 @@ fun CyberMiniPlayPauseButton(
             modifier = Modifier
                 .size(size - 6.dp)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val s = scaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .drawBehind {
                     val p = pulse.value

@@ -61,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.example.R
+import com.example.audio.AudioEngineBus
 import com.example.model.AudioTelemetry
 import com.example.model.AudioTrack
 import com.example.model.DspConfig
@@ -84,6 +86,7 @@ import com.example.ui.components.CyberMarqueeText
 import com.example.ui.components.CyberPanel
 import com.example.ui.components.CyberPixelHeartButton
 import com.example.ui.components.CyberTacticalButton
+import com.example.ui.components.CyberTransportSkipButton
 import com.example.ui.components.DualStereoVuBar
 import com.example.ui.components.HoloCassetteArtwork
 import com.example.ui.components.PixelLedSpectrumVisualizer
@@ -99,6 +102,8 @@ import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
 @Composable
@@ -904,7 +909,10 @@ private fun DeckFftPanel(
     onOpenDspCore: () -> Unit,
     onOpenScope: () -> Unit
 ) {
-    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    // Only observe processingPath changes so DeckFftPanel NEVER recomposes on 60-120fps FFT/VU ticks!
+    val processingPath by remember(telemetryFlow) {
+        telemetryFlow.map { it.processingPath }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = telemetryFlow.value.processingPath)
 
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -929,7 +937,7 @@ private fun DeckFftPanel(
                 dspConfig.pureDirectBypass -> "PURE DIRECT"
                 customSpeedActive -> String.format(Locale.US, "SPEED %.2fX", dspConfig.playbackSpeed)
                 !compactWidth && dspConfig.eqEnabled && activePresetName != null -> "DSP // $activePresetName"
-                else -> telemetry.processingPath
+                else -> processingPath
             }
 
             Row(
@@ -967,18 +975,22 @@ private fun DeckFftPanel(
                     .clickable(onClick = onOpenScope)
             ) {
                 PixelLedSpectrumVisualizer(
-                    bands = telemetry.spectrumBands,
-                    peaks = telemetry.peakHoldBands,
+                    bands = emptyList(),
+                    peaks = emptyList(),
                     chronosActive = dspConfig.chronosActive,
-                    barHeight = if (compactHeight) 30.dp else 42.dp
+                    barHeight = if (compactHeight) 30.dp else 42.dp,
+                    isPlaying = isPlaying,
+                    useLiveBus = true
                 )
             }
 
             DualStereoVuBar(
-                vuLeft = telemetry.vuLeft,
-                vuRight = telemetry.vuRight,
-                clipLeft = telemetry.peakClipLeft,
-                clipRight = telemetry.peakClipRight
+                vuLeft = 0f,
+                vuRight = 0f,
+                clipLeft = false,
+                clipRight = false,
+                isPlaying = isPlaying,
+                useLiveBus = true
             )
         }
     }
@@ -1046,19 +1058,15 @@ private fun DeckTransportRow(
             )
         }
 
-        CyberTacticalButton(
+        CyberTransportSkipButton(
+            direction = -1,
+            icon = Icons.Filled.SkipPrevious,
+            contentDescriptionText = stringResource(R.string.cd_previous),
+            accentColor = accentColor,
             onClick = onPrevious,
             modifier = Modifier.size(if (compact) 48.dp else 50.dp),
-            borderColor = SteelBorder,
             testTag = "transport_prev_button"
-        ) {
-            Icon(
-                imageVector = Icons.Filled.SkipPrevious,
-                contentDescription = stringResource(R.string.cd_previous),
-                tint = BoneWhite,
-                modifier = Modifier.size(25.dp)
-            )
-        }
+        )
 
         DeckPlayPauseButton(
             isPlaying = isPlaying,
@@ -1071,19 +1079,15 @@ private fun DeckTransportRow(
             }
         )
 
-        CyberTacticalButton(
+        CyberTransportSkipButton(
+            direction = 1,
+            icon = Icons.Filled.SkipNext,
+            contentDescriptionText = stringResource(R.string.cd_next),
+            accentColor = accentColor,
             onClick = onNext,
             modifier = Modifier.size(if (compact) 48.dp else 50.dp),
-            borderColor = SteelBorder,
             testTag = "transport_next_button"
-        ) {
-            Icon(
-                imageVector = Icons.Filled.SkipNext,
-                contentDescription = stringResource(R.string.cd_next),
-                tint = BoneWhite,
-                modifier = Modifier.size(25.dp)
-            )
-        }
+        )
 
         IconButton(
             onClick = {
@@ -1112,15 +1116,14 @@ private fun DeckTransportRow(
 private fun DeckPlayPauseButton(
     isPlaying: Boolean,
     accentColor: Color,
-    telemetryFlow: StateFlow<AudioTelemetry>,
+    @Suppress("UNUSED_PARAMETER") telemetryFlow: StateFlow<AudioTelemetry>,
     compact: Boolean,
     onPlayPause: () -> Unit
 ) {
-    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
     CyberAnimatedPlayPauseButton(
         isPlaying = isPlaying,
         accentColor = accentColor,
-        bassEnergy = telemetry.bassEnergy,
+        readBassEnergy = { AudioEngineBus.liveBassEnergy },
         contentDescriptionText = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
         compact = compact,
         onClick = onPlayPause,

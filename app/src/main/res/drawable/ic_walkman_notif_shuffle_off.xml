@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Sharp 45-degree angular shuffle tracks (OFF - dimmed) -->
+    <path
+        android:fillAlpha="0.52"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.5,6L7.4,6L10.8,9.4L9.2,11L6.5,8.3L2.5,8.3Z" />
+    <path
+        android:fillAlpha="0.52"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.2,3.2L21.5,7.2L16.2,11.2L16.2,8.4L14.2,8.4L7.4,15.2L2.5,15.2L2.5,12.9L6.5,12.9L13.3,6.1L16.2,6.1Z" />
+    <path
+        android:fillAlpha="0.52"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.2,12.8L16.2,15.6L14.2,15.6L12.5,13.9L10.9,15.5L13.3,17.9L16.2,17.9L16.2,20.8L21.5,16.8Z" />
+</vector>
