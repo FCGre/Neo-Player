@@ -2,10 +2,12 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,11 +37,15 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -49,6 +55,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -129,6 +136,11 @@ fun VaultScreen(
     onDeletePlaylist: (String) -> Unit,
     onAddTrackToPlaylist: (String, String) -> Unit,
     onRemoveTrackFromPlaylist: (String, String) -> Unit,
+    onAddTracksToQueue: (List<AudioTrack>) -> Unit = {},
+    onAddTracksToPlaylist: (String, List<String>) -> Unit = { _, _ -> },
+    onFavoriteTracks: (List<String>) -> Unit = {},
+    onImportM3u8Click: () -> Unit = {},
+    onExportPlaylistM3u8: (UserPlaylist) -> Unit = {},
     onAttachLrcForTrack: (AudioTrack) -> Unit,
     onEditTrackTags: (AudioTrack) -> Unit = {},
     onOpenStats: () -> Unit = {},
@@ -145,12 +157,21 @@ fun VaultScreen(
     var browseMode by remember { mutableStateOf(VaultBrowseMode.TRACKS) }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
 
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchPlaylistPicker by remember { mutableStateOf(false) }
+
     var actionMenuTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
-    BackHandler(enabled = selectedGroupKey != null) {
+    BackHandler(enabled = multiSelectMode) {
+        multiSelectMode = false
+        selectedTrackIds = emptySet()
+    }
+
+    BackHandler(enabled = !multiSelectMode && selectedGroupKey != null) {
         selectedGroupKey = null
     }
 
@@ -391,6 +412,28 @@ fun VaultScreen(
                                 },
                                 modifier = Modifier.testTag("vault_scan_folder_button")
                             )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "IMPORT .M3U8 PLAYLIST",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = CyberYellow
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.FileOpen,
+                                        contentDescription = null,
+                                        tint = CyberYellow,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showVaultActionsMenu = false
+                                    onImportM3u8Click()
+                                },
+                                modifier = Modifier.testTag("vault_import_m3u8_button")
+                            )
                         }
                     }
 
@@ -591,6 +634,80 @@ fun VaultScreen(
                         },
                         tag = "vault_sort_cycle"
                     )
+                    VaultSecondaryFilterChip(
+                        label = if (multiSelectMode) "DONE" else "SELECT",
+                        selected = multiSelectMode,
+                        onClick = {
+                            multiSelectMode = !multiSelectMode
+                            if (!multiSelectMode) selectedTrackIds = emptySet()
+                        },
+                        tag = "vault_multi_select_toggle"
+                    )
+                }
+
+                // Multi-Select Tactical Batch Action Toolbar
+                AnimatedVisibility(visible = multiSelectMode) {
+                    val selCount = selectedTrackIds.size
+                    val selectedTrackObjs = remember(selectedTrackIds, filteredTracks) {
+                        filteredTracks.filter { it.id in selectedTrackIds }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp))
+                            .background(PanelElevated)
+                            .border(1.dp, CyberYellow.copy(alpha = 0.72f), CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("vault_batch_action_bar"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "$selCount SEL",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CyberYellow,
+                            modifier = Modifier.weight(1f)
+                        )
+                        VaultBatchMiniChip(
+                            label = if (selCount == filteredTracks.size && filteredTracks.isNotEmpty()) "NONE" else "ALL",
+                            accent = BoneWhite,
+                            tag = "vault_batch_select_all"
+                        ) {
+                            selectedTrackIds = if (selCount == filteredTracks.size) {
+                                emptySet()
+                            } else {
+                                filteredTracks.mapTo(LinkedHashSet()) { it.id }
+                            }
+                        }
+                        VaultBatchMiniChip(
+                            label = "QUEUE",
+                            accent = NeonCyan,
+                            enabled = selCount > 0,
+                            tag = "vault_batch_queue"
+                        ) {
+                            onAddTracksToQueue(selectedTrackObjs)
+                            multiSelectMode = false
+                            selectedTrackIds = emptySet()
+                        }
+                        VaultBatchMiniChip(
+                            label = "+PL",
+                            accent = CyberYellow,
+                            enabled = selCount > 0,
+                            tag = "vault_batch_playlist"
+                        ) {
+                            showBatchPlaylistPicker = true
+                        }
+                        VaultBatchMiniChip(
+                            label = "FAV",
+                            accent = KatanaCrimson,
+                            enabled = selCount > 0,
+                            tag = "vault_batch_favorite"
+                        ) {
+                            onFavoriteTracks(selectedTrackIds.toList())
+                            multiSelectMode = false
+                            selectedTrackIds = emptySet()
+                        }
+                    }
                 }
 
                 HorizontalDivider(
@@ -611,12 +728,29 @@ fun VaultScreen(
                     ) {
                         items(filteredTracks, key = { it.id }) { track ->
                             val isCurrent = track.id == currentTrackId
+                            val isSelected = track.id in selectedTrackIds
                             VaultTrackCard(
                                 track = track,
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlaying && !scrolling,
                                 compactWidth = compactWidth,
-                                onClick = { onSelectTrack(track) },
+                                multiSelectMode = multiSelectMode,
+                                isSelected = isSelected,
+                                onClick = {
+                                    if (multiSelectMode) {
+                                        selectedTrackIds = if (isSelected) {
+                                            selectedTrackIds - track.id
+                                        } else {
+                                            selectedTrackIds + track.id
+                                        }
+                                    } else {
+                                        onSelectTrack(track)
+                                    }
+                                },
+                                onLongClick = {
+                                    multiSelectMode = true
+                                    selectedTrackIds = selectedTrackIds + track.id
+                                },
                                 onToggleFavorite = { onToggleFavorite(track.id) },
                                 onOpenActions = { actionMenuTrack = track },
                                 modifier = Modifier.animateItem()
@@ -658,6 +792,27 @@ fun VaultScreen(
                             color = MutedSteel,
                             maxLines = 1
                         )
+                    }
+                    if (activeGroup.isPlaylist) {
+                        val plObj = playlists.firstOrNull { it.id == activeGroup.id }
+                        if (plObj != null) {
+                            IconButton(
+                                onClick = { onExportPlaylistM3u8(plObj) },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CutCornerShape(6.dp))
+                                    .background(PanelElevated)
+                                    .border(1.dp, NeonCyan.copy(alpha = 0.7f), CutCornerShape(6.dp))
+                                    .testTag("vault_group_export_m3u8")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Download,
+                                    contentDescription = "Export M3U8 Playlist",
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                     if (activeGroup.tracks.isNotEmpty()) {
                         CyberTacticalButton(
@@ -741,31 +896,69 @@ fun VaultScreen(
             } else {
                 // Grouped List View (Albums / Artists / Folders / Playlists)
                 if (browseMode == VaultBrowseMode.PLAYLISTS) {
-                    CyberTacticalButton(
-                        onClick = { showCreatePlaylistDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        containerColor = PanelElevated,
-                        borderColor = CyberYellow,
-                        cutSize = 8.dp,
-                        testTag = "vault_create_playlist_button"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        CyberTacticalButton(
+                            onClick = { showCreatePlaylistDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp),
+                            containerColor = PanelElevated,
+                            borderColor = CyberYellow,
+                            cutSize = 8.dp,
+                            testTag = "vault_create_playlist_button"
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                tint = CyberYellow,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "NEW CUSTOM PLAYLIST",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = CyberYellow
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = CyberYellow,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "NEW PLAYLIST",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                    color = CyberYellow,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        CyberTacticalButton(
+                            onClick = onImportM3u8Click,
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(42.dp),
+                            containerColor = PanelElevated,
+                            borderColor = NeonCyan,
+                            cutSize = 8.dp,
+                            testTag = "vault_playlists_import_m3u8_button"
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FileOpen,
+                                    contentDescription = null,
+                                    tint = NeonCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "IMPORT .M3U8",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                    color = NeonCyan,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -883,9 +1076,25 @@ fun VaultScreen(
                                     }
 
                                     if (group.isPlaylist) {
+                                        val plObj = playlists.firstOrNull { it.id == group.id }
+                                        if (plObj != null) {
+                                            IconButton(
+                                                onClick = { onExportPlaylistM3u8(plObj) },
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .testTag("export_m3u8_${group.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Download,
+                                                    contentDescription = "Export M3U8",
+                                                    tint = NeonCyan,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                         IconButton(
                                             onClick = { onDeletePlaylist(group.id) },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.size(38.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.DeleteOutline,
@@ -1074,6 +1283,86 @@ fun VaultScreen(
             }
         )
     }
+
+    // Batch Add-to-Playlist Dialog for Multi-Select
+    if (showBatchPlaylistPicker) {
+        AlertDialog(
+            onDismissRequest = { showBatchPlaylistPicker = false },
+            containerColor = ChassisDark,
+            titleContentColor = CyberYellow,
+            textContentColor = BoneWhite,
+            title = {
+                Text("ADD ${selectedTrackIds.size} TRACKS TO PLAYLIST", style = MaterialTheme.typography.titleMedium)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (playlists.isEmpty()) {
+                        Text(
+                            text = "No playlists yet. Create one first!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedSteel
+                        )
+                    } else {
+                        playlists.forEach { pl ->
+                            TrackActionRow(
+                                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                                label = "${pl.name.uppercase()} (${pl.trackIds.size})",
+                                accent = CyberYellow
+                            ) {
+                                onAddTracksToPlaylist(pl.id, selectedTrackIds.toList())
+                                showBatchPlaylistPicker = false
+                                multiSelectMode = false
+                                selectedTrackIds = emptySet()
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TrackActionRow(
+                        icon = Icons.Filled.Add,
+                        label = "CREATE NEW PLAYLIST",
+                        accent = NeonCyan
+                    ) {
+                        showBatchPlaylistPicker = false
+                        showCreatePlaylistDialog = true
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBatchPlaylistPicker = false }) {
+                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun VaultBatchMiniChip(
+    label: String,
+    accent: androidx.compose.ui.graphics.Color,
+    tag: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val shape = CutCornerShape(4.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (enabled) accent.copy(alpha = 0.16f) else ChassisDark)
+            .border(1.dp, if (enabled) accent else SteelBorder.copy(alpha = 0.4f), shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 5.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = if (enabled) accent else MutedSteel.copy(alpha = 0.5f),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }
 
 @Composable
@@ -1215,6 +1504,7 @@ private fun VaultSecondaryFilterChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VaultTrackCard(
     track: AudioTrack,
@@ -1224,6 +1514,9 @@ private fun VaultTrackCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenActions: () -> Unit,
+    multiSelectMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1233,10 +1526,21 @@ private fun VaultTrackCard(
     CyberPanel(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("track_card_${track.id}"),
-        borderColor = if (isCurrent) CyberYellow else SteelBorder,
-        glowAccent = if (isCurrent) CyberYellow else null,
+        borderColor = when {
+            isSelected -> NeonCyan
+            isCurrent -> CyberYellow
+            else -> SteelBorder
+        },
+        glowAccent = when {
+            isSelected -> NeonCyan
+            isCurrent -> CyberYellow
+            else -> null
+        },
         pulseBorder = isCurrent && isPlaying,
         cutSize = 9.dp
     ) {
@@ -1247,6 +1551,14 @@ private fun VaultTrackCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 7.dp else 9.dp)
         ) {
+            if (multiSelectMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) NeonCyan else MutedSteel,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(coverSize)

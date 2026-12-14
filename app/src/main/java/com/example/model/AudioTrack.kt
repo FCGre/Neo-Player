@@ -104,7 +104,11 @@ enum class NeoThemeMode(val id: String, val label: String, val shortTag: String)
     KATANA_CYAN("katana_cyan", "KATANA CYAN", "KATANA"),
     CRT_PHOSPHOR("crt_phosphor", "CRT PHOSPHOR", "CRT"),
     AMOLED_VOID("amoled_void", "AMOLED BLACK", "AMOLED"),
-    DYNAMIC_COVER("dynamic_cover", "COVER NEON", "AUTO")
+    DYNAMIC_COVER("dynamic_cover", "COVER NEON", "AUTO");
+
+    companion object {
+        fun fromId(id: String?): NeoThemeMode = entries.firstOrNull { it.id == id } ?: REPLACED_EMBER
+    }
 }
 
 enum class AudioOutputRoute(val id: String, val displayLabel: String) {

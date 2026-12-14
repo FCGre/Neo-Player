@@ -27,10 +27,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -104,6 +107,9 @@ fun SettingsScreen(
     visualizerPeakHold: Boolean,
     visualizerSensitivity: Float,
     hideShortClips: Boolean,
+    minTrackDurationSec: Int = 0,
+    excludedFolders: Set<String> = emptySet(),
+    allDiscoveredFolders: List<String> = emptyList(),
     seekStepSeconds: Int,
     hardwareProfile: HardwareProfileState,
     activeOutputRoute: AudioOutputRoute,
@@ -137,6 +143,10 @@ fun SettingsScreen(
     onSelectVisualizerSensitivity: (Float) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
     onToggleHideShortClips: () -> Unit,
+    onSelectMinTrackDurationSec: (Int) -> Unit = {},
+    onToggleExcludedFolder: (String) -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onRestoreBackup: () -> Unit = {},
     onRescanLibrary: () -> Unit,
     onImportFiles: () -> Unit,
     onScanFolder: () -> Unit,
@@ -161,8 +171,8 @@ fun SettingsScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        KatanaCrimson.copy(alpha = 0.16f),
-                        ChassisDark.copy(alpha = 0.32f),
+                        CyberYellow.copy(alpha = 0.14f),
+                        ChassisDark.copy(alpha = 0.34f),
                         Color.Transparent,
                         VoidBlack.copy(alpha = 0.45f)
                     )
@@ -444,14 +454,203 @@ fun SettingsScreen(
                                 )
                             }
 
-                            SettingsToggleRow(
-                                title = "HIDE SHORT CLIPS (< 30S)",
-                                subtitle = "Filter ringtones, voice notes & alerts on scan",
-                                checked = hideShortClips,
-                                onToggle = onToggleHideShortClips,
-                                accentColor = NeonCyan,
-                                testTag = "settings_hide_short_clips_switch"
-                            )
+                            // Minimum Track Duration Filter (0s / 15s / 30s / 60s)
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "MIN TRACK DURATION FILTER",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                        color = BoneWhite
+                                    )
+                                    Text(
+                                        text = if (minTrackDurationSec == 0) "ALL CLIPS" else ">= ${minTrackDurationSec}S",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NeonCyan
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(0 to "OFF", 15 to "15S", 30 to "30S", 60 to "60S").forEach { (sec, lbl) ->
+                                        val selected = minTrackDurationSec == sec || (sec == 30 && hideShortClips && minTrackDurationSec == 0)
+                                        val chipShape = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(32.dp)
+                                                .clip(chipShape)
+                                                .background(if (selected) NeonCyan else PanelElevated)
+                                                .border(1.dp, if (selected) BoneWhite else SteelBorder, chipShape)
+                                                .clickable {
+                                                    haptics.click()
+                                                    onSelectMinTrackDurationSec(sec)
+                                                }
+                                                .testTag("settings_min_dur_$sec"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = if (selected) VoidBlack else BoneWhite,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Folder Blacklist (hide ringtones, WhatsApp Voice Notes, Recordings, etc.)
+                            if (allDiscoveredFolders.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.FolderOff,
+                                                contentDescription = null,
+                                                tint = KatanaCrimson,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "FOLDER BLACKLIST (TAP TO HIDE)",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.5.sp),
+                                                color = BoneWhite
+                                            )
+                                        }
+                                        if (excludedFolders.isNotEmpty()) {
+                                            CyberBadge(
+                                                label = "${excludedFolders.size} HIDDEN",
+                                                accentColor = KatanaCrimson,
+                                                filled = false
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        allDiscoveredFolders.forEach { folder ->
+                                            val hidden = folder in excludedFolders
+                                            val fShape = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(30.dp)
+                                                    .clip(fShape)
+                                                    .background(if (hidden) KatanaCrimson.copy(alpha = 0.22f) else PanelElevated)
+                                                    .border(
+                                                        1.dp,
+                                                        if (hidden) KatanaCrimson else SteelBorder,
+                                                        fShape
+                                                    )
+                                                    .clickable {
+                                                        haptics.click()
+                                                        onToggleExcludedFolder(folder)
+                                                    }
+                                                    .padding(horizontal = 9.dp)
+                                                    .testTag("settings_blacklist_folder_$folder"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (hidden) "✕ ${folder.uppercase()}" else folder.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                                    color = if (hidden) KatanaCrimson else BoneWhite,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Full JSON Backup & Restore (DSP, EQ, Playlists, Favorites, Bookmarks, Tags)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CyberTacticalButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onExportBackup()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp),
+                                    containerColor = PanelElevated,
+                                    borderColor = SignalGreen.copy(alpha = 0.75f),
+                                    cutSize = 6.dp,
+                                    enableDefaultHaptic = false,
+                                    testTag = "settings_export_backup_button"
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Backup,
+                                            contentDescription = null,
+                                            tint = SignalGreen,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "BACKUP .JSON",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SignalGreen,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                CyberTacticalButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onRestoreBackup()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp),
+                                    containerColor = PanelElevated,
+                                    borderColor = CyberYellow.copy(alpha = 0.75f),
+                                    cutSize = 6.dp,
+                                    enableDefaultHaptic = false,
+                                    testTag = "settings_restore_backup_button"
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Restore,
+                                            contentDescription = null,
+                                            tint = CyberYellow,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "RESTORE .JSON",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CyberYellow,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

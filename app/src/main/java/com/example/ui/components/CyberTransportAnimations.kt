@@ -43,12 +43,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -383,67 +385,31 @@ fun CyberTransportSkipButton(
     testTag: String
 ) {
     val haptics = rememberCyberHaptics()
+    val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     // Pure GPU press spring (read strictly inside graphicsLayer -> 0 recompositions!)
     val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed) 0.89f else 1f,
+        targetValue = if (isPressed) 0.90f else 1f,
         animationSpec = spring(
-            dampingRatio = 0.64f,
-            stiffness = 680f
+            dampingRatio = 0.68f,
+            stiffness = 760f
         ),
         label = "skip_press_scale"
     )
     val pressNudgeState = animateFloatAsState(
-        targetValue = if (isPressed) direction * 2.4f else 0f,
+        targetValue = if (isPressed) direction * 2.2f else 0f,
         animationSpec = spring(
             dampingRatio = 0.72f,
-            stiffness = 640f
+            stiffness = 720f
         ),
         label = "skip_press_nudge"
     )
 
-    var triggerCount by remember { mutableIntStateOf(0) }
     val iconGlideDp = remember { Animatable(0f) }
     val chassisRecoilScale = remember { Animatable(1f) }
     val wakeProgress = remember { Animatable(1f) }
-
-    LaunchedEffect(triggerCount) {
-        if (triggerCount == 0) return@LaunchedEffect
-        launch {
-            // Two-stage elastic kinetic icon impulse: crisp thrust -> silky spring settle
-            iconGlideDp.snapTo(direction * 1.5f)
-            iconGlideDp.animateTo(
-                targetValue = direction * 7.8f,
-                animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing)
-            )
-            iconGlideDp.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.54f,
-                    stiffness = 430f
-                )
-            )
-        }
-        launch {
-            chassisRecoilScale.snapTo(0.94f)
-            chassisRecoilScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.62f,
-                    stiffness = 500f
-                )
-            )
-        }
-        launch {
-            wakeProgress.snapTo(0f)
-            wakeProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
-            )
-        }
-    }
 
     val shape = remember { cyberCutShape(8.dp) }
     val chevronPath = remember { Path() }
@@ -455,36 +421,46 @@ fun CyberTransportSkipButton(
                 val s = pressScaleState.value * chassisRecoilScale.value
                 scaleX = s
                 scaleY = s
-                translationX = (pressNudgeState.value + iconGlideDp.value * 0.28f).dp.toPx()
+                translationX = (pressNudgeState.value + iconGlideDp.value * 0.25f).dp.toPx()
             }
-            .drawBehind {
-                // Expanding directional chamfered shockwave ring & radial ember bloom on tap
-                val p = wakeProgress.value
-                if (p in 0.001f..0.995f) {
-                    val fade = (1f - p).coerceIn(0f, 1f)
-                    val glowR = (size.maxDimension * 0.92f).coerceAtLeast(1f)
-                    drawRoundRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentColor.copy(alpha = fade * 0.42f), Color.Transparent),
-                            radius = glowR
-                        ),
-                        cornerRadius = CornerRadius(14f, 14f)
-                    )
-                    val expand = p * 9.dp.toPx()
-                    val cut = 8.dp.toPx() + expand * 0.3f
-                    ringPath.reset()
-                    ringPath.moveTo(-expand + 2.dp.toPx(), -expand)
-                    ringPath.lineTo(size.width + expand - cut, -expand)
-                    ringPath.lineTo(size.width + expand, -expand + cut)
-                    ringPath.lineTo(size.width + expand, size.height + expand - 2.dp.toPx())
-                    ringPath.lineTo(-expand + cut, size.height + expand)
-                    ringPath.lineTo(-expand, size.height + expand - cut)
-                    ringPath.close()
-                    drawPath(
-                        path = ringPath,
-                        color = accentColor.copy(alpha = fade * 0.72f),
-                        style = Stroke(width = (1.8f - p * 1.0f).coerceAtLeast(0.7f).dp.toPx())
-                    )
+            .drawWithCache {
+                val glowR = (size.maxDimension * 0.92f).coerceAtLeast(1f)
+                val cachedGlow = Brush.radialGradient(
+                    colors = listOf(accentColor, Color.Transparent),
+                    radius = glowR
+                )
+                val corner = CornerRadius(14f, 14f)
+                val maxExpandPx = 8.dp.toPx()
+                val cutBasePx = 8.dp.toPx()
+                val tinyPx = 2.dp.toPx()
+                val maxStrokePx = 1.8.dp.toPx()
+                val minStrokePx = 0.7.dp.toPx()
+
+                onDrawBehind {
+                    val p = wakeProgress.value
+                    if (p in 0.001f..0.995f) {
+                        val fade = (1f - p).coerceIn(0f, 1f)
+                        drawRoundRect(
+                            brush = cachedGlow,
+                            cornerRadius = corner,
+                            alpha = fade * 0.40f
+                        )
+                        val expand = p * maxExpandPx
+                        val cut = cutBasePx + expand * 0.28f
+                        ringPath.reset()
+                        ringPath.moveTo(-expand + tinyPx, -expand)
+                        ringPath.lineTo(size.width + expand - cut, -expand)
+                        ringPath.lineTo(size.width + expand, -expand + cut)
+                        ringPath.lineTo(size.width + expand, size.height + expand - tinyPx)
+                        ringPath.lineTo(-expand + cut, size.height + expand)
+                        ringPath.lineTo(-expand, size.height + expand - cut)
+                        ringPath.close()
+                        drawPath(
+                            path = ringPath,
+                            color = accentColor.copy(alpha = fade * 0.72f),
+                            style = Stroke(width = (maxStrokePx - p * (maxStrokePx - minStrokePx)))
+                        )
+                    }
                 }
             }
             .clip(shape)
@@ -497,77 +473,105 @@ fun CyberTransportSkipButton(
                 role = Role.Button,
                 onClick = {
                     haptics.click()
-                    triggerCount += 1
+                    // Launch animations directly on scope (0 recompositions, instant frame-0 response!)
+                    scope.launch {
+                        iconGlideDp.snapTo(direction * 1.4f)
+                        iconGlideDp.animateTo(
+                            targetValue = direction * 7.2f,
+                            animationSpec = tween(durationMillis = 65, easing = FastOutSlowInEasing)
+                        )
+                        iconGlideDp.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.56f,
+                                stiffness = 480f
+                            )
+                        )
+                    }
+                    scope.launch {
+                        chassisRecoilScale.snapTo(0.93f)
+                        chassisRecoilScale.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.64f,
+                                stiffness = 540f
+                            )
+                        )
+                    }
+                    scope.launch {
+                        wakeProgress.snapTo(0f)
+                        wakeProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                        )
+                    }
                     onClick()
                 }
             )
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        // Silky directional phosphor sweep + dual geometric speed chevrons (zero allocations)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val p = wakeProgress.value
-            if (p in 0.001f..0.995f) {
-                val fade = (1f - p).coerceIn(0f, 1f)
-                val bandW = size.width * 0.62f
-                val bandX = if (direction > 0) {
-                    -bandW * 0.7f + p * (size.width + bandW * 1.2f)
-                } else {
-                    size.width + bandW * 0.3f - p * (size.width + bandW * 1.2f)
-                }
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            accentColor.copy(alpha = fade * 0.42f),
-                            BoneWhite.copy(alpha = fade * 0.46f),
-                            Color.Transparent
-                        ),
-                        startX = bandX,
-                        endX = bandX + bandW
-                    ),
-                    topLeft = Offset(0f, 0f),
-                    size = size
-                )
+        // Zero-allocation directional sweep & twin speed chevrons drawn strictly on GPU
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val dirF = direction.toFloat()
+                    val chevHalfH = size.height * 0.23f
+                    val chevDepth = 5.2.dp.toPx() * dirF
+                    val chevStroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Square)
+                    val edgeX = if (direction > 0) size.width - 2.dp.toPx() else 2.dp.toPx()
+                    val edgeW = 2.2.dp.toPx()
+                    val bandW = size.width * 0.42f
 
-                // Twin crisp directional chevrons gliding across the button face
-                val dirF = direction.toFloat()
-                val chevHalfH = size.height * 0.24f
-                val chevDepth = 5.5.dp.toPx() * dirF
-                val stroke = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Square)
-                for (i in 0..1) {
-                    val lag = i * 0.16f
-                    val cp = ((p - lag) / (1f - lag)).coerceIn(0f, 1f)
-                    if (cp <= 0.01f || cp >= 0.99f) continue
-                    val chevAlpha = ((1f - cp) * 0.78f * (if (i == 0) 1f else 0.6f)).coerceIn(0f, 1f)
-                    val cx = if (direction > 0) {
-                        size.width * (0.16f + cp * 0.76f)
-                    } else {
-                        size.width * (0.84f - cp * 0.76f)
+                    onDrawBehind {
+                        val p = wakeProgress.value
+                        if (p in 0.001f..0.995f) {
+                            val fade = (1f - p).coerceIn(0f, 1f)
+                            val bandX = if (direction > 0) {
+                                -bandW * 0.6f + p * (size.width + bandW)
+                            } else {
+                                size.width - bandW * 0.4f - p * (size.width + bandW)
+                            }
+                            drawRect(
+                                color = accentColor.copy(alpha = fade * 0.24f),
+                                topLeft = Offset(bandX, 0f),
+                                size = Size(bandW, size.height)
+                            )
+
+                            val cy = size.height * 0.5f
+                            for (i in 0..1) {
+                                val lag = i * 0.15f
+                                val cp = ((p - lag) / (1f - lag)).coerceIn(0f, 1f)
+                                if (cp <= 0.01f || cp >= 0.99f) continue
+                                val chevAlpha = ((1f - cp) * 0.78f * (if (i == 0) 1f else 0.58f)).coerceIn(0f, 1f)
+                                val cx = if (direction > 0) {
+                                    size.width * (0.16f + cp * 0.76f)
+                                } else {
+                                    size.width * (0.84f - cp * 0.76f)
+                                }
+                                chevronPath.reset()
+                                chevronPath.moveTo(cx - chevDepth, cy - chevHalfH)
+                                chevronPath.lineTo(cx, cy)
+                                chevronPath.lineTo(cx - chevDepth, cy + chevHalfH)
+                                drawPath(
+                                    path = chevronPath,
+                                    color = (if (i == 0) BoneWhite else accentColor).copy(alpha = chevAlpha),
+                                    style = chevStroke
+                                )
+                            }
+
+                            drawLine(
+                                color = accentColor.copy(alpha = fade * 0.92f),
+                                start = Offset(edgeX, size.height * 0.16f),
+                                end = Offset(edgeX, size.height * 0.84f),
+                                strokeWidth = edgeW,
+                                cap = StrokeCap.Square
+                            )
+                        }
                     }
-                    val cy = size.height * 0.5f
-                    chevronPath.reset()
-                    chevronPath.moveTo(cx - chevDepth, cy - chevHalfH)
-                    chevronPath.lineTo(cx, cy)
-                    chevronPath.lineTo(cx - chevDepth, cy + chevHalfH)
-                    drawPath(
-                        path = chevronPath,
-                        color = (if (i == 0) BoneWhite else accentColor).copy(alpha = chevAlpha),
-                        style = stroke
-                    )
                 }
-
-                // Bright mechanical edge flash bar on leading side
-                val edgeX = if (direction > 0) size.width - 2.dp.toPx() else 2.dp.toPx()
-                drawLine(
-                    color = accentColor.copy(alpha = fade * 0.95f),
-                    start = Offset(edgeX, size.height * 0.16f),
-                    end = Offset(edgeX, size.height * 0.84f),
-                    strokeWidth = 2.4.dp.toPx(),
-                    cap = StrokeCap.Square
-                )
-            }
-        }
+        )
 
         Icon(
             imageVector = icon,
@@ -576,10 +580,9 @@ fun CyberTransportSkipButton(
             modifier = Modifier
                 .size(25.dp)
                 .graphicsLayer {
-                    // Inner icon leads chassis with crisp kinetic impulse & slight speed stretch
                     val glide = iconGlideDp.value
                     translationX = glide.dp.toPx()
-                    val stretch = 1f + (abs(glide) * 0.012f).coerceAtMost(0.10f)
+                    val stretch = 1f + (abs(glide) * 0.011f).coerceAtMost(0.09f)
                     scaleX = stretch
                     scaleY = 1f / (1f + (abs(glide) * 0.005f).coerceAtMost(0.04f))
                 }

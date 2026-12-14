@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +53,9 @@ import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.DimSteel
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PanelElevated
 import com.example.ui.theme.PanelSlate
+import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.flow.StateFlow
@@ -60,21 +64,28 @@ import java.util.Locale
 /**
  * Replaced-style CRT Terminal Synced Lyrics Viewer.
  * Highlights active .LRC line, auto-scrolls smoothly, supports tap-to-seek,
- * and allows direct SAF .LRC attachment when no embedded FLAC lyrics exist.
+ * online LRCLIB auto-fetch, per-track ±timing sync offset, and manual .LRC import.
  */
 @Composable
 fun LyricsTerminalSheet(
     track: AudioTrack?,
     lyrics: List<LyricLine>,
     positionMsFlow: StateFlow<Long>,
+    lyricsOffsetMs: Long = 0L,
+    isFetchingOnline: Boolean = false,
     onSeekTo: (Long) -> Unit,
+    onFetchOnlineClick: () -> Unit = {},
+    onAdjustOffset: (Long) -> Unit = {},
+    onResetOffset: () -> Unit = {},
     onImportLrcClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val activeIdx = LrcLyricsParser.findActiveLineIndex(lyrics, positionMs)
+    val adjustedPosMs = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
+    val activeIdx = LrcLyricsParser.findActiveLineIndex(lyrics, adjustedPosMs)
+    val hasSyncedTimestamps = lyrics.any { it.timeMs >= 0L }
 
     LaunchedEffect(activeIdx, lyrics.size) {
         if (activeIdx >= 0 && activeIdx < lyrics.size) {
@@ -128,13 +139,49 @@ fun LyricsTerminalSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Online LRCLIB Synced Fetch Button
+                    Box(
+                        modifier = Modifier
+                            .clip(CutCornerShape(4.dp))
+                            .background(if (isFetchingOnline) CyberYellow.copy(alpha = 0.22f) else PanelSlate)
+                            .border(1.dp, CyberYellow.copy(alpha = 0.78f), CutCornerShape(4.dp))
+                            .clickable(enabled = !isFetchingOnline && track != null, onClick = onFetchOnlineClick)
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .testTag("fetch_online_lyrics_button")
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isFetchingOnline) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    color = CyberYellow,
+                                    strokeWidth = 1.6.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudDownload,
+                                    contentDescription = "Fetch Online Lyrics",
+                                    tint = CyberYellow,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = if (isFetchingOnline) "SYNC..." else "ONLINE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = CyberYellow
+                            )
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .clip(CutCornerShape(4.dp))
                             .background(PanelSlate)
                             .border(1.dp, NeonCyan.copy(alpha = 0.7f), CutCornerShape(4.dp))
                             .clickable(onClick = onImportLrcClick)
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
                             .testTag("import_lrc_button")
                     ) {
                         Row(
@@ -148,7 +195,7 @@ fun LyricsTerminalSheet(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "LOAD .LRC",
+                                text = ".LRC",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = NeonCyan
                             )
@@ -173,6 +220,49 @@ fun LyricsTerminalSheet(
                 }
             }
 
+            // Precision Timing Offset Calibration Strip (visible when synced lyrics are loaded)
+            if (hasSyncedTimestamps) {
+                val offsetSec = lyricsOffsetMs / 1000.0
+                val offsetLabel = String.format(Locale.US, "%+.1fs", offsetSec)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CutCornerShape(5.dp))
+                        .background(PanelSlate.copy(alpha = 0.88f))
+                        .border(1.dp, SteelBorder, CutCornerShape(5.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "SYNC",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = MutedSteel
+                    )
+                    LyricsOffsetChip("-0.5s", { onAdjustOffset(-500L) }, "lyrics_offset_m500")
+                    LyricsOffsetChip("-0.2s", { onAdjustOffset(-200L) }, "lyrics_offset_m200")
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CutCornerShape(4.dp))
+                            .background(if (lyricsOffsetMs != 0L) SignalGreen.copy(alpha = 0.16f) else VoidBlack.copy(alpha = 0.4f))
+                            .border(1.dp, if (lyricsOffsetMs != 0L) SignalGreen else SteelBorder, CutCornerShape(4.dp))
+                            .clickable(onClick = onResetOffset)
+                            .padding(vertical = 4.dp)
+                            .testTag("lyrics_offset_reset"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = offsetLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = if (lyricsOffsetMs != 0L) SignalGreen else BoneWhite
+                        )
+                    }
+                    LyricsOffsetChip("+0.2s", { onAdjustOffset(200L) }, "lyrics_offset_p200")
+                    LyricsOffsetChip("+0.5s", { onAdjustOffset(500L) }, "lyrics_offset_p500")
+                }
+            }
+
             // Terminal Body
             Box(
                 modifier = Modifier
@@ -191,32 +281,53 @@ fun LyricsTerminalSheet(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = ">_ NO SYNCED LYRICS DETECTED",
+                            text = if (isFetchingOnline) ">_ FETCHING SYNCED LYRICS..." else ">_ NO SYNCED LYRICS DETECTED",
                             style = MaterialTheme.typography.titleMedium,
                             color = CyberYellow
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "WALKMAN AUTO-LOADS EMBEDDED FLAC LYRICS TAGS AND SIBLING .LRC FILES. TAP BELOW TO ATTACH A .LRC FILE.",
+                            text = "FETCH SYNCED .LRC LYRICS AUTOMATICALLY FROM LRCLIB OR IMPORT A LOCAL .LRC FILE.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MutedSteel
                         )
                         Spacer(modifier = Modifier.height(16.dp))
-                        CyberTacticalButton(
-                            onClick = onImportLrcClick,
-                            modifier = Modifier
-                                .height(46.dp)
-                                .testTag("empty_import_lrc_button"),
-                            containerColor = NeonCyan,
-                            borderColor = BoneWhite,
-                            cutSize = 8.dp
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "IMPORT .LRC FILE",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = VoidBlack,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            )
+                            CyberTacticalButton(
+                                onClick = onFetchOnlineClick,
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .testTag("empty_fetch_online_lyrics_button"),
+                                containerColor = CyberYellow,
+                                borderColor = BoneWhite,
+                                cutSize = 8.dp
+                            ) {
+                                Text(
+                                    text = if (isFetchingOnline) "FETCHING..." else "FETCH ONLINE",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = VoidBlack,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                            }
+                            CyberTacticalButton(
+                                onClick = onImportLrcClick,
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .testTag("empty_import_lrc_button"),
+                                containerColor = PanelElevated,
+                                borderColor = NeonCyan,
+                                cutSize = 8.dp
+                            ) {
+                                Text(
+                                    text = "IMPORT .LRC",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = NeonCyan,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                            }
                         }
                     }
                 } else {
@@ -251,7 +362,7 @@ fun LyricsTerminalSheet(
                                         shape = CutCornerShape(4.dp)
                                     )
                                     .clickable(enabled = isSynced) {
-                                        if (isSynced) onSeekTo(line.timeMs)
+                                        if (isSynced) onSeekTo((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L))
                                     }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -281,6 +392,30 @@ fun LyricsTerminalSheet(
                 CrtScanlineOverlay(chronosActive = false, bassEnergy = 0.15f)
             }
         }
+    }
+}
+
+@Composable
+private fun LyricsOffsetChip(
+    label: String,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Box(
+        modifier = Modifier
+            .clip(CutCornerShape(4.dp))
+            .background(PanelElevated)
+            .border(1.dp, SteelBorder, CutCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 4.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = NeonCyan
+        )
     }
 }
 

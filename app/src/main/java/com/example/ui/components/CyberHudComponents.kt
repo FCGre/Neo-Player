@@ -117,7 +117,7 @@ fun CyberPanel(
     }
 
     val shape = remember(cutSize) { cyberCutShape(cutSize) }
-    val bgBrush = remember(backgroundColor) {
+    val bgBrush = remember(backgroundColor, ChassisDark) {
         Brush.verticalGradient(
             colors = listOf(
                 backgroundColor.copy(alpha = 0.96f),
@@ -291,15 +291,15 @@ fun ReplacedTacticalNavBar(
         null
     }
 
-    val selectedBgBrush = remember {
+    val selectedBgBrush = remember(CyberYellow, NeonCyan) {
         Brush.verticalGradient(
             colors = listOf(
                 CyberYellow,
-                KatanaCrimson.copy(alpha = 0.92f)
+                NeonCyan.copy(alpha = 0.88f)
             )
         )
     }
-    val unselectedBgBrush = remember {
+    val unselectedBgBrush = remember(PanelSlate, ChassisDark) {
         Brush.verticalGradient(
             colors = listOf(PanelSlate, ChassisDark)
         )
@@ -308,7 +308,7 @@ fun ReplacedTacticalNavBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF0E0807))
+            .background(ChassisDark)
             .navigationBarsPadding()
     ) {
         val compact = maxWidth < 390.dp
@@ -535,35 +535,32 @@ fun CrtScanlineOverlay(
     modifier: Modifier = Modifier
 ) {
     val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
-    val allowSweep = HardwareProfile.current.enablePulseAnimations
     val beamColor = if (chronosActive) KatanaCrimson else CyberYellow
-    val vigColor = if (chronosActive) KatanaCrimson.copy(alpha = 0.16f) else VoidBlack.copy(alpha = 0.24f)
+    val secondaryBeamColor = if (chronosActive) CyberYellow else NeonCyan
+    val vigColor = if (chronosActive) KatanaCrimson.copy(alpha = 0.18f) else VoidBlack.copy(alpha = 0.24f)
 
-    // Classic CRT top-to-bottom monitor refresh beam — kept as State<Float> read ONLY inside onDrawBehind!
-    val sweepYState = if (allowSweep) {
-        val baseDuration = if (chronosActive) 3400f else 5400f
-        val sweepMs = (baseDuration / safeSpeed).toInt().coerceIn(1300, 8500)
-        val infiniteTransition = rememberInfiniteTransition(label = "crt_scan")
-        infiniteTransition.animateFloat(
-            initialValue = -0.12f,
-            targetValue = 1.12f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = sweepMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "scan_sweep"
-        )
-    } else {
-        null
-    }
+    // Classic CRT top-to-bottom monitor refresh beam — ALWAYS active when CRT scanlines are enabled,
+    // kept strictly as State<Float> read inside onDrawBehind (0 Compose recompositions/sec!)
+    val baseDuration = if (chronosActive) 2500f else 4000f
+    val sweepMs = (baseDuration / safeSpeed).toInt().coerceIn(1200, 7000)
+    val infiniteTransition = rememberInfiniteTransition(label = "crt_scan")
+    val sweepYState = infiniteTransition.animateFloat(
+        initialValue = -0.14f,
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = sweepMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scan_sweep"
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
-                val lineSpacing = 5.dp.toPx()
+                val lineSpacing = 4.dp.toPx()
                 val strokeW = 1.dp.toPx()
-                val lineAlpha = if (chronosActive) 0.075f else 0.042f
+                val lineAlpha = if (chronosActive) 0.085f else 0.055f
                 val scanPath = Path().apply {
                     var y = 0f
                     while (y < size.height) {
@@ -572,14 +569,15 @@ fun CrtScanlineOverlay(
                         y += lineSpacing
                     }
                 }
-                val vigRadius = (size.maxDimension * 0.82f).coerceAtLeast(1f)
+                val vigRadius = (size.maxDimension * 0.84f).coerceAtLeast(1f)
                 val vignetteBrush = Brush.radialGradient(
                     colors = listOf(Color.Transparent, vigColor),
                     center = Offset(size.width * 0.5f, size.height * 0.5f),
                     radius = vigRadius
                 )
-                val beamHalfH = if (chronosActive) 62.dp.toPx() else 48.dp.toPx()
-                val coreLineH = 1.5.dp.toPx()
+                val trailH = if (chronosActive) 104.dp.toPx() else 84.dp.toPx()
+                val coreLineH = 2.2.dp.toPx()
+                val hotLineH = 0.9.dp.toPx()
 
                 onDrawBehind {
                     drawPath(
@@ -587,36 +585,43 @@ fun CrtScanlineOverlay(
                         color = Color.Black.copy(alpha = lineAlpha),
                         style = Stroke(width = strokeW)
                     )
-                    val sweepY = sweepYState?.value
-                    if (sweepY != null) {
-                        val liveBass = AudioEngineBus.liveBassEnergy.coerceIn(0f, 1f)
-                        val beamY = sweepY * size.height
-                        val bandAlpha = if (chronosActive) {
-                            (0.085f + liveBass * 0.045f).coerceIn(0f, 0.22f)
-                        } else {
-                            (0.055f + liveBass * 0.032f).coerceIn(0f, 0.14f)
-                        }
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    beamColor.copy(alpha = bandAlpha * 0.45f),
-                                    beamColor.copy(alpha = bandAlpha),
-                                    Color.Transparent
-                                ),
-                                startY = beamY - beamHalfH,
-                                endY = beamY + beamHalfH * 0.35f
-                            ),
-                            topLeft = Offset(0f, beamY - beamHalfH),
-                            size = Size(size.width, beamHalfH * 1.35f)
-                        )
-                        // Razor-thin CRT raster refresh scanline leading edge
-                        drawRect(
-                            color = beamColor.copy(alpha = (bandAlpha * 1.75f).coerceIn(0f, 0.28f)),
-                            topLeft = Offset(0f, beamY),
-                            size = Size(size.width, coreLineH)
-                        )
+                    val sweepY = sweepYState.value
+                    val liveBass = AudioEngineBus.liveBassEnergy.coerceIn(0f, 1f)
+                    val beamY = sweepY * size.height
+                    val bandAlpha = if (chronosActive) {
+                        (0.18f + liveBass * 0.09f).coerceIn(0f, 0.34f)
+                    } else {
+                        (0.13f + liveBass * 0.08f).coerceIn(0f, 0.26f)
                     }
+
+                    // Luminous trailing CRT phosphor band gliding from top to bottom
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                secondaryBeamColor.copy(alpha = bandAlpha * 0.32f),
+                                beamColor.copy(alpha = bandAlpha * 0.78f),
+                                beamColor.copy(alpha = bandAlpha),
+                                Color.Transparent
+                            ),
+                            startY = beamY - trailH,
+                            endY = beamY + trailH * 0.22f
+                        ),
+                        topLeft = Offset(0f, beamY - trailH),
+                        size = Size(size.width, trailH * 1.22f)
+                    )
+                    // Razor-sharp CRT raster refresh scanline edge
+                    drawRect(
+                        color = beamColor.copy(alpha = (bandAlpha * 2.15f).coerceIn(0f, 0.52f)),
+                        topLeft = Offset(0f, beamY - coreLineH * 0.5f),
+                        size = Size(size.width, coreLineH)
+                    )
+                    // Hot phosphor center filament
+                    drawRect(
+                        color = BoneWhite.copy(alpha = (bandAlpha * 1.15f).coerceIn(0f, 0.28f)),
+                        topLeft = Offset(0f, beamY - hotLineH * 0.5f),
+                        size = Size(size.width, hotLineH)
+                    )
                     drawRect(brush = vignetteBrush)
                 }
             }

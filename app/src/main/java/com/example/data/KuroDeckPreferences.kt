@@ -92,12 +92,17 @@ class KuroDeckPreferences(private val context: Context) {
         val PLAY_STATS = stringSetPreferencesKey("track_play_stats_v1")
         val LAST_TRACK_ID = stringPreferencesKey("last_played_track_id")
         val LAST_POSITION_MS = longPreferencesKey("last_played_position_ms")
+        val EXCLUDED_FOLDERS = stringSetPreferencesKey("lib_excluded_folders_v1")
+        val MIN_TRACK_DURATION_SEC = intPreferencesKey("lib_min_track_duration_sec")
 
         fun deviceProfileKey(route: AudioOutputRoute) =
             stringPreferencesKey("device_profile_${route.id}")
 
         fun customLyricsKey(trackId: String) =
             stringPreferencesKey("track_lyrics_${trackId.hashCode()}")
+
+        fun lyricsOffsetKey(trackId: String) =
+            longPreferencesKey("track_lyrics_offset_${trackId.hashCode()}")
     }
 
     val dspConfigFlow: Flow<DspConfig> = context.kuroDeckDataStore.data.map { prefs ->
@@ -210,6 +215,21 @@ class KuroDeckPreferences(private val context: Context) {
 
     val lastPositionMsFlow: Flow<Long> = context.kuroDeckDataStore.data.map { prefs ->
         prefs[Keys.LAST_POSITION_MS] ?: 0L
+    }
+
+    val excludedFoldersFlow: Flow<Set<String>> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.EXCLUDED_FOLDERS] ?: emptySet()
+    }
+
+    val minTrackDurationSecFlow: Flow<Int> = context.kuroDeckDataStore.data.map { prefs ->
+        val explicit = prefs[Keys.MIN_TRACK_DURATION_SEC]
+        if (explicit != null) {
+            explicit.coerceIn(0, 300)
+        } else if (prefs[Keys.HIDE_SHORT_CLIPS] == true) {
+            30
+        } else {
+            0
+        }
     }
 
     suspend fun saveDspConfig(config: DspConfig) {
@@ -370,6 +390,52 @@ class KuroDeckPreferences(private val context: Context) {
 
     suspend fun loadCustomLyrics(trackId: String): String? {
         return context.kuroDeckDataStore.data.first()[Keys.customLyricsKey(trackId)]
+    }
+
+    suspend fun saveLyricsOffsetMs(trackId: String, offsetMs: Long) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.lyricsOffsetKey(trackId)] = offsetMs.coerceIn(-15_000L, 15_000L)
+        }
+    }
+
+    suspend fun loadLyricsOffsetMs(trackId: String): Long {
+        return context.kuroDeckDataStore.data.first()[Keys.lyricsOffsetKey(trackId)] ?: 0L
+    }
+
+    suspend fun saveExcludedFolders(folders: Set<String>) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.EXCLUDED_FOLDERS] = folders
+        }
+    }
+
+    suspend fun saveMinTrackDurationSec(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 300)
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.MIN_TRACK_DURATION_SEC] = clamped
+            prefs[Keys.HIDE_SHORT_CLIPS] = clamped >= 30
+        }
+    }
+
+    suspend fun addFavorites(trackIds: Collection<String>) {
+        context.kuroDeckDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_IDS]?.toMutableSet() ?: mutableSetOf()
+            current.addAll(trackIds)
+            prefs[Keys.FAVORITE_IDS] = current
+        }
+    }
+
+    suspend fun restoreFromBackup(payload: WalkmanBackupPayload) {
+        saveDspConfig(payload.dspConfig)
+        saveAppSettings(payload.appSettings)
+        saveThemeMode(payload.themeMode)
+        saveUserPlaylists(payload.playlists)
+        saveBookmarks(payload.bookmarks)
+        saveExcludedFolders(payload.excludedFolders)
+        saveMinTrackDurationSec(payload.minTrackDurationSec)
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.FAVORITE_IDS] = payload.favoriteIds
+            prefs[Keys.TAG_OVERRIDES] = payload.tagOverrides.values.map { serializeTagOverride(it) }.toSet()
+        }
     }
 
     suspend fun addImportedUris(uris: Collection<String>) {

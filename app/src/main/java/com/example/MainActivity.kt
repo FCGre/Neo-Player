@@ -112,6 +112,7 @@ import com.example.ui.components.cyberCutShape
 import com.example.ui.screens.CarHudOverlay
 import com.example.ui.screens.CrtScopeOverlay
 import com.example.ui.screens.DeckScreen
+import com.example.ui.screens.DeskStandByOverlay
 import com.example.ui.screens.DspConsoleScreen
 import com.example.ui.screens.ListeningStatsOverlay
 import com.example.ui.screens.QueueScreen
@@ -217,12 +218,14 @@ private fun NeoPlayerApp(
     var showScopeOverlay by rememberSaveable { mutableStateOf(false) }
     var showLyricsOverlay by rememberSaveable { mutableStateOf(false) }
     var showCarHudOverlay by rememberSaveable { mutableStateOf(false) }
+    var showDeskStandByOverlay by rememberSaveable { mutableStateOf(false) }
     var showStatsOverlay by rememberSaveable { mutableStateOf(false) }
     var showSettingsOverlay by rememberSaveable { mutableStateOf(false) }
     var showAbBookmarksDialog by rememberSaveable { mutableStateOf(false) }
     var showSleepDialog by rememberSaveable { mutableStateOf(false) }
     var showSpeedDialog by rememberSaveable { mutableStateOf(false) }
     var pendingLrcTrackId by remember { mutableStateOf<String?>(null) }
+    var pendingExportPlaylistId by remember { mutableStateOf<String?>(null) }
     var editingTagsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var pickedTagCoverUri by remember { mutableStateOf<String?>(null) }
 
@@ -231,6 +234,7 @@ private fun NeoPlayerApp(
             !showScopeOverlay &&
             !showLyricsOverlay &&
             !showCarHudOverlay &&
+            !showDeskStandByOverlay &&
             !showStatsOverlay &&
             !showSettingsOverlay
     ) {
@@ -341,6 +345,58 @@ private fun NeoPlayerApp(
         autoEqImportLauncher.launch(arrayOf("text/plain", "text/*", "*/*"))
     }
 
+    val m3u8ImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importM3u8FromUri(uri)
+        }
+    }
+
+    val m3u8ExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        val plId = pendingExportPlaylistId
+        if (uri != null && plId != null) {
+            viewModel.exportPlaylistToM3u8Uri(plId, uri)
+        }
+        pendingExportPlaylistId = null
+    }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportFullBackupToUri(uri)
+        }
+    }
+
+    val backupRestoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.restoreFullBackupFromUri(uri)
+        }
+    }
+
+    val launchM3u8Import = {
+        m3u8ImportLauncher.launch(arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/*", "*/*"))
+    }
+
+    val launchM3u8Export: (com.example.model.UserPlaylist) -> Unit = { playlist ->
+        pendingExportPlaylistId = playlist.id
+        val safeName = playlist.name.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "walkman_playlist" }
+        m3u8ExportLauncher.launch("$safeName.m3u8")
+    }
+
+    val launchBackupExport = {
+        backupExportLauncher.launch("walkman_backup_v120.json")
+    }
+
+    val launchBackupRestore = {
+        backupRestoreLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+    }
+
     KuroDeckTheme(
         themeMode = uiState.themeMode,
         dynamicColors = uiState.dynamicPalette
@@ -363,12 +419,31 @@ private fun NeoPlayerApp(
             animationSpec = tween(200),
             label = "backdrop_blur_radius"
         )
-        val rootBackdropBrush = remember(dspConfig.chronosActive) {
+        val rootBackdropBrush = remember(
+            dspConfig.chronosActive,
+            uiState.themeMode,
+            KatanaCrimson,
+            CyberYellow,
+            NeonCyan,
+            ChassisDark,
+            VoidBlack
+        ) {
+            val isAmoled = uiState.themeMode == com.example.model.NeoThemeMode.AMOLED_VOID
+            val topGlow = when {
+                dspConfig.chronosActive -> KatanaCrimson.copy(alpha = if (isAmoled) 0.14f else 0.24f)
+                isAmoled -> CyberYellow.copy(alpha = 0.08f)
+                else -> CyberYellow.copy(alpha = 0.18f)
+            }
+            val midGlow = when {
+                dspConfig.chronosActive -> CyberYellow.copy(alpha = 0.06f)
+                isAmoled -> VoidBlack
+                else -> NeonCyan.copy(alpha = 0.07f)
+            }
             Brush.verticalGradient(
                 colors = listOf(
-                    if (dspConfig.chronosActive) KatanaCrimson.copy(alpha = 0.22f) else KatanaCrimson.copy(alpha = 0.14f),
-                    CyberYellow.copy(alpha = 0.05f),
-                    VoidBlack,
+                    topGlow,
+                    midGlow,
+                    if (isAmoled) VoidBlack else ChassisDark.copy(alpha = 0.48f),
                     VoidBlack
                 )
             )
@@ -443,6 +518,7 @@ private fun NeoPlayerApp(
                                 onOpenLyrics = { showLyricsOverlay = true },
                                 onOpenAbBookmarks = { showAbBookmarksDialog = true },
                                 onOpenCarHud = { showCarHudOverlay = true },
+                                onOpenDeskStandBy = { showDeskStandByOverlay = true },
                                 onOpenStats = { showStatsOverlay = true },
                                 onOpenSleepTimer = { showSleepDialog = true },
                                 onOpenSpeedPicker = { showSpeedDialog = true },
@@ -452,6 +528,8 @@ private fun NeoPlayerApp(
                                     editingTagsTrack = track
                                 },
                                 onImportAutoEq = launchAutoEqPicker,
+                                onImportM3u8 = launchM3u8Import,
+                                onExportPlaylistM3u8 = launchM3u8Export,
                                 onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
                                 onRequestStorageOrRescan = requestStorageOrRescan,
                                 onImportFiles = launchAudioPicker,
@@ -516,6 +594,7 @@ private fun NeoPlayerApp(
                                 onOpenLyrics = { showLyricsOverlay = true },
                                 onOpenAbBookmarks = { showAbBookmarksDialog = true },
                                 onOpenCarHud = { showCarHudOverlay = true },
+                                onOpenDeskStandBy = { showDeskStandByOverlay = true },
                                 onOpenStats = { showStatsOverlay = true },
                                 onOpenSleepTimer = { showSleepDialog = true },
                                 onOpenSpeedPicker = { showSpeedDialog = true },
@@ -525,6 +604,8 @@ private fun NeoPlayerApp(
                                     editingTagsTrack = track
                                 },
                                 onImportAutoEq = launchAutoEqPicker,
+                                onImportM3u8 = launchM3u8Import,
+                                onExportPlaylistM3u8 = launchM3u8Export,
                                 onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
                                 onRequestStorageOrRescan = requestStorageOrRescan,
                                 onImportFiles = launchAudioPicker,
@@ -556,7 +637,7 @@ private fun NeoPlayerApp(
                 }
             }
 
-            if (uiState.crtScanlinesEnabled && hardwareProfile.enableCrtScanlines) {
+            if (uiState.crtScanlinesEnabled) {
                 CrtScanlineOverlay(
                     chronosActive = dspConfig.chronosActive,
                     playbackSpeed = dspConfig.playbackSpeed
@@ -590,7 +671,12 @@ private fun NeoPlayerApp(
                     track = uiState.currentTrack,
                     lyrics = uiState.activeLyrics,
                     positionMsFlow = viewModel.playbackPositionMs,
+                    lyricsOffsetMs = uiState.lyricsOffsetMs,
+                    isFetchingOnline = uiState.isFetchingOnlineLyrics,
                     onSeekTo = viewModel::seekTo,
+                    onFetchOnlineClick = viewModel::fetchOnlineLyricsForCurrentTrack,
+                    onAdjustOffset = viewModel::adjustLyricsOffset,
+                    onResetOffset = viewModel::resetLyricsOffset,
                     onImportLrcClick = { launchLrcPicker(uiState.currentTrack?.id) },
                     onDismiss = { showLyricsOverlay = false }
                 )
@@ -615,6 +701,26 @@ private fun NeoPlayerApp(
                     onToggleFavorite = viewModel::toggleFavorite,
                     onStepFineVolume = viewModel::stepFineVolume,
                     onDismiss = { showCarHudOverlay = false }
+                )
+            }
+
+            // Full-Screen Desk / StandBy Retro Tape Deck & Bedside Clock Mode
+            AnimatedVisibility(
+                visible = showDeskStandByOverlay,
+                enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.97f),
+                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.97f)
+            ) {
+                DeskStandByOverlay(
+                    track = uiState.currentTrack,
+                    isPlaying = uiState.isPlaying,
+                    chronosActive = dspConfig.chronosActive,
+                    playbackSpeed = dspConfig.playbackSpeed,
+                    positionMsFlow = viewModel.playbackPositionMs,
+                    durationMs = uiState.durationMs.takeIf { it > 0L } ?: (uiState.currentTrack?.durationMs ?: 1000L),
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onDismiss = { showDeskStandByOverlay = false }
                 )
             }
 
@@ -660,6 +766,9 @@ private fun NeoPlayerApp(
                     visualizerPeakHold = uiState.visualizerPeakHold,
                     visualizerSensitivity = uiState.visualizerSensitivity,
                     hideShortClips = uiState.hideShortClips,
+                    minTrackDurationSec = uiState.minTrackDurationSec,
+                    excludedFolders = uiState.excludedFolders,
+                    allDiscoveredFolders = uiState.allDiscoveredFolders,
                     seekStepSeconds = uiState.seekStepSeconds,
                     hardwareProfile = hardwareProfile,
                     activeOutputRoute = uiState.activeOutputRoute,
@@ -693,6 +802,10 @@ private fun NeoPlayerApp(
                     onSelectVisualizerSensitivity = viewModel::setVisualizerSensitivity,
                     onSetSleepTimer = viewModel::setSleepTimerMinutes,
                     onToggleHideShortClips = viewModel::toggleHideShortClips,
+                    onSelectMinTrackDurationSec = viewModel::setMinTrackDurationSec,
+                    onToggleExcludedFolder = viewModel::toggleExcludedFolder,
+                    onExportBackup = launchBackupExport,
+                    onRestoreBackup = launchBackupRestore,
                     onRescanLibrary = requestStorageOrRescan,
                     onImportFiles = launchAudioPicker,
                     onScanFolder = { folderScanLauncher.launch(null) },
@@ -872,12 +985,15 @@ private fun NeoTabContent(
     onOpenLyrics: () -> Unit,
     onOpenAbBookmarks: () -> Unit,
     onOpenCarHud: () -> Unit,
+    onOpenDeskStandBy: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSpeedPicker: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditTrackTags: (AudioTrack) -> Unit,
     onImportAutoEq: () -> Unit,
+    onImportM3u8: () -> Unit,
+    onExportPlaylistM3u8: (com.example.model.UserPlaylist) -> Unit,
     onAttachLrcForTrack: (AudioTrack) -> Unit,
     onRequestStorageOrRescan: () -> Unit,
     onImportFiles: () -> Unit,
@@ -932,9 +1048,12 @@ private fun NeoTabContent(
                     onOpenLyrics = onOpenLyrics,
                     onOpenAbBookmarks = onOpenAbBookmarks,
                     onOpenCarHud = onOpenCarHud,
+                    onOpenDeskStandBy = onOpenDeskStandBy,
                     onOpenStats = onOpenStats,
                     onOpenSleepTimer = onOpenSleepTimer,
                     onOpenSettings = onOpenSettings,
+                    onCycleAbLoop = viewModel::cycleAbLoopAtCurrentPosition,
+                    onClearAbLoop = viewModel::clearAbLoop,
                     seekStepSeconds = uiState.seekStepSeconds,
                     onSeekBySeconds = viewModel::seekBySeconds,
                     onRequestStoragePermission = onRequestStorageOrRescan,
@@ -968,6 +1087,11 @@ private fun NeoTabContent(
                 onDeletePlaylist = viewModel::deletePlaylist,
                 onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
                 onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                onAddTracksToQueue = viewModel::addTracksToQueue,
+                onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
+                onFavoriteTracks = viewModel::favoriteTracks,
+                onImportM3u8Click = onImportM3u8,
+                onExportPlaylistM3u8 = onExportPlaylistM3u8,
                 onAttachLrcForTrack = onAttachLrcForTrack,
                 onEditTrackTags = onEditTrackTags,
                 onOpenStats = onOpenStats,

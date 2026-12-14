@@ -178,11 +178,12 @@ fun HoloCassetteArtwork(
         label = "frame_color"
     )
     val shape = remember { cyberCutShape(16.dp) }
-    val vignetteBrush = remember {
+    val vignetteAccent = if (chronosActive) KatanaCrimson else NeonCyan
+    val vignetteBrush = remember(VoidBlack, CyberYellow, vignetteAccent) {
         Brush.verticalGradient(
             0f to VoidBlack.copy(alpha = 0.50f),
             0.34f to CyberYellow.copy(alpha = 0.06f),
-            0.68f to KatanaCrimson.copy(alpha = 0.12f),
+            0.68f to vignetteAccent.copy(alpha = 0.12f),
             1f to VoidBlack.copy(alpha = 0.78f)
         )
     }
@@ -275,13 +276,15 @@ fun HoloCassetteArtwork(
         val spindleSize = if (compactArt) 15.dp else 18.dp
         val footerHeight = if (compactArt) 30.dp else 36.dp
 
-        // Classic crisp slide + subtle scale track change transition (matching previous version)
+        // Crisp, zero-jank GPU slide + fade track transition (512px RAM-cached Coil request, no crossfade fight)
         AnimatedContent(
             targetState = (track?.id ?: "empty") to track?.artworkUri,
             transitionSpec = {
                 val dir = if (direction >= 0) 1 else -1
-                (slideInHorizontally(tween(240)) { it / 3 * dir } + fadeIn(tween(220)) + scaleIn(tween(240), 0.94f)) togetherWith
-                    (slideOutHorizontally(tween(200)) { -it / 3 * dir } + fadeOut(tween(180)) + scaleOut(tween(200), 0.95f))
+                (slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { (it * 0.28f * dir).toInt() } +
+                    fadeIn(tween(180, easing = FastOutSlowInEasing))) togetherWith
+                    (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -(it * 0.28f * dir).toInt() } +
+                        fadeOut(tween(150, easing = FastOutSlowInEasing)))
             },
             label = "artwork_kinetic_slide"
         ) { target ->
@@ -291,7 +294,8 @@ fun HoloCassetteArtwork(
                 val req = remember(targetArtworkUri) {
                     ImageRequest.Builder(ctx)
                         .data(targetArtworkUri)
-                        .size(720)
+                        .size(512)
+                        .crossfade(false)
                         .build()
                 }
                 AsyncImage(

@@ -86,6 +86,8 @@ data class KuroDeckUiState(
     val dynamicPalette: ExtractedNeonColors? = null,
     val activeOutputRoute: AudioOutputRoute = AudioOutputRoute.SPEAKER,
     val activeLyrics: List<LyricLine> = emptyList(),
+    val lyricsOffsetMs: Long = 0L,
+    val isFetchingOnlineLyrics: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val hapticStrength: com.example.ui.components.HapticStrength = com.example.ui.components.HapticStrength.MEDIUM,
     val mechanicalSfxEnabled: Boolean = true,
@@ -99,6 +101,9 @@ data class KuroDeckUiState(
     val visualizerPeakHold: Boolean = true,
     val visualizerSensitivity: Float = 1.0f,
     val hideShortClips: Boolean = false,
+    val minTrackDurationSec: Int = 0,
+    val excludedFolders: Set<String> = emptySet(),
+    val allDiscoveredFolders: List<String> = emptyList(),
     val seekStepSeconds: Int = 10,
     val loopPointAMs: Long? = null,
     val loopPointBMs: Long? = null,
@@ -384,6 +389,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val savedBookmarks = prefs.bookmarksFlow.first()
             val savedPlayStats = prefs.playStatsFlow.first()
             val savedTagOverrides = prefs.tagOverridesFlow.first()
+            val savedExcludedFolders = prefs.excludedFoldersFlow.first()
+            val savedMinDurationSec = prefs.minTrackDurationSecFlow.first()
             val activeRoute = deviceProfiler.currentRoute.value
             val effectiveDsp = if (savedDsp.autoDeviceProfiles) {
                 prefs.loadDeviceProfile(activeRoute, savedDsp) ?: savedDsp
@@ -411,7 +418,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     lossyHeadroomGuard = savedAppSettings.lossyHeadroomGuard,
                     visualizerPeakHold = savedAppSettings.visualizerPeakHold,
                     visualizerSensitivity = savedAppSettings.visualizerSensitivity,
-                    hideShortClips = savedAppSettings.hideShortClips,
+                    hideShortClips = savedMinDurationSec >= 30 || savedAppSettings.hideShortClips,
+                    minTrackDurationSec = savedMinDurationSec,
+                    excludedFolders = savedExcludedFolders,
                     seekStepSeconds = savedAppSettings.seekStepSeconds,
                     bookmarks = savedBookmarks,
                     playStats = savedPlayStats,
@@ -430,16 +439,19 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 val savedFavs = prefs.favoriteIdsFlow.first()
                 val lastId = prefs.lastTrackIdFlow.first()
                 val lastPos = prefs.lastPositionMsFlow.first()
-                val filteredCache = if (savedAppSettings.hideShortClips) {
-                    cachedTracks.filter { it.durationMs >= 30_000L }
-                } else {
-                    cachedTracks
+                val minDurMs = savedMinDurationSec * 1000L
+                val cachedFolders = cachedTracks.map { it.folderName }.filter { it.isNotBlank() }.distinct().sorted()
+                val filteredCache = cachedTracks.filter { t ->
+                    (minDurMs <= 0L || t.durationMs >= minDurMs) && t.folderName !in savedExcludedFolders
                 }
                 val patched = filteredCache.map { t ->
                     applyTagOverride(
                         track = t.copy(isFavorite = t.id in savedFavs),
                         override = savedTagOverrides[t.id]
                     )
+                }
+                if (cachedFolders.isNotEmpty()) {
+                    _uiState.update { it.copy(allDiscoveredFolders = cachedFolders) }
                 }
                 if (patched.isNotEmpty()) {
                     loadedFromCache = true
@@ -676,7 +688,40 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleHideShortClips() {
-        updateAppSettings(rescanLibraryAfter = true) { it.copy(hideShortClips = !it.hideShortClips) }
+        val nextSec = if (_uiState.value.minTrackDurationSec >= 30 || _uiState.value.hideShortClips) 0 else 30
+        setMinTrackDurationSec(nextSec)
+    }
+
+    fun setMinTrackDurationSec(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 300)
+        _uiState.update {
+            it.copy(
+                minTrackDurationSec = clamped,
+                hideShortClips = clamped >= 30,
+                statusBanner = if (clamped == 0) "MIN DURATION FILTER // OFF" else "HIDING TRACKS UNDER ${clamped}S"
+            )
+        }
+        AudioEngineBus.hideShortClips = clamped >= 30
+        viewModelScope.launch {
+            prefs.saveMinTrackDurationSec(clamped)
+            refreshDeviceLibrary()
+        }
+    }
+
+    fun toggleExcludedFolder(folderName: String) {
+        val next = _uiState.value.excludedFolders.toMutableSet()
+        val removed = !next.add(folderName)
+        if (removed) next.remove(folderName)
+        _uiState.update {
+            it.copy(
+                excludedFolders = next,
+                statusBanner = if (removed) "FOLDER RESTORED // ${folderName.uppercase()}" else "FOLDER HIDDEN // ${folderName.uppercase()}"
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveExcludedFolders(next)
+            refreshDeviceLibrary()
+        }
     }
 
     fun setSeekStepSeconds(seconds: Int) {
@@ -720,7 +765,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val savedUriStrings = prefs.importedUrisFlow.first()
             val lastSavedTrackId = prefs.lastTrackIdFlow.first()
             val lastSavedPositionMs = prefs.lastPositionMsFlow.first()
-            val hideShort = _uiState.value.hideShortClips
+            val excludedFolders = _uiState.value.excludedFolders
+            val minDurationMs = (_uiState.value.minTrackDurationSec.takeIf { it > 0 }
+                ?: if (_uiState.value.hideShortClips) 30 else 0) * 1000L
 
             val fastScan = if (hasPerm) {
                 MediaStoreAudioLoader.loadDeviceAudioFast(context)
@@ -737,10 +784,18 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
             val existingCueTracks = _uiState.value.tracks.filter { it.isCueChapter }
             val overrides = _uiState.value.tagOverrides
-            val rawMerged = (existingCueTracks + fastScan.tracks + importedTracks)
+            val allDistinct = (existingCueTracks + fastScan.tracks + importedTracks)
                 .distinctBy { if (it.isCueChapter) it.id else it.uri }
-                .let { list ->
-                    if (hideShort) list.filter { it.durationMs >= 30_000L } else list
+
+            val discoveredFolders = (allDistinct.map { it.folderName } + excludedFolders)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+
+            val rawMerged = allDistinct
+                .filter { track ->
+                    (minDurationMs <= 0L || track.durationMs >= minDurationMs) &&
+                        track.folderName !in excludedFolders
                 }
                 .map { track ->
                     applyTagOverride(
@@ -813,6 +868,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             _uiState.update {
                 it.copy(
                     tracks = merged,
+                    allDiscoveredFolders = discoveredFolders,
                     queueTrackIds = nextQueueIds,
                     queueTracks = resolvedQueue,
                     currentTrackId = activeTrack?.id,
@@ -894,9 +950,15 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun refreshActiveTrackAssets(track: AudioTrack) {
+        // Pre-warm next & previous track covers into Coil memory cache so track skips decode in 0ms!
+        prewarmAdjacentArtwork(track)
+
+        // Defer heavy background asset extraction by 220ms so the cassette slide & skip button
+        // animations run at locked 60-120fps on frame 0 with zero disk/CPU contention.
         if (_uiState.value.themeMode == NeoThemeMode.DYNAMIC_COVER) {
             paletteJob?.cancel()
             paletteJob = viewModelScope.launch {
+                delay(220L)
                 val extracted = DynamicPaletteExtractor.extractFromTrack(
                     context = getApplication(),
                     artworkUri = track.artworkUri,
@@ -914,6 +976,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         if (RealWaveformExtractor.getCached(track.uri) == null) {
             waveformJob?.cancel()
             waveformJob = viewModelScope.launch {
+                delay(240L)
                 val peaks = RealWaveformExtractor.extractOrGet(
                     context = getApplication(),
                     uriString = track.uri,
@@ -938,17 +1001,47 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun prewarmAdjacentArtwork(current: AudioTrack) {
+        val queue = _uiState.value.queueTracks
+        if (queue.size < 2) return
+        val idx = queue.indexOfFirst { it.id == current.id }
+        if (idx < 0) return
+        val ctx = getApplication<Application>()
+        val loader = coil.Coil.imageLoader(ctx)
+        val neighbors = listOf(
+            queue[(idx + 1) % queue.size],
+            queue[(idx - 1 + queue.size) % queue.size]
+        )
+        neighbors.forEach { neighbor ->
+            val uri = neighbor.artworkUri ?: return@forEach
+            val req = coil.request.ImageRequest.Builder(ctx)
+                .data(uri)
+                .size(512)
+                .allowHardware(true)
+                .build()
+            loader.enqueue(req)
+        }
+    }
+
     private fun refreshLyricsOnly(track: AudioTrack) {
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
+            delay(180L)
             val customRaw = prefs.loadCustomLyrics(track.id)
+            val savedOffset = prefs.loadLyricsOffsetMs(track.id)
             val rawLyrics = customRaw ?: track.embeddedLyrics
             val parsed = if (!rawLyrics.isNullOrBlank()) {
                 withContext(Dispatchers.Default) { LrcLyricsParser.parse(rawLyrics) }
             } else {
                 emptyList()
             }
-            _uiState.update { it.copy(activeLyrics = parsed) }
+            _uiState.update {
+                it.copy(
+                    activeLyrics = parsed,
+                    lyricsOffsetMs = savedOffset,
+                    isFetchingOnlineLyrics = false
+                )
+            }
         }
     }
 
@@ -1277,6 +1370,254 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             } else {
                 _uiState.update { it.copy(statusBanner = "LRC ATTACHED TO TRACK") }
             }
+        }
+    }
+
+    fun fetchOnlineLyricsForCurrentTrack() {
+        val track = _uiState.value.currentTrack ?: return
+        if (_uiState.value.isFetchingOnlineLyrics) return
+        _uiState.update {
+            it.copy(
+                isFetchingOnlineLyrics = true,
+                statusBanner = "QUERYING LRCLIB // ${track.title.uppercase()}"
+            )
+        }
+        viewModelScope.launch {
+            val fetched = com.example.data.LrcLibOnlineFetcher.fetchLyrics(track)
+            if (fetched == null) {
+                _uiState.update {
+                    it.copy(
+                        isFetchingOnlineLyrics = false,
+                        statusBanner = "NO ONLINE LYRICS FOUND ON LRCLIB"
+                    )
+                }
+                return@launch
+            }
+            prefs.saveCustomLyrics(track.id, fetched.rawLrc)
+            val parsed = withContext(Dispatchers.Default) { LrcLyricsParser.parse(fetched.rawLrc) }
+            if (_uiState.value.currentTrackId == track.id) {
+                _uiState.update {
+                    it.copy(
+                        activeLyrics = parsed,
+                        isFetchingOnlineLyrics = false,
+                        statusBanner = "${fetched.sourceLabel} // ${parsed.size} LINES CACHED"
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(isFetchingOnlineLyrics = false) }
+            }
+        }
+    }
+
+    fun adjustLyricsOffset(deltaMs: Long) {
+        val trackId = _uiState.value.currentTrackId ?: return
+        val next = (_uiState.value.lyricsOffsetMs + deltaMs).coerceIn(-15_000L, 15_000L)
+        _uiState.update { it.copy(lyricsOffsetMs = next) }
+        viewModelScope.launch { prefs.saveLyricsOffsetMs(trackId, next) }
+    }
+
+    fun resetLyricsOffset() {
+        val trackId = _uiState.value.currentTrackId ?: return
+        _uiState.update { it.copy(lyricsOffsetMs = 0L) }
+        viewModelScope.launch { prefs.saveLyricsOffsetMs(trackId, 0L) }
+    }
+
+    // --- Batch Multi-Select Operations (Vault Pro Library Management) ---
+
+    fun addTracksToQueue(tracksToAdd: List<AudioTrack>) {
+        if (tracksToAdd.isEmpty()) return
+        val state = _uiState.value
+        val currentQueue = state.queueTrackIds.ifEmpty { state.tracks.map { it.id } }.toMutableList()
+        val existingSet = currentQueue.toHashSet()
+        var addedCount = 0
+        tracksToAdd.forEach { tr ->
+            if (existingSet.add(tr.id)) {
+                currentQueue.add(tr.id)
+                queueWindow.applyAppend(mediaController, tr)
+                addedCount++
+            }
+        }
+        _uiState.update {
+            it.copy(
+                queueTrackIds = currentQueue,
+                queueTracks = resolveQueueTracks(it.tracks, currentQueue),
+                statusBanner = if (addedCount > 0) "QUEUED +$addedCount TRACK(S)" else "ALL SELECTED TRACKS ALREADY IN QUEUE"
+            )
+        }
+    }
+
+    fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        val updated = _uiState.value.playlists.map { pl ->
+            if (pl.id == playlistId) {
+                val mergedIds = (pl.trackIds + trackIds).distinct()
+                pl.copy(trackIds = mergedIds)
+            } else pl
+        }
+        val plName = updated.firstOrNull { it.id == playlistId }?.name?.uppercase() ?: "PLAYLIST"
+        _uiState.update {
+            it.copy(
+                playlists = updated,
+                statusBanner = "ADDED ${trackIds.size} TRACK(S) TO $plName"
+            )
+        }
+        viewModelScope.launch { prefs.saveUserPlaylists(updated) }
+    }
+
+    fun favoriteTracks(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        val idSet = trackIds.toSet()
+        viewModelScope.launch {
+            prefs.addFavorites(idSet)
+            _uiState.update { state ->
+                val updatedTracks = state.tracks.map { t ->
+                    if (t.id in idSet) t.copy(isFavorite = true) else t
+                }
+                state.copy(
+                    tracks = updatedTracks,
+                    queueTracks = resolveQueueTracks(updatedTracks, state.queueTrackIds),
+                    currentTrack = updatedTracks.firstOrNull { it.id == state.currentTrackId }
+                        ?: updatedTracks.firstOrNull(),
+                    statusBanner = "MARKED ${idSet.size} TRACK(S) AS FAVORITE"
+                )
+            }
+        }
+    }
+
+    // --- M3U8 Playlist Import/Export & Full JSON Backup/Restore ---
+
+    fun exportPlaylistToM3u8Uri(playlistId: String, destinationUri: Uri) {
+        val state = _uiState.value
+        val pl = state.playlists.firstOrNull { it.id == playlistId } ?: return
+        val byId = state.tracks.associateBy { it.id }
+        val plTracks = pl.trackIds.mapNotNull { byId[it] }
+        val m3u8Text = com.example.data.M3u8PlaylistCodec.encode(pl.name, plTracks)
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(destinationUri)
+                        ?.bufferedWriter(Charsets.UTF_8)
+                        ?.use { it.write(m3u8Text) }
+                    true
+                }.getOrDefault(false)
+            }
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (ok) "EXPORTED ${pl.name.uppercase()}.M3U8 (${plTracks.size})" else "M3U8 EXPORT FAILED"
+                )
+            }
+        }
+    }
+
+    fun importM3u8FromUri(sourceUri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val raw = withContext(Dispatchers.IO) {
+                LocalLibraryScanner.readTextFromUri(ctx, sourceUri)
+            }
+            if (raw.isNullOrBlank()) {
+                _uiState.update { it.copy(statusBanner = "FAILED TO READ .M3U8 FILE") }
+                return@launch
+            }
+            val fallbackName = sourceUri.lastPathSegment ?: "IMPORTED M3U8"
+            val result = withContext(Dispatchers.Default) {
+                com.example.data.M3u8PlaylistCodec.decodeAndMatch(raw, fallbackName, _uiState.value.tracks)
+            }
+            val newPl = UserPlaylist(
+                id = "pl_${UUID.randomUUID().toString().take(8)}",
+                name = result.playlistName,
+                trackIds = result.matchedTrackIds
+            )
+            val updated = (_uiState.value.playlists + newPl).sortedBy { it.name.lowercase() }
+            _uiState.update {
+                it.copy(
+                    playlists = updated,
+                    statusBanner = "IMPORTED ${result.playlistName.uppercase()} (${result.matchedTrackIds.size}/${result.totalEntries} MATCHED)"
+                )
+            }
+            prefs.saveUserPlaylists(updated)
+        }
+    }
+
+    fun exportFullBackupToUri(destinationUri: Uri) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val payload = com.example.data.WalkmanBackupPayload(
+                dspConfig = AudioEngineBus.currentConfigSnapshot,
+                themeMode = state.themeMode,
+                appSettings = currentAppSettings(),
+                favoriteIds = prefs.favoriteIdsFlow.first(),
+                playlists = state.playlists,
+                bookmarks = state.bookmarks,
+                tagOverrides = state.tagOverrides,
+                excludedFolders = state.excludedFolders,
+                minTrackDurationSec = state.minTrackDurationSec
+            )
+            val json = withContext(Dispatchers.Default) {
+                com.example.data.WalkmanBackupManager.serialize(payload)
+            }
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(destinationUri)
+                        ?.bufferedWriter(Charsets.UTF_8)
+                        ?.use { it.write(json) }
+                    true
+                }.getOrDefault(false)
+            }
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (ok) "WALKMAN BACKUP SAVED (${state.playlists.size} PLAYLISTS)" else "BACKUP EXPORT FAILED"
+                )
+            }
+        }
+    }
+
+    fun restoreFullBackupFromUri(sourceUri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val raw = withContext(Dispatchers.IO) {
+                LocalLibraryScanner.readTextFromUri(ctx, sourceUri)
+            }
+            val payload = if (!raw.isNullOrBlank()) {
+                withContext(Dispatchers.Default) { com.example.data.WalkmanBackupManager.deserialize(raw) }
+            } else null
+
+            if (payload == null) {
+                _uiState.update { it.copy(statusBanner = "INVALID WALKMAN BACKUP FILE") }
+                return@launch
+            }
+
+            prefs.restoreFromBackup(payload)
+            syncAppSettingsToBus(payload.appSettings)
+            AudioEngineBus.setDspConfig(payload.dspConfig)
+            applyPlaybackParameters(payload.dspConfig)
+
+            _uiState.update {
+                it.copy(
+                    themeMode = payload.themeMode,
+                    playlists = payload.playlists,
+                    bookmarks = payload.bookmarks,
+                    tagOverrides = payload.tagOverrides,
+                    excludedFolders = payload.excludedFolders,
+                    minTrackDurationSec = payload.minTrackDurationSec,
+                    hideShortClips = payload.minTrackDurationSec >= 30 || payload.appSettings.hideShortClips,
+                    hapticsEnabled = payload.appSettings.hapticStrength != com.example.ui.components.HapticStrength.OFF,
+                    hapticStrength = payload.appSettings.hapticStrength,
+                    mechanicalSfxEnabled = payload.appSettings.mechanicalSfxEnabled,
+                    crtScanlinesEnabled = payload.appSettings.crtScanlinesEnabled,
+                    keepScreenOn = payload.appSettings.keepScreenOn,
+                    pauseOnHeadsetDisconnect = payload.appSettings.pauseOnHeadsetDisconnect,
+                    autoResumeOnHeadsetConnect = payload.appSettings.autoResumeOnHeadsetConnect,
+                    resumeLastPosition = payload.appSettings.resumeLastPosition,
+                    hardwareOffloadEnabled = payload.appSettings.hardwareOffloadEnabled,
+                    lossyHeadroomGuard = payload.appSettings.lossyHeadroomGuard,
+                    visualizerPeakHold = payload.appSettings.visualizerPeakHold,
+                    visualizerSensitivity = payload.appSettings.visualizerSensitivity,
+                    seekStepSeconds = payload.appSettings.seekStepSeconds,
+                    statusBanner = "BACKUP RESTORED // ${payload.playlists.size} PLAYLISTS & DSP"
+                )
+            }
+            refreshDeviceLibrary(silentBackground = true)
         }
     }
 
@@ -1905,6 +2246,35 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun clearAbLoop() {
         _uiState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
+    }
+
+    /**
+     * One-tap A-B loop state machine directly from the Deck waveform:
+     * Tap 1 (none) -> Mark A; Tap 2 (A set) -> Mark B & start looping; Tap 3 (A-B active) -> Clear.
+     */
+    fun cycleAbLoopAtCurrentPosition() {
+        WalkmanSfxEngine.switchClick()
+        val state = _uiState.value
+        when {
+            state.loopPointAMs == null -> {
+                setLoopPointA()
+                _uiState.update { it.copy(statusBanner = "A-B LOOP // POINT A LOCKED") }
+            }
+            state.loopPointBMs == null -> {
+                val pos = _playbackPositionMs.value
+                if (pos > state.loopPointAMs + 300L) {
+                    setLoopPointB()
+                    _uiState.update { it.copy(statusBanner = "A-B LOOP // ACTIVE") }
+                } else {
+                    clearAbLoop()
+                    _uiState.update { it.copy(statusBanner = "A-B LOOP CLEARED") }
+                }
+            }
+            else -> {
+                clearAbLoop()
+                _uiState.update { it.copy(statusBanner = "A-B LOOP CLEARED") }
+            }
+        }
     }
 
     fun addBookmarkAtCurrentPosition(customLabel: String? = null) {

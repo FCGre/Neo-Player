@@ -7,6 +7,8 @@ import com.example.audio.AudioEngineBus
 import com.example.audio.BiquadFilter
 import com.example.audio.CyberDspAudioProcessor
 import com.example.audio.RealTimeFft
+import com.example.data.LrcLibOnlineFetcher
+import com.example.data.M3u8PlaylistCodec
 import com.example.data.TrackTagOverrideHelper
 import com.example.model.AudioTrack
 import com.example.model.DspConfig
@@ -233,5 +235,41 @@ class AudioEngineAndQueueTest {
         assertEquals("2026", applied.year)
         assertNull("Clear artwork sentinel must clear artworkUri", applied.artworkUri)
         assertFalse(applied.title == original.title)
+    }
+
+    @Test
+    fun m3u8PlaylistCodec_encodesAndMatchesByUriStemAndExtInf() {
+        val t1 = sampleTrack(id = "10", title = "Neon Drive", artist = "Kuro")
+        val t2 = sampleTrack(id = "20", title = "Tape Echo", artist = "Shiori")
+        val library = listOf(t1, t2)
+
+        val encoded = M3u8PlaylistCodec.encode("Night Mix", library)
+        assertTrue(encoded.startsWith("#EXTM3U"))
+        assertTrue(encoded.contains("#PLAYLIST:Night Mix"))
+        assertTrue(encoded.contains("Kuro - Neon Drive"))
+
+        val roundTrip = M3u8PlaylistCodec.decodeAndMatch(encoded, "fallback.m3u8", library)
+        assertEquals("Night Mix", roundTrip.playlistName)
+        assertEquals(listOf("10", "20"), roundTrip.matchedTrackIds)
+        assertEquals(2, roundTrip.totalEntries)
+
+        // External player M3U8 referencing local paths & #EXTINF metadata
+        val externalM3u = """
+            #EXTM3U
+            #EXTINF:215,Shiori - Tape Echo
+            /storage/emulated/0/Music/unknown_file_name.flac
+            /Music/Neon Drive.flac
+        """.trimIndent()
+        val imported = M3u8PlaylistCodec.decodeAndMatch(externalM3u, "RoadTrip.m3u8", library)
+        assertEquals("RoadTrip", imported.playlistName)
+        assertEquals(listOf("20", "10"), imported.matchedTrackIds)
+        assertEquals(2, imported.totalEntries)
+    }
+
+    @Test
+    fun lrcLibOnlineFetcher_sanitizesExtensionsAndTagNoise() {
+        assertEquals("Midnight City", LrcLibOnlineFetcher.sanitizeQueryPart("Midnight City (Official Video).flac"))
+        assertEquals("Blade Runner", LrcLibOnlineFetcher.sanitizeQueryPart("Blade Runner [2024 Remastered]"))
+        assertEquals("Analog Pulse", LrcLibOnlineFetcher.sanitizeQueryPart("Analog Pulse.mp3"))
     }
 }

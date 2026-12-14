@@ -13,9 +13,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Shuffle
@@ -60,20 +65,29 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.LinearEasing
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.example.R
@@ -92,7 +106,9 @@ import com.example.ui.components.DualStereoVuBar
 import com.example.ui.components.HoloCassetteArtwork
 import com.example.ui.components.PixelLedSpectrumVisualizer
 import com.example.ui.components.TacticalWaveformScrubber
+import com.example.ui.components.formatTimecode
 import com.example.ui.components.rememberCyberHaptics
+import com.example.ui.theme.ArcadePixelFontFamily
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.KatanaCrimson
@@ -141,9 +157,12 @@ fun DeckScreen(
     onOpenLyrics: () -> Unit,
     onOpenAbBookmarks: () -> Unit,
     onOpenCarHud: () -> Unit,
+    onOpenDeskStandBy: () -> Unit = {},
     onOpenStats: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCycleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
     seekStepSeconds: Int = 10,
     onSeekBySeconds: (Int) -> Unit = {},
     onRequestStoragePermission: () -> Unit,
@@ -203,6 +222,7 @@ fun DeckScreen(
                         onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
                         onOpenAbBookmarks = onOpenAbBookmarks,
                         onOpenCarHud = onOpenCarHud,
+                        onOpenDeskStandBy = onOpenDeskStandBy,
                         onOpenStats = onOpenStats,
                         onOpenSleepTimer = onOpenSleepTimer
                     )
@@ -257,6 +277,8 @@ fun DeckScreen(
                         loopPointBMs = loopPointBMs,
                         bookmarkPositionsMs = trackBookmarkPositionsMs,
                         onSeekTo = onSeekTo,
+                        onCycleAbLoop = onCycleAbLoop,
+                        onClearAbLoop = onClearAbLoop,
                         compact = true
                     )
                     DeckTransportRow(
@@ -317,6 +339,7 @@ fun DeckScreen(
                     onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
                     onOpenAbBookmarks = onOpenAbBookmarks,
                     onOpenCarHud = onOpenCarHud,
+                    onOpenDeskStandBy = onOpenDeskStandBy,
                     onOpenStats = onOpenStats,
                     onOpenSleepTimer = onOpenSleepTimer
                 )
@@ -371,6 +394,8 @@ fun DeckScreen(
                     loopPointBMs = loopPointBMs,
                     bookmarkPositionsMs = trackBookmarkPositionsMs,
                     onSeekTo = onSeekTo,
+                    onCycleAbLoop = onCycleAbLoop,
+                    onClearAbLoop = onClearAbLoop,
                     compact = isCompactHeight
                 )
 
@@ -438,22 +463,12 @@ private fun DeckHeaderBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "WALKMAN",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = if (compactWidth) 15.5.sp else 17.5.sp
-                ),
-                color = CyberYellow,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            DeckHeaderCodecSubtitle(
-                telemetryFlow = telemetryFlow,
-                compactWidth = compactWidth
-            )
-        }
+        WalkmanInteractiveBrandBlock(
+            telemetryFlow = telemetryFlow,
+            isPlaying = isPlaying,
+            compactWidth = compactWidth,
+            modifier = Modifier.weight(1f)
+        )
 
         Row(
             modifier = Modifier
@@ -514,6 +529,146 @@ private fun DeckHeaderBar(
 }
 
 @Composable
+private fun WalkmanInteractiveBrandBlock(
+    telemetryFlow: StateFlow<AudioTelemetry>,
+    isPlaying: Boolean,
+    compactWidth: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberCyberHaptics()
+    val taglines = remember {
+        listOf(
+            "WALKMAN // 64B FLOAT DSP",
+            "HI-RES TAPE ENGINE",
+            "ZERO-CLIP ANALOG PATH",
+            "FCGRE SIGNAL CORE"
+        )
+    }
+    var tapCount by remember { mutableIntStateOf(0) }
+    var glitchShift by remember { mutableFloatStateOf(0f) }
+    var showTaglineOverride by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(tapCount) {
+        if (tapCount > 0) {
+            showTaglineOverride = tapCount
+            glitchShift = 4.5f
+            delay(50)
+            glitchShift = -3.2f
+            delay(42)
+            glitchShift = 1.8f
+            delay(40)
+            glitchShift = 0f
+            delay(2100)
+            if (showTaglineOverride == tapCount) {
+                showTaglineOverride = 0
+            }
+        }
+    }
+
+    val tracePhaseState = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "walkman_brand_trace")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "walkman_signal_dot"
+        )
+    } else {
+        null
+    }
+
+    val brandStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontFamily = ArcadePixelFontFamily,
+        fontSize = if (compactWidth) 14.5.sp else 16.5.sp,
+        letterSpacing = if (compactWidth) 1.6.sp else 2.2.sp
+    )
+
+    Column(
+        modifier = modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    haptics.heavyToggle()
+                    tapCount++
+                }
+            )
+            .testTag("deck_walkman_brand_interactive"),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(contentAlignment = Alignment.CenterStart) {
+            val shiftPx = glitchShift.roundToInt()
+            Text(
+                text = "WALKMAN",
+                style = brandStyle,
+                color = NeonCyan.copy(alpha = 0.56f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.offset { IntOffset(-2 - shiftPx, 0) }
+            )
+            Text(
+                text = "WALKMAN",
+                style = brandStyle,
+                color = KatanaCrimson.copy(alpha = 0.60f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.offset { IntOffset(2 + shiftPx, 0) }
+            )
+            Text(
+                text = "WALKMAN",
+                style = brandStyle,
+                color = CyberYellow,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        // Subtle animated PCB signal rail under WALKMAN monogram (0 recompositions/sec)
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth(0.72f)
+                .height(3.dp)
+        ) {
+            val y = size.height * 0.5f
+            drawLine(
+                color = SteelBorder.copy(alpha = 0.55f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx()
+            )
+            val phase = tracePhaseState?.value ?: 0.15f
+            val dotX = phase * size.width
+            drawCircle(
+                color = if (tapCount % 2 == 0) CyberYellow else NeonCyan,
+                radius = 1.8.dp.toPx(),
+                center = Offset(dotX, y)
+            )
+        }
+
+        if (showTaglineOverride > 0) {
+            Text(
+                text = taglines[(showTaglineOverride - 1) % taglines.size],
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = if (compactWidth) 9.5.sp else 10.5.sp
+                ),
+                color = NeonCyan,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            DeckHeaderCodecSubtitle(
+                telemetryFlow = telemetryFlow,
+                compactWidth = compactWidth
+            )
+        }
+    }
+}
+
+@Composable
 private fun DeckHeaderCodecSubtitle(
     telemetryFlow: StateFlow<AudioTelemetry>,
     compactWidth: Boolean
@@ -541,6 +696,7 @@ private fun DeckHudUtilityStrip(
     onEditTags: () -> Unit,
     onOpenAbBookmarks: () -> Unit,
     onOpenCarHud: () -> Unit,
+    onOpenDeskStandBy: () -> Unit = {},
     onOpenStats: () -> Unit,
     onOpenSleepTimer: () -> Unit
 ) {
@@ -605,6 +761,15 @@ private fun DeckHudUtilityStrip(
             height = stripHeight,
             testTag = "deck_car_hud_button",
             onClick = onOpenCarHud
+        )
+        DeckHudUtilityChip(
+            label = "DESK",
+            icon = Icons.Filled.Schedule,
+            accentColor = NeonCyan,
+            highlighted = false,
+            height = stripHeight,
+            testTag = "deck_desk_standby_button",
+            onClick = onOpenDeskStandBy
         )
         DeckHudUtilityChip(
             label = "STATS",
@@ -1007,20 +1172,105 @@ private fun DeckWaveformSection(
     loopPointBMs: Long?,
     bookmarkPositionsMs: List<Long>,
     onSeekTo: (Long) -> Unit,
+    onCycleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
     compact: Boolean
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    TacticalWaveformScrubber(
-        positionMs = positionMs,
-        durationMs = durationMs,
-        waveformPeaks = waveformPeaks,
-        chronosActive = chronosActive,
-        loopPointAMs = loopPointAMs,
-        loopPointBMs = loopPointBMs,
-        bookmarkPositionsMs = bookmarkPositionsMs,
-        onSeekToMs = onSeekTo,
-        compact = compact
-    )
+    val abShape = remember { CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp) }
+    val abLabel = when {
+        loopPointAMs == null -> "A-B"
+        loopPointBMs == null -> "SET B"
+        else -> "A↔B"
+    }
+    val abActive = loopPointAMs != null
+    val abAccent = when {
+        loopPointBMs != null -> SignalGreen
+        loopPointAMs != null -> CyberYellow
+        else -> MutedSteel
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                TacticalWaveformScrubber(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    waveformPeaks = waveformPeaks,
+                    chronosActive = chronosActive,
+                    loopPointAMs = loopPointAMs,
+                    loopPointBMs = loopPointBMs,
+                    bookmarkPositionsMs = bookmarkPositionsMs,
+                    onSeekToMs = onSeekTo,
+                    compact = compact
+                )
+            }
+
+            // Direct one-tap A-B Loop hardware toggle right next to waveform
+            Box(
+                modifier = Modifier
+                    .height(if (compact) 30.dp else 34.dp)
+                    .clip(abShape)
+                    .background(if (abActive) abAccent.copy(alpha = 0.20f) else PanelElevated)
+                    .border(1.dp, if (abActive) abAccent else SteelBorder, abShape)
+                    .clickable(onClick = onCycleAbLoop)
+                    .padding(horizontal = 8.dp)
+                    .testTag("deck_quick_ab_loop_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = abLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = if (abActive) abAccent else BoneWhite.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        if (loopPointAMs != null) {
+            val rangeText = if (loopPointBMs != null) {
+                "LOOP ACTIVE // A ${formatTimecode(loopPointAMs)} ↔ B ${formatTimecode(loopPointBMs)}"
+            } else {
+                "POINT A LOCKED @ ${formatTimecode(loopPointAMs)} // TAP [SET B] TO LOOP"
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(abShape)
+                    .background(abAccent.copy(alpha = 0.12f))
+                    .border(1.dp, abAccent.copy(alpha = 0.55f), abShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = rangeText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = abAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Clear A-B Loop",
+                    tint = abAccent,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable(onClick = onClearAbLoop)
+                        .testTag("deck_clear_ab_loop_button")
+                )
+            }
+        }
+    }
 }
 
 @Composable
