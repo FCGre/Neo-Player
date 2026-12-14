@@ -108,7 +108,6 @@ import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.ReplacedTacticalNavBar
 import com.example.ui.components.TacticalNavItem
 import com.example.ui.components.TagAndCoverEditorDialog
-import com.example.ui.components.WalkmanAmbientBackdrop
 import com.example.ui.components.cyberCutShape
 import com.example.ui.screens.CarHudOverlay
 import com.example.ui.screens.CrtScopeOverlay
@@ -346,13 +345,16 @@ private fun NeoPlayerApp(
         themeMode = uiState.themeMode,
         dynamicColors = uiState.dynamicPalette
     ) {
-        val navItems = KuroTab.entries.map { tab ->
-            TacticalNavItem(
-                id = tab.route,
-                code = tab.code,
-                label = stringResource(tab.labelRes),
-                icon = tab.icon
-            )
+        val navLabels = KuroTab.entries.map { stringResource(it.labelRes) }
+        val navItems = remember(navLabels) {
+            KuroTab.entries.mapIndexed { idx, tab ->
+                TacticalNavItem(
+                    id = tab.route,
+                    code = tab.code,
+                    label = navLabels[idx],
+                    icon = tab.icon
+                )
+            }
         }
 
         val hasBackdropBlurOverlay = showSettingsOverlay || showScopeOverlay || showLyricsOverlay || showStatsOverlay
@@ -361,19 +363,22 @@ private fun NeoPlayerApp(
             animationSpec = tween(200),
             label = "backdrop_blur_radius"
         )
+        val rootBackdropBrush = remember(dspConfig.chronosActive) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    if (dspConfig.chronosActive) KatanaCrimson.copy(alpha = 0.22f) else KatanaCrimson.copy(alpha = 0.14f),
+                    CyberYellow.copy(alpha = 0.05f),
+                    VoidBlack,
+                    VoidBlack
+                )
+            )
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(VoidBlack)
+                .background(rootBackdropBrush)
         ) {
-            // Retro-cyber Walkman cassette deck ambient backdrop rendered purely on GPU DrawScope
-            WalkmanAmbientBackdrop(
-                isPlaying = uiState.isPlaying,
-                chronosActive = dspConfig.chronosActive,
-                playbackSpeed = dspConfig.playbackSpeed
-            )
-
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()

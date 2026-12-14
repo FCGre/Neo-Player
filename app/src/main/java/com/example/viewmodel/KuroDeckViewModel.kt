@@ -139,8 +139,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private val playbackRunningSignal = MutableStateFlow(false)
 
     companion object {
-        const val CLEAR_ARTWORK_SENTINEL = "walkman://clear-cover"
-        private const val MAX_CUSTOM_COVER_PX = 720
+        const val CLEAR_ARTWORK_SENTINEL = com.example.data.TrackTagOverrideHelper.CLEAR_ARTWORK_SENTINEL
     }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -495,26 +494,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun applyTagOverride(track: AudioTrack, override: TrackTagOverride?): AudioTrack {
-        if (override == null) return track
-        val resolvedArtwork = when {
-            override.customArtworkUri == CLEAR_ARTWORK_SENTINEL -> null
-            !override.customArtworkUri.isNullOrBlank() -> override.customArtworkUri
-            else -> track.artworkUri
-        }
-        return track.copy(
-            title = override.title.takeIf { it.isNotBlank() } ?: track.title,
-            artist = override.artist.takeIf { it.isNotBlank() } ?: track.artist,
-            album = override.album.takeIf { it.isNotBlank() } ?: track.album,
-            artworkUri = resolvedArtwork,
-            albumArtist = override.albumArtist.ifBlank { track.albumArtist },
-            genre = override.genre.ifBlank { track.genre },
-            year = override.year.ifBlank { track.year },
-            trackNumber = override.trackNumber.ifBlank { track.trackNumber },
-            composer = override.composer.ifBlank { track.composer },
-            comment = override.comment.ifBlank { track.comment }
-        )
-    }
+    private fun applyTagOverride(track: AudioTrack, override: TrackTagOverride?): AudioTrack =
+        com.example.data.TrackTagOverrideHelper.applyTagOverride(track, override)
 
     fun setPerformanceMode(mode: com.example.util.PerformanceMode) {
         com.example.util.HardwareProfile.setUserMode(mode)
@@ -1981,7 +1962,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 customArtworkUri.isNullOrBlank() -> _uiState.value.tagOverrides[trackId]?.customArtworkUri
                     ?.takeUnless { it == CLEAR_ARTWORK_SENTINEL }
                 customArtworkUri.startsWith("file://") -> customArtworkUri
-                else -> persistCustomCoverLocally(context, trackId, customArtworkUri) ?: customArtworkUri
+                else -> com.example.data.TrackTagOverrideHelper.persistCustomCoverLocally(
+                    context = context,
+                    trackId = trackId,
+                    sourceUriString = customArtworkUri
+                ) ?: customArtworkUri
             }
 
             val override = TrackTagOverride(
@@ -2042,68 +2027,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun persistCustomCoverLocally(
-        context: Application,
-        trackId: String,
-        sourceUriString: String
-    ): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val sourceUri = sourceUriString.toUri()
-            val bytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
-                ?: return@runCatching null
-            if (bytes.isEmpty()) return@runCatching null
-
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-
-            var sampleSize = 1
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            while (maxDim / sampleSize > MAX_CUSTOM_COVER_PX * 2) {
-                sampleSize *= 2
-            }
-            val decodeOpts = android.graphics.BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-            }
-            val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
-                ?: return@runCatching null
-
-            val coversDir = File(context.filesDir, "custom_covers").apply { mkdirs() }
-            val prefix = "cover_${trackId.hashCode()}_"
-            coversDir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
-            val outFile = File(coversDir, "${prefix}${System.currentTimeMillis()}.jpg")
-
-            val scaled = if (decoded.width > MAX_CUSTOM_COVER_PX || decoded.height > MAX_CUSTOM_COVER_PX) {
-                val ratio = MAX_CUSTOM_COVER_PX.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
-                android.graphics.Bitmap.createScaledBitmap(
-                    decoded,
-                    (decoded.width * ratio).toInt().coerceAtLeast(1),
-                    (decoded.height * ratio).toInt().coerceAtLeast(1),
-                    true
-                ).also { if (it !== decoded) decoded.recycle() }
-            } else {
-                decoded
-            }
-
-            outFile.outputStream().use { out ->
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
-            }
-            scaled.recycle()
-            Uri.fromFile(outFile).toString()
-        }.getOrNull()
-    }
-
     fun resetTagOverride(trackId: String) {
         val context = getApplication<Application>()
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val coversDir = File(context.filesDir, "custom_covers")
-                    val prefix = "cover_${trackId.hashCode()}_"
-                    coversDir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
-                }
-            }
+            com.example.data.TrackTagOverrideHelper.deleteCustomCoversForTrack(context, trackId)
             prefs.clearTagOverride(trackId)
             _uiState.update {
                 it.copy(

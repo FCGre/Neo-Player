@@ -65,8 +65,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,39 +106,7 @@ import com.example.ui.theme.PanelSlate
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 
-enum class VaultFilter(val label: String) {
-    ALL("ALL"),
-    FLAC("FLAC"),
-    HIRES("HI-RES"),
-    MP3_AAC("MP3/AAC"),
-    FAVORITES("FAV")
-}
-
-enum class VaultSort(val label: String) {
-    RECENT("RECENT"),
-    TITLE("A-Z"),
-    ARTIST("ARTIST"),
-    HIRES("HIRES")
-}
-
-enum class VaultBrowseMode(val label: String) {
-    TRACKS("TRACKS"),
-    ALBUMS("ALBUMS"),
-    ARTISTS("ARTISTS"),
-    FOLDERS("FOLDERS"),
-    PLAYLISTS("PLAYLISTS")
-}
-
-private data class VaultGroupItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val tracks: List<AudioTrack>,
-    val artworkUri: String? = null,
-    val coverResId: Int? = null,
-    val isPlaylist: Boolean = false,
-    val isSmart: Boolean = false
-)
+// VaultFilter, VaultSort, VaultBrowseMode, VaultGroupItem, and VaultQueryEngine live in VaultQueryEngine.kt
 
 @Composable
 fun VaultScreen(
@@ -183,156 +154,44 @@ fun VaultScreen(
         selectedGroupKey = null
     }
 
-    val filteredTracks = remember(tracks, searchQuery, activeFilter, activeSort) {
-        val base = tracks.filter { track ->
-            val fmt = track.formatLabel.uppercase()
-            val matchesFilter = when (activeFilter) {
-                VaultFilter.ALL -> true
-                VaultFilter.FLAC -> fmt.contains("FLAC") || fmt.contains("WAV") || fmt.contains("ALAC")
-                VaultFilter.HIRES -> track.isLossless && (track.bitDepth >= 24 || track.sampleRateHz > 48000 || fmt.contains("FLAC"))
-                VaultFilter.MP3_AAC -> fmt.contains("MP3") || fmt.contains("AAC") || fmt.contains("M4A") || fmt.contains("OGG") || fmt.contains("OPUS")
-                VaultFilter.FAVORITES -> track.isFavorite
+    val filteredTracks by produceState(
+        initialValue = if (tracks.size <= VaultQueryEngine.ASYNC_OFFLOAD_THRESHOLD) {
+            VaultQueryEngine.filterAndSortTracks(tracks, searchQuery, activeFilter, activeSort)
+        } else {
+            tracks
+        },
+        tracks,
+        searchQuery,
+        activeFilter,
+        activeSort
+    ) {
+        value = if (tracks.size <= VaultQueryEngine.ASYNC_OFFLOAD_THRESHOLD) {
+            VaultQueryEngine.filterAndSortTracks(tracks, searchQuery, activeFilter, activeSort)
+        } else {
+            withContext(Dispatchers.Default) {
+                VaultQueryEngine.filterAndSortTracks(tracks, searchQuery, activeFilter, activeSort)
             }
-            val q = searchQuery.trim()
-            val matchesQuery = q.isEmpty() ||
-                track.title.contains(q, ignoreCase = true) ||
-                track.artist.contains(q, ignoreCase = true) ||
-                track.album.contains(q, ignoreCase = true) ||
-                track.folderName.contains(q, ignoreCase = true) ||
-                track.formatLabel.contains(q, ignoreCase = true)
-            matchesFilter && matchesQuery
-        }
-        when (activeSort) {
-            VaultSort.RECENT -> base
-            VaultSort.TITLE -> base.sortedBy { it.title.lowercase() }
-            VaultSort.ARTIST -> base.sortedBy { it.artist.lowercase() }
-            VaultSort.HIRES -> base.sortedWith(
-                compareByDescending<AudioTrack> { it.isLossless }
-                    .thenByDescending { it.sampleRateHz }
-                    .thenBy { it.title.lowercase() }
-            )
         }
     }
 
-    val groups = remember(filteredTracks, playlists, tracks, playStats, browseMode) {
-        val trackMap = tracks.associateBy { it.id }
-        when (browseMode) {
-            VaultBrowseMode.ALBUMS -> filteredTracks.groupBy { it.album }.entries
-                .sortedBy { it.key.lowercase() }
-                .map { (album, list) ->
-                    VaultGroupItem(
-                        id = album,
-                        title = album,
-                        subtitle = "${list.firstOrNull()?.artist ?: "VARIOUS"} // ${list.size} TRK",
-                        tracks = list,
-                        artworkUri = list.firstNotNullOfOrNull { it.artworkUri },
-                        coverResId = list.firstOrNull()?.coverResId
-                    )
-                }
-
-            VaultBrowseMode.ARTISTS -> filteredTracks.groupBy { it.artist }.entries
-                .sortedBy { it.key.lowercase() }
-                .map { (artist, list) ->
-                    val albumCount = list.map { it.album }.distinct().size
-                    VaultGroupItem(
-                        id = artist,
-                        title = artist,
-                        subtitle = "$albumCount ALBUM(S) // ${list.size} TRK",
-                        tracks = list,
-                        artworkUri = list.firstNotNullOfOrNull { it.artworkUri },
-                        coverResId = list.firstOrNull()?.coverResId
-                    )
-                }
-
-            VaultBrowseMode.FOLDERS -> filteredTracks.groupBy { it.folderName }.entries
-                .sortedBy { it.key.lowercase() }
-                .map { (folder, list) ->
-                    val lossless = list.count { it.isLossless }
-                    VaultGroupItem(
-                        id = folder,
-                        title = folder,
-                        subtitle = "${list.size} FILES // $lossless LOSSLESS",
-                        tracks = list,
-                        artworkUri = list.firstNotNullOfOrNull { it.artworkUri },
-                        coverResId = list.firstOrNull()?.coverResId
-                    )
-                }
-
-            VaultBrowseMode.PLAYLISTS -> {
-                val hiResList = tracks.filter { it.isLossless }
-                val mostPlayedList = playStats.values
-                    .filter { it.playCount > 0 }
-                    .sortedWith(compareByDescending<TrackPlayStat> { it.playCount }.thenByDescending { it.totalListenedMs })
-                    .mapNotNull { trackMap[it.trackId] }
-                val recentlyPlayedList = playStats.values
-                    .filter { it.lastPlayedEpochMs > 0L }
-                    .sortedByDescending { it.lastPlayedEpochMs }
-                    .mapNotNull { trackMap[it.trackId] }
-                val forgottenGemsList = tracks.filter { t ->
-                    val stat = playStats[t.id]
-                    stat == null || stat.playCount == 0
-                }
-                val favList = tracks.filter { it.isFavorite }
-
-                val smartGroups = listOf(
-                    VaultGroupItem(
-                        id = "smart_hires",
-                        title = "HI-RES & LOSSLESS VAULT",
-                        subtitle = "SMART // ${hiResList.size} LOSSLESS TRACKS",
-                        tracks = hiResList,
-                        artworkUri = hiResList.firstNotNullOfOrNull { it.artworkUri },
-                        isSmart = true
-                    ),
-                    VaultGroupItem(
-                        id = "smart_most_played",
-                        title = "MOST PLAYED ROTATION",
-                        subtitle = "SMART // ${mostPlayedList.size} TOP TRACKS",
-                        tracks = mostPlayedList,
-                        artworkUri = mostPlayedList.firstNotNullOfOrNull { it.artworkUri },
-                        isSmart = true
-                    ),
-                    VaultGroupItem(
-                        id = "smart_recent",
-                        title = "RECENTLY PLAYED",
-                        subtitle = "SMART // ${recentlyPlayedList.size} RECENT SESSIONS",
-                        tracks = recentlyPlayedList,
-                        artworkUri = recentlyPlayedList.firstNotNullOfOrNull { it.artworkUri },
-                        isSmart = true
-                    ),
-                    VaultGroupItem(
-                        id = "smart_forgotten",
-                        title = "FORGOTTEN GEMS",
-                        subtitle = "SMART // ${forgottenGemsList.size} UNPLAYED TRACKS",
-                        tracks = forgottenGemsList,
-                        artworkUri = forgottenGemsList.firstNotNullOfOrNull { it.artworkUri },
-                        isSmart = true
-                    ),
-                    VaultGroupItem(
-                        id = "smart_favorites",
-                        title = "FAVORITE TAPES",
-                        subtitle = "SMART // ${favList.size} STARRED TRACKS",
-                        tracks = favList,
-                        artworkUri = favList.firstNotNullOfOrNull { it.artworkUri },
-                        isSmart = true
-                    )
-                )
-
-                val userGroups = playlists.map { pl ->
-                    val plTracks = pl.trackIds.mapNotNull { trackMap[it] }
-                    VaultGroupItem(
-                        id = pl.id,
-                        title = pl.name,
-                        subtitle = "${plTracks.size} TRACK(S) // CUSTOM PLAYLIST",
-                        tracks = plTracks,
-                        artworkUri = plTracks.firstNotNullOfOrNull { it.artworkUri },
-                        coverResId = plTracks.firstOrNull()?.coverResId,
-                        isPlaylist = true
-                    )
-                }
-                smartGroups + userGroups
+    val groups by produceState(
+        initialValue = if (tracks.size <= VaultQueryEngine.ASYNC_OFFLOAD_THRESHOLD) {
+            VaultQueryEngine.buildGroups(filteredTracks, playlists, tracks, playStats, browseMode)
+        } else {
+            emptyList()
+        },
+        filteredTracks,
+        playlists,
+        tracks,
+        playStats,
+        browseMode
+    ) {
+        value = if (tracks.size <= VaultQueryEngine.ASYNC_OFFLOAD_THRESHOLD) {
+            VaultQueryEngine.buildGroups(filteredTracks, playlists, tracks, playStats, browseMode)
+        } else {
+            withContext(Dispatchers.Default) {
+                VaultQueryEngine.buildGroups(filteredTracks, playlists, tracks, playStats, browseMode)
             }
-
-            VaultBrowseMode.TRACKS -> emptyList()
         }
     }
 

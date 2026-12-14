@@ -1,0 +1,737 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.audio.AudioEngineBus
+import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.CyberYellow
+import com.example.ui.theme.DimSteel
+import com.example.ui.theme.KatanaCrimson
+import com.example.ui.theme.MutedSteel
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PhosphorAmber
+import com.example.ui.theme.SignalGreen
+import com.example.ui.theme.SteelBorder
+import com.example.ui.theme.VoidBlack
+import kotlinx.coroutines.isActive
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+@Composable
+fun PixelLedSpectrumVisualizer(
+    bands: List<Float>,
+    peaks: List<Float>,
+    chronosActive: Boolean,
+    barHeight: Dp = 44.dp,
+    isPlaying: Boolean = true,
+    useLiveBus: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val displayBands = remember { FloatArray(32) }
+    val displayPeaks = remember { FloatArray(32) }
+    val peakHoldTimer = remember { FloatArray(32) }
+    val frameTick = remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(useLiveBus, isPlaying) {
+        if (!useLiveBus) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isActive) {
+            var anyActive = false
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = now
+
+                val attackAlpha = (1f - exp(-dt * 58f)).coerceIn(0.15f, 1f)
+                val releaseAlpha = (1f - exp(-dt * 15f)).coerceIn(0.05f, 0.85f)
+                val targets = AudioEngineBus.liveSpectrumTargets
+
+                for (i in 0 until 32) {
+                    val target = if (isPlaying) targets[i].coerceIn(0f, 1f) else 0f
+                    val cur = displayBands[i]
+                    val next = if (target > cur) {
+                        cur + (target - cur) * attackAlpha
+                    } else {
+                        cur + (target - cur) * releaseAlpha
+                    }
+                    val clamped = if (next < 0.002f) 0f else next
+                    displayBands[i] = clamped
+
+                    val curPeak = displayPeaks[i]
+                    if (clamped >= curPeak) {
+                        displayPeaks[i] = clamped
+                        peakHoldTimer[i] = 0.11f
+                    } else if (peakHoldTimer[i] > 0f) {
+                        peakHoldTimer[i] = (peakHoldTimer[i] - dt).coerceAtLeast(0f)
+                    } else {
+                        val nextPeak = max(clamped, curPeak - dt * 0.72f)
+                        displayPeaks[i] = if (nextPeak < 0.003f) 0f else nextPeak
+                    }
+
+                    if (clamped > 0.002f || displayPeaks[i] > 0.003f) {
+                        anyActive = true
+                    }
+                }
+                frameTick.longValue = now
+            }
+            if (!isPlaying && !anyActive) break
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight)
+    ) {
+        if (useLiveBus) {
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick.longValue
+        }
+
+        val count = if (useLiveBus) 32 else bands.size.coerceAtLeast(1)
+        val gapX = 1.8.dp.toPx()
+        val barWidth = ((size.width - gapX * (count - 1)) / count).coerceAtLeast(2f)
+        val segments = 12
+        val gapY = 1.4.dp.toPx()
+        val segHeight = ((size.height - gapY * (segments - 1)) / segments).coerceAtLeast(1.8f)
+        val unlitColor = SteelBorder.copy(alpha = 0.24f)
+        val showPeakHold = AudioEngineBus.visualizerPeakHold
+
+        for (i in 0 until count) {
+            val mag = if (useLiveBus) {
+                displayBands[i].coerceIn(0f, 1f)
+            } else {
+                bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            }
+            val peak = if (useLiveBus) {
+                displayPeaks[i].coerceIn(0f, 1f)
+            } else {
+                peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            }
+
+            val x = i * (barWidth + gapX)
+            val exactLit = mag * segments
+            val fullLit = exactLit.toInt().coerceIn(0, segments)
+            val topFrac = (exactLit - fullLit).coerceIn(0f, 1f)
+            val peakSeg = (peak * (segments - 1)).roundToInt().coerceIn(0, segments - 1)
+
+            for (s in 0 until segments) {
+                val y = size.height - (s + 1) * segHeight - s * gapY
+                val ratio = s.toFloat() / (segments - 1)
+                val segColor = when {
+                    chronosActive && ratio > 0.65f -> NeonCyan
+                    chronosActive -> KatanaCrimson
+                    ratio > 0.72f -> KatanaCrimson
+                    ratio > 0.34f -> CyberYellow
+                    else -> NeonCyan
+                }
+
+                val isPeakCap = showPeakHold && peak > 0.035f && s == peakSeg
+
+                when {
+                    isPeakCap -> {
+                        drawRect(
+                            color = BoneWhite,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                    s < fullLit -> {
+                        drawRect(
+                            color = segColor,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                    s == fullLit && topFrac > 0.06f -> {
+                        drawRect(
+                            color = unlitColor,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                        drawRect(
+                            color = segColor.copy(alpha = (0.18f + topFrac * 0.82f).coerceIn(0f, 1f)),
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                    else -> {
+                        drawRect(
+                            color = unlitColor,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, segHeight)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DualStereoVuBar(
+    vuLeft: Float,
+    vuRight: Float,
+    clipLeft: Boolean,
+    clipRight: Boolean,
+    isPlaying: Boolean = true,
+    useLiveBus: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    if (!useLiveBus) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            SingleChannelVuRow(label = "L", level = vuLeft, clipping = clipLeft)
+            SingleChannelVuRow(label = "R", level = vuRight, clipping = clipRight)
+        }
+        return
+    }
+
+    val liveVuL = remember { mutableFloatStateOf(0f) }
+    val liveVuR = remember { mutableFloatStateOf(0f) }
+    val livePeakL = remember { mutableFloatStateOf(0f) }
+    val livePeakR = remember { mutableFloatStateOf(0f) }
+    val clipLatchL = remember { mutableStateOf(false) }
+    val clipLatchR = remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPlaying) {
+        var lastNanos = 0L
+        var clipTimerL = 0f
+        var clipTimerR = 0f
+        while (isActive) {
+            var active = false
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
+                lastNanos = now
+
+                val attack = (1f - exp(-dt * 54f)).coerceIn(0.15f, 1f)
+                val release = (1f - exp(-dt * 14f)).coerceIn(0.05f, 0.85f)
+
+                val targetL = if (isPlaying) AudioEngineBus.liveVuLeft.coerceIn(0f, 1f) else 0f
+                val targetR = if (isPlaying) AudioEngineBus.liveVuRight.coerceIn(0f, 1f) else 0f
+
+                val curL = liveVuL.floatValue
+                val nextL = if (targetL > curL) curL + (targetL - curL) * attack else curL + (targetL - curL) * release
+                val clampedL = if (nextL < 0.002f) 0f else nextL
+                liveVuL.floatValue = clampedL
+
+                val curR = liveVuR.floatValue
+                val nextR = if (targetR > curR) curR + (targetR - curR) * attack else curR + (targetR - curR) * release
+                val clampedR = if (nextR < 0.002f) 0f else nextR
+                liveVuR.floatValue = clampedR
+
+                val nextPeakL = if (clampedL >= livePeakL.floatValue) clampedL else max(clampedL, livePeakL.floatValue - dt * 0.65f)
+                val nextPeakR = if (clampedR >= livePeakR.floatValue) clampedR else max(clampedR, livePeakR.floatValue - dt * 0.65f)
+                livePeakL.floatValue = if (nextPeakL < 0.003f) 0f else nextPeakL
+                livePeakR.floatValue = if (nextPeakR < 0.003f) 0f else nextPeakR
+
+                if (isPlaying && AudioEngineBus.liveClipLeft) clipTimerL = 0.35f else clipTimerL = (clipTimerL - dt).coerceAtLeast(0f)
+                if (isPlaying && AudioEngineBus.liveClipRight) clipTimerR = 0.35f else clipTimerR = (clipTimerR - dt).coerceAtLeast(0f)
+                if (clipLatchL.value != (clipTimerL > 0f)) clipLatchL.value = clipTimerL > 0f
+                if (clipLatchR.value != (clipTimerR > 0f)) clipLatchR.value = clipTimerR > 0f
+
+                active = clampedL > 0.002f || clampedR > 0.002f || livePeakL.floatValue > 0.003f || livePeakR.floatValue > 0.003f || clipTimerL > 0f || clipTimerR > 0f
+            }
+            if (!isPlaying && !active) break
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        LiveSingleChannelVuRow(
+            label = "L",
+            readLevel = { liveVuL.floatValue },
+            readPeak = { livePeakL.floatValue },
+            clipping = clipLatchL.value
+        )
+        LiveSingleChannelVuRow(
+            label = "R",
+            readLevel = { liveVuR.floatValue },
+            readPeak = { livePeakR.floatValue },
+            clipping = clipLatchR.value
+        )
+    }
+}
+
+@Composable
+private fun LiveSingleChannelVuRow(
+    label: String,
+    readLevel: () -> Float,
+    readPeak: () -> Float,
+    clipping: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = NeonCyan,
+            modifier = Modifier.width(12.dp)
+        )
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+        ) {
+            val segments = 32
+            val gap = 1.6.dp.toPx()
+            val segW = ((size.width - gap * (segments - 1)) / segments).coerceAtLeast(2f)
+            val level = readLevel().coerceIn(0f, 1f)
+            val peak = readPeak().coerceIn(0f, 1f)
+            val exactLit = level * segments
+            val fullLit = exactLit.toInt().coerceIn(0, segments)
+            val leadFrac = (exactLit - fullLit).coerceIn(0f, 1f)
+            val peakIdx = (peak * (segments - 1)).roundToInt().coerceIn(0, segments - 1)
+            val unlit = SteelBorder.copy(alpha = 0.30f)
+
+            for (i in 0 until segments) {
+                val frac = i.toFloat() / segments
+                val c = when {
+                    frac > 0.84f -> KatanaCrimson
+                    frac > 0.58f -> CyberYellow
+                    else -> SignalGreen
+                }
+                val isPeak = peak > 0.04f && i == peakIdx
+                val x = i * (segW + gap)
+                when {
+                    isPeak -> drawRect(color = BoneWhite, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                    i < fullLit -> drawRect(color = c, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                    i == fullLit && leadFrac > 0.06f -> {
+                        drawRect(color = unlit, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                        drawRect(
+                            color = c.copy(alpha = (0.2f + leadFrac * 0.8f).coerceIn(0f, 1f)),
+                            topLeft = Offset(x, 0f),
+                            size = Size(segW, size.height)
+                        )
+                    }
+                    else -> drawRect(color = unlit, topLeft = Offset(x, 0f), size = Size(segW, size.height))
+                }
+            }
+        }
+        Text(
+            text = if (clipping) "CLIP" else "NOM",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (clipping) KatanaCrimson else DimSteel,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+            modifier = Modifier.widthIn(min = 42.dp)
+        )
+    }
+}
+
+@Composable
+private fun SingleChannelVuRow(
+    label: String,
+    level: Float,
+    clipping: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = NeonCyan,
+            modifier = Modifier.width(12.dp)
+        )
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+        ) {
+            val segments = 28
+            val gap = 2.dp.toPx()
+            val segW = ((size.width - gap * (segments - 1)) / segments).coerceAtLeast(2f)
+            val litCount = (level.coerceIn(0f, 1f) * segments).roundToInt()
+
+            for (i in 0 until segments) {
+                val frac = i.toFloat() / segments
+                val c = when {
+                    frac > 0.84f -> KatanaCrimson
+                    frac > 0.58f -> CyberYellow
+                    else -> SignalGreen
+                }
+                drawRect(
+                    color = if (i < litCount) c else SteelBorder.copy(alpha = 0.35f),
+                    topLeft = Offset(i * (segW + gap), 0f),
+                    size = Size(segW, size.height)
+                )
+            }
+        }
+        Text(
+            text = if (clipping) "CLIP" else "NOM",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (clipping) KatanaCrimson else DimSteel,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+            modifier = Modifier.widthIn(min = 42.dp)
+        )
+    }
+}
+
+@Composable
+fun TacticalWaveformScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    waveformPeaks: List<Float>,
+    chronosActive: Boolean,
+    onSeekToMs: (Long) -> Unit,
+    compact: Boolean = false,
+    loopPointAMs: Long? = null,
+    loopPointBMs: Long? = null,
+    bookmarkPositionsMs: List<Long> = emptyList(),
+    modifier: Modifier = Modifier
+) {
+    val cyberHaptics = rememberCyberHaptics()
+    var draggingFraction by remember { mutableStateOf<Float?>(null) }
+    var lastHapticBucket by remember { mutableStateOf(-1) }
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val progress = draggingFraction ?: (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val displayPositionMs = (progress * safeDuration).toLong()
+    val peaks = remember(waveformPeaks) {
+        if (waveformPeaks.size >= 16) waveformPeaks else List(64) { 0.35f + (it % 5) * 0.12f }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 30.dp else 36.dp)
+                .testTag("waveform_scrubber")
+                .pointerInput(safeDuration) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        cyberHaptics.tick()
+                        onSeekToMs((frac * safeDuration).toLong())
+                    }
+                }
+                .pointerInput(safeDuration) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            draggingFraction = frac
+                            lastHapticBucket = (frac * 24f).toInt()
+                            cyberHaptics.tick()
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            draggingFraction = frac
+                            val bucket = (frac * 24f).toInt()
+                            if (bucket != lastHapticBucket) {
+                                lastHapticBucket = bucket
+                                cyberHaptics.tick()
+                            }
+                        },
+                        onDragEnd = {
+                            draggingFraction?.let { frac ->
+                                cyberHaptics.click()
+                                onSeekToMs((frac * safeDuration).toLong())
+                            }
+                            draggingFraction = null
+                            lastHapticBucket = -1
+                        },
+                        onDragCancel = {
+                            draggingFraction = null
+                            lastHapticBucket = -1
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 21.dp else 26.dp)
+            ) {
+                val count = peaks.size
+                val gap = 2.dp.toPx()
+                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                val playheadX = progress * size.width
+                val playedColor = if (chronosActive) KatanaCrimson else CyberYellow
+                val unplayedColor = SteelBorder.copy(alpha = 0.55f)
+
+                if (loopPointAMs != null && loopPointBMs != null && loopPointBMs > loopPointAMs) {
+                    val xA = (loopPointAMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
+                    val xB = (loopPointBMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
+                    drawRect(
+                        color = NeonCyan.copy(alpha = 0.18f),
+                        topLeft = Offset(xA, -2.dp.toPx()),
+                        size = Size((xB - xA).coerceAtLeast(2f), size.height + 4.dp.toPx())
+                    )
+                }
+
+                for (i in 0 until count) {
+                    val x = i * (barW + gap)
+                    val amp = peaks[i].coerceIn(0.14f, 1f)
+                    val h = size.height * amp
+                    val top = (size.height - h) / 2f
+                    val isPlayed = x + barW * 0.5f <= playheadX
+
+                    drawRect(
+                        color = if (isPlayed) playedColor else unplayedColor,
+                        topLeft = Offset(x, top),
+                        size = Size(barW, h)
+                    )
+                }
+
+                bookmarkPositionsMs.forEach { bmPos ->
+                    val bx = (bmPos.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
+                    drawLine(
+                        color = PhosphorAmber,
+                        start = Offset(bx, -2.dp.toPx()),
+                        end = Offset(bx, size.height + 2.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx()
+                    )
+                    drawCircle(
+                        color = PhosphorAmber,
+                        radius = 2.2.dp.toPx(),
+                        center = Offset(bx, -2.dp.toPx())
+                    )
+                }
+
+                loopPointAMs?.let { aMs ->
+                    val xA = (aMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
+                    drawLine(
+                        color = NeonCyan,
+                        start = Offset(xA, -3.dp.toPx()),
+                        end = Offset(xA, size.height + 3.dp.toPx()),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
+                loopPointBMs?.let { bMs ->
+                    val xB = (bMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
+                    drawLine(
+                        color = SignalGreen,
+                        start = Offset(xB, -3.dp.toPx()),
+                        end = Offset(xB, size.height + 3.dp.toPx()),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
+
+                drawLine(
+                    color = KatanaCrimson,
+                    start = Offset(playheadX, -3.dp.toPx()),
+                    end = Offset(playheadX, size.height + 3.dp.toPx()),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Square
+                )
+                drawCircle(
+                    color = BoneWhite,
+                    radius = 3.dp.toPx(),
+                    center = Offset(playheadX, size.height / 2f)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatTimecode(displayPositionMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (chronosActive) KatanaCrimson else CyberYellow
+            )
+            Text(
+                text = "-${formatTimecode((safeDuration - displayPositionMs).coerceAtLeast(0L))}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MutedSteel
+            )
+        }
+    }
+}
+
+@Composable
+fun AnimatedMiniEqBars(
+    isPlaying: Boolean,
+    accentColor: Color = CyberYellow,
+    modifier: Modifier = Modifier
+) {
+    // Kept as State<Float> read STRICTLY inside Canvas DrawScope (0 Compose recompositions/sec!)
+    val b1State = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq")
+        infinite.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(320), RepeatMode.Reverse),
+            label = "b1"
+        )
+    } else null
+    val b2State = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq_2")
+        infinite.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 0.2f,
+            animationSpec = infiniteRepeatable(tween(240), RepeatMode.Reverse),
+            label = "b2"
+        )
+    } else null
+    val b3State = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq_3")
+        infinite.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(390), RepeatMode.Reverse),
+            label = "b3"
+        )
+    } else null
+
+    Canvas(
+        modifier = modifier
+            .width(13.dp)
+            .height(16.dp)
+    ) {
+        val barW = 3.dp.toPx()
+        val gap = 2.dp.toPx()
+        val h1 = (if (isPlaying) b1State?.value ?: 0.35f else 0.35f).coerceIn(0.12f, 1f) * size.height
+        val h2 = (if (isPlaying) b2State?.value ?: 0.55f else 0.55f).coerceIn(0.12f, 1f) * size.height
+        val h3 = (if (isPlaying) b3State?.value ?: 0.35f else 0.35f).coerceIn(0.12f, 1f) * size.height
+        drawRect(color = accentColor, topLeft = Offset(0f, size.height - h1), size = Size(barW, h1))
+        drawRect(color = accentColor, topLeft = Offset(barW + gap, size.height - h2), size = Size(barW, h2))
+        drawRect(color = accentColor, topLeft = Offset((barW + gap) * 2f, size.height - h3), size = Size(barW, h3))
+    }
+}
+
+/**
+ * Smoothly animated motorized 10-Band Frequency Response Curve Canvas (reused Paths, zero allocations).
+ */
+@Composable
+fun EqResponseCurveCanvas(
+    bandGainsDb: List<Float>,
+    enabled: Boolean,
+    pureDirectBypass: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val animatedBands = List(10) { idx ->
+        animateFloatAsState(
+            targetValue = bandGainsDb.getOrElse(idx) { 0f },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "eq_curve_band_$idx"
+        )
+    }
+    val curvePath = remember { Path() }
+    val fillPath = remember { Path() }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(86.dp)
+    ) {
+        val gridRows = 4
+        for (r in 0..gridRows) {
+            val y = size.height * (r.toFloat() / gridRows)
+            drawLine(
+                color = if (r == 2) NeonCyan.copy(alpha = 0.38f) else SteelBorder.copy(alpha = 0.35f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = if (r == 2) 1.5.dp.toPx() else 1.dp.toPx()
+            )
+        }
+
+        val count = animatedBands.size.coerceAtLeast(2)
+        val points = List(count) { idx ->
+            val gain = animatedBands[idx].value
+            val x = size.width * (idx.toFloat() / (count - 1))
+            val normY = 0.5f - (gain.coerceIn(-12f, 12f) / 26f)
+            Offset(x, size.height * normY)
+        }
+
+        curvePath.reset()
+        curvePath.moveTo(points.first().x, points.first().y)
+        for (i in 0 until points.lastIndex) {
+            val p0 = points[i]
+            val p1 = points[i + 1]
+            val midX = (p0.x + p1.x) / 2f
+            curvePath.cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+        }
+
+        fillPath.reset()
+        fillPath.addPath(curvePath)
+        fillPath.lineTo(size.width, size.height * 0.5f)
+        fillPath.lineTo(0f, size.height * 0.5f)
+        fillPath.close()
+
+        val strokeColor = when {
+            pureDirectBypass -> DimSteel
+            enabled -> CyberYellow
+            else -> MutedSteel
+        }
+
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    strokeColor.copy(alpha = if (pureDirectBypass) 0.05f else 0.26f),
+                    Color.Transparent
+                )
+            )
+        )
+        drawPath(
+            path = curvePath,
+            color = strokeColor,
+            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        points.forEach { pt ->
+            drawCircle(color = VoidBlack, radius = 4.5.dp.toPx(), center = pt)
+            drawCircle(color = if (pureDirectBypass) DimSteel else NeonCyan, radius = 2.8.dp.toPx(), center = pt)
+        }
+    }
+}

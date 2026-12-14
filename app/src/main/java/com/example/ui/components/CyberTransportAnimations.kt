@@ -386,59 +386,106 @@ fun CyberTransportSkipButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    // Pure GPU press spring (read strictly inside graphicsLayer -> 0 recompositions!)
     val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1f,
+        targetValue = if (isPressed) 0.89f else 1f,
         animationSpec = spring(
-            dampingRatio = 0.66f,
-            stiffness = 660f
+            dampingRatio = 0.64f,
+            stiffness = 680f
         ),
         label = "skip_press_scale"
     )
     val pressNudgeState = animateFloatAsState(
-        targetValue = if (isPressed) direction * 2.8f else 0f,
+        targetValue = if (isPressed) direction * 2.4f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.70f,
-            stiffness = 620f
+            dampingRatio = 0.72f,
+            stiffness = 640f
         ),
         label = "skip_press_nudge"
     )
 
     var triggerCount by remember { mutableIntStateOf(0) }
-    val kickOffsetDp = remember { Animatable(0f) }
-    val sweepProgress = remember { Animatable(1f) }
+    val iconGlideDp = remember { Animatable(0f) }
+    val chassisRecoilScale = remember { Animatable(1f) }
+    val wakeProgress = remember { Animatable(1f) }
 
     LaunchedEffect(triggerCount) {
         if (triggerCount == 0) return@LaunchedEffect
         launch {
-            kickOffsetDp.snapTo(direction * 7.5f)
-            kickOffsetDp.animateTo(
+            // Two-stage elastic kinetic icon impulse: crisp thrust -> silky spring settle
+            iconGlideDp.snapTo(direction * 1.5f)
+            iconGlideDp.animateTo(
+                targetValue = direction * 7.8f,
+                animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing)
+            )
+            iconGlideDp.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
-                    dampingRatio = 0.58f,
-                    stiffness = 470f
+                    dampingRatio = 0.54f,
+                    stiffness = 430f
                 )
             )
         }
         launch {
-            sweepProgress.snapTo(0f)
-            sweepProgress.animateTo(
+            chassisRecoilScale.snapTo(0.94f)
+            chassisRecoilScale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 500f
+                )
+            )
+        }
+        launch {
+            wakeProgress.snapTo(0f)
+            wakeProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
             )
         }
     }
 
     val shape = remember { cyberCutShape(8.dp) }
+    val chevronPath = remember { Path() }
+    val ringPath = remember { Path() }
 
     Box(
         modifier = modifier
             .graphicsLayer {
-                val s = pressScaleState.value
+                val s = pressScaleState.value * chassisRecoilScale.value
                 scaleX = s
                 scaleY = s
-                translationX = (pressNudgeState.value + kickOffsetDp.value * 0.38f).dp.toPx()
-                rotationY = (kickOffsetDp.value * 1.15f).coerceIn(-10f, 10f)
-                cameraDistance = 14f * density
+                translationX = (pressNudgeState.value + iconGlideDp.value * 0.28f).dp.toPx()
+            }
+            .drawBehind {
+                // Expanding directional chamfered shockwave ring & radial ember bloom on tap
+                val p = wakeProgress.value
+                if (p in 0.001f..0.995f) {
+                    val fade = (1f - p).coerceIn(0f, 1f)
+                    val glowR = (size.maxDimension * 0.92f).coerceAtLeast(1f)
+                    drawRoundRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = fade * 0.42f), Color.Transparent),
+                            radius = glowR
+                        ),
+                        cornerRadius = CornerRadius(14f, 14f)
+                    )
+                    val expand = p * 9.dp.toPx()
+                    val cut = 8.dp.toPx() + expand * 0.3f
+                    ringPath.reset()
+                    ringPath.moveTo(-expand + 2.dp.toPx(), -expand)
+                    ringPath.lineTo(size.width + expand - cut, -expand)
+                    ringPath.lineTo(size.width + expand, -expand + cut)
+                    ringPath.lineTo(size.width + expand, size.height + expand - 2.dp.toPx())
+                    ringPath.lineTo(-expand + cut, size.height + expand)
+                    ringPath.lineTo(-expand, size.height + expand - cut)
+                    ringPath.close()
+                    drawPath(
+                        path = ringPath,
+                        color = accentColor.copy(alpha = fade * 0.72f),
+                        style = Stroke(width = (1.8f - p * 1.0f).coerceAtLeast(0.7f).dp.toPx())
+                    )
+                }
             }
             .clip(shape)
             .background(PanelElevated)
@@ -457,23 +504,23 @@ fun CyberTransportSkipButton(
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        // Silky directional kinetic ember sweep + dual micro-chevron wake strictly in DrawScope
+        // Silky directional phosphor sweep + dual geometric speed chevrons (zero allocations)
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val p = sweepProgress.value
+            val p = wakeProgress.value
             if (p in 0.001f..0.995f) {
                 val fade = (1f - p).coerceIn(0f, 1f)
-                val bandW = size.width * 0.65f
+                val bandW = size.width * 0.62f
                 val bandX = if (direction > 0) {
-                    -bandW + p * (size.width + bandW * 1.4f)
+                    -bandW * 0.7f + p * (size.width + bandW * 1.2f)
                 } else {
-                    size.width + bandW * 0.4f - p * (size.width + bandW * 1.4f)
+                    size.width + bandW * 0.3f - p * (size.width + bandW * 1.2f)
                 }
                 drawRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            accentColor.copy(alpha = fade * 0.48f),
-                            BoneWhite.copy(alpha = fade * 0.52f),
+                            accentColor.copy(alpha = fade * 0.42f),
+                            BoneWhite.copy(alpha = fade * 0.46f),
                             Color.Transparent
                         ),
                         startX = bandX,
@@ -482,12 +529,41 @@ fun CyberTransportSkipButton(
                     topLeft = Offset(0f, 0f),
                     size = size
                 )
+
+                // Twin crisp directional chevrons gliding across the button face
+                val dirF = direction.toFloat()
+                val chevHalfH = size.height * 0.24f
+                val chevDepth = 5.5.dp.toPx() * dirF
+                val stroke = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Square)
+                for (i in 0..1) {
+                    val lag = i * 0.16f
+                    val cp = ((p - lag) / (1f - lag)).coerceIn(0f, 1f)
+                    if (cp <= 0.01f || cp >= 0.99f) continue
+                    val chevAlpha = ((1f - cp) * 0.78f * (if (i == 0) 1f else 0.6f)).coerceIn(0f, 1f)
+                    val cx = if (direction > 0) {
+                        size.width * (0.16f + cp * 0.76f)
+                    } else {
+                        size.width * (0.84f - cp * 0.76f)
+                    }
+                    val cy = size.height * 0.5f
+                    chevronPath.reset()
+                    chevronPath.moveTo(cx - chevDepth, cy - chevHalfH)
+                    chevronPath.lineTo(cx, cy)
+                    chevronPath.lineTo(cx - chevDepth, cy + chevHalfH)
+                    drawPath(
+                        path = chevronPath,
+                        color = (if (i == 0) BoneWhite else accentColor).copy(alpha = chevAlpha),
+                        style = stroke
+                    )
+                }
+
+                // Bright mechanical edge flash bar on leading side
                 val edgeX = if (direction > 0) size.width - 2.dp.toPx() else 2.dp.toPx()
                 drawLine(
-                    color = accentColor.copy(alpha = fade),
-                    start = Offset(edgeX, size.height * 0.14f),
-                    end = Offset(edgeX, size.height * 0.86f),
-                    strokeWidth = 2.6.dp.toPx(),
+                    color = accentColor.copy(alpha = fade * 0.95f),
+                    start = Offset(edgeX, size.height * 0.16f),
+                    end = Offset(edgeX, size.height * 0.84f),
+                    strokeWidth = 2.4.dp.toPx(),
                     cap = StrokeCap.Square
                 )
             }
@@ -500,8 +576,12 @@ fun CyberTransportSkipButton(
             modifier = Modifier
                 .size(25.dp)
                 .graphicsLayer {
-                    // Inner icon leads the chassis for tactile Walkman inertia
-                    translationX = kickOffsetDp.value.dp.toPx()
+                    // Inner icon leads chassis with crisp kinetic impulse & slight speed stretch
+                    val glide = iconGlideDp.value
+                    translationX = glide.dp.toPx()
+                    val stretch = 1f + (abs(glide) * 0.012f).coerceAtMost(0.10f)
+                    scaleX = stretch
+                    scaleY = 1f / (1f + (abs(glide) * 0.005f).coerceAtMost(0.04f))
                 }
         )
     }
