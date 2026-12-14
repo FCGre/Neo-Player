@@ -32,12 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.audio.AudioEngineBus
+import com.example.audio.VisualizerStyle
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.DimSteel
@@ -65,31 +68,36 @@ fun PixelLedSpectrumVisualizer(
     bands: List<Float>,
     peaks: List<Float>,
     chronosActive: Boolean,
-    barHeight: Dp = 44.dp,
+    barHeight: Dp = 46.dp,
     isPlaying: Boolean = true,
     useLiveBus: Boolean = false,
+    style: VisualizerStyle = VisualizerStyle.LED_MATRIX,
     modifier: Modifier = Modifier
 ) {
     val displayBands = remember { FloatArray(32) }
     val displayPeaks = remember { FloatArray(32) }
     val peakHoldTimer = remember { FloatArray(32) }
     val frameTick = remember { mutableLongStateOf(0L) }
+    val wavePath = remember { Path() }
+    val waveFillPath = remember { Path() }
 
     LaunchedEffect(useLiveBus, isPlaying) {
         if (!useLiveBus) return@LaunchedEffect
         var lastNanos = 0L
         while (isActive) {
             var anyActive = false
+            var signalLive = false
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = now
 
-                val attackAlpha = (1f - exp(-dt * 58f)).coerceIn(0.15f, 1f)
-                val releaseAlpha = (1f - exp(-dt * 15f)).coerceIn(0.05f, 0.85f)
+                signalLive = isPlaying || AudioEngineBus.isLiveSignalFresh(now)
+                val attackAlpha = (1f - exp(-dt * 62f)).coerceIn(0.18f, 1f)
+                val releaseAlpha = (1f - exp(-dt * 14f)).coerceIn(0.05f, 0.85f)
                 val targets = AudioEngineBus.liveSpectrumTargets
 
                 for (i in 0 until 32) {
-                    val target = if (isPlaying) targets[i].coerceIn(0f, 1f) else 0f
+                    val target = if (signalLive) targets[i].coerceIn(0f, 1f) else 0f
                     val cur = displayBands[i]
                     val next = if (target > cur) {
                         cur + (target - cur) * attackAlpha
@@ -102,11 +110,11 @@ fun PixelLedSpectrumVisualizer(
                     val curPeak = displayPeaks[i]
                     if (clamped >= curPeak) {
                         displayPeaks[i] = clamped
-                        peakHoldTimer[i] = 0.11f
+                        peakHoldTimer[i] = 0.14f
                     } else if (peakHoldTimer[i] > 0f) {
                         peakHoldTimer[i] = (peakHoldTimer[i] - dt).coerceAtLeast(0f)
                     } else {
-                        val nextPeak = max(clamped, curPeak - dt * 0.72f)
+                        val nextPeak = max(clamped, curPeak - dt * 0.68f)
                         displayPeaks[i] = if (nextPeak < 0.003f) 0f else nextPeak
                     }
 
@@ -114,94 +122,326 @@ fun PixelLedSpectrumVisualizer(
                         anyActive = true
                     }
                 }
-                frameTick.longValue = now
+                frameTick.longValue = frameTick.longValue + 1L
             }
-            if (!isPlaying && !anyActive) break
+            if (!signalLive && !anyActive) break
         }
     }
+
+    val themeCyan = NeonCyan
+    val themeYellow = CyberYellow
+    val themeCrimson = KatanaCrimson
+    val themeBone = BoneWhite
+    val themeBorder = SteelBorder
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(barHeight)
     ) {
-        if (useLiveBus) {
-            @Suppress("UNUSED_VARIABLE")
-            val tick = frameTick.longValue
-        }
+        // Observable non-dead branch guarantees R8 release minifier preserves Snapshot state read
+        val epoch = if (useLiveBus) frameTick.longValue else 0L
+        if (useLiveBus && epoch < 0L) return@Canvas
 
         val count = if (useLiveBus) 32 else bands.size.coerceAtLeast(1)
-        val gapX = 1.8.dp.toPx()
-        val barWidth = ((size.width - gapX * (count - 1)) / count).coerceAtLeast(2f)
-        val segments = 12
-        val gapY = 1.4.dp.toPx()
-        val segHeight = ((size.height - gapY * (segments - 1)) / segments).coerceAtLeast(1.8f)
-        val unlitColor = SteelBorder.copy(alpha = 0.24f)
         val showPeakHold = AudioEngineBus.visualizerPeakHold
 
-        for (i in 0 until count) {
-            val mag = if (useLiveBus) {
-                displayBands[i].coerceIn(0f, 1f)
-            } else {
-                bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
-            }
-            val peak = if (useLiveBus) {
-                displayPeaks[i].coerceIn(0f, 1f)
-            } else {
-                peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+        val lowColor = if (chronosActive) themeCrimson else themeCyan
+        val midColor = if (chronosActive) themeCyan else themeYellow
+        val highColor = if (chronosActive) themeBone else themeCrimson
+
+        when (style) {
+            VisualizerStyle.LED_MATRIX -> {
+                val gapX = 1.6.dp.toPx()
+                val barWidth = ((size.width - gapX * (count - 1)) / count).coerceAtLeast(2f)
+                val segments = 14
+                val gapY = 1.2.dp.toPx()
+                val segHeight = ((size.height - gapY * (segments - 1)) / segments).coerceAtLeast(1.5f)
+                val unlitColor = themeBorder.copy(alpha = 0.20f)
+
+                for (i in 0 until count) {
+                    val mag = if (useLiveBus) displayBands[i].coerceIn(0f, 1f) else bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                    val peak = if (useLiveBus) displayPeaks[i].coerceIn(0f, 1f) else peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+
+                    val x = i * (barWidth + gapX)
+                    val exactLit = mag * segments
+                    val fullLit = exactLit.toInt().coerceIn(0, segments)
+                    val topFrac = (exactLit - fullLit).coerceIn(0f, 1f)
+                    val peakSeg = (peak * (segments - 1)).roundToInt().coerceIn(0, segments - 1)
+
+                    // Subtle ambient phosphor column bloom behind energetic bars
+                    if (mag > 0.14f) {
+                        val glowH = size.height * mag
+                        drawRect(
+                            color = (if (mag > 0.72f) highColor else midColor).copy(alpha = 0.08f * mag),
+                            topLeft = Offset(x - 0.5f, size.height - glowH),
+                            size = Size(barWidth + 1f, glowH)
+                        )
+                    }
+
+                    for (s in 0 until segments) {
+                        val y = size.height - (s + 1) * segHeight - s * gapY
+                        val ratio = s.toFloat() / (segments - 1)
+                        val segColor = when {
+                            ratio > 0.74f -> highColor
+                            ratio > 0.34f -> midColor
+                            else -> lowColor
+                        }
+                        val isPeakCap = showPeakHold && peak > 0.035f && s == peakSeg
+
+                        when {
+                            isPeakCap -> {
+                                drawRect(
+                                    color = themeBone,
+                                    topLeft = Offset(x, y),
+                                    size = Size(barWidth, segHeight)
+                                )
+                            }
+                            s < fullLit -> {
+                                drawRect(
+                                    color = segColor,
+                                    topLeft = Offset(x, y),
+                                    size = Size(barWidth, segHeight)
+                                )
+                            }
+                            s == fullLit && topFrac > 0.05f -> {
+                                drawRect(
+                                    color = unlitColor,
+                                    topLeft = Offset(x, y),
+                                    size = Size(barWidth, segHeight)
+                                )
+                                drawRect(
+                                    color = segColor.copy(alpha = (0.18f + topFrac * 0.82f).coerceIn(0f, 1f)),
+                                    topLeft = Offset(x, y),
+                                    size = Size(barWidth, segHeight)
+                                )
+                            }
+                            else -> {
+                                drawRect(
+                                    color = unlitColor,
+                                    topLeft = Offset(x, y),
+                                    size = Size(barWidth, segHeight)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            val x = i * (barWidth + gapX)
-            val exactLit = mag * segments
-            val fullLit = exactLit.toInt().coerceIn(0, segments)
-            val topFrac = (exactLit - fullLit).coerceIn(0f, 1f)
-            val peakSeg = (peak * (segments - 1)).roundToInt().coerceIn(0, segments - 1)
+            VisualizerStyle.NEON_BARS -> {
+                val gapX = 2.dp.toPx()
+                val barWidth = ((size.width - gapX * (count - 1)) / count).coerceAtLeast(2.2f)
+                val horizonY = size.height * 0.78f
+                val reflMaxH = size.height - horizonY - 1.5.dp.toPx()
+                val corner = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                val barBrush = Brush.verticalGradient(
+                    0.0f to highColor,
+                    0.35f to midColor,
+                    1.0f to lowColor,
+                    startY = 0f,
+                    endY = horizonY
+                )
 
-            for (s in 0 until segments) {
-                val y = size.height - (s + 1) * segHeight - s * gapY
-                val ratio = s.toFloat() / (segments - 1)
-                val segColor = when {
-                    chronosActive && ratio > 0.65f -> NeonCyan
-                    chronosActive -> KatanaCrimson
-                    ratio > 0.72f -> KatanaCrimson
-                    ratio > 0.34f -> CyberYellow
-                    else -> NeonCyan
+                // Subtle horizon baseline
+                drawLine(
+                    color = lowColor.copy(alpha = 0.35f),
+                    start = Offset(0f, horizonY),
+                    end = Offset(size.width, horizonY),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                for (i in 0 until count) {
+                    val mag = if (useLiveBus) displayBands[i].coerceIn(0f, 1f) else bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                    val peak = if (useLiveBus) displayPeaks[i].coerceIn(0f, 1f) else peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                    val x = i * (barWidth + gapX)
+
+                    // Faint background track slot
+                    drawRoundRect(
+                        color = themeBorder.copy(alpha = 0.14f),
+                        topLeft = Offset(x, 0f),
+                        size = Size(barWidth, horizonY - 1f),
+                        cornerRadius = corner
+                    )
+
+                    val h = (mag * (horizonY - 2f)).coerceAtLeast(if (mag > 0.01f) 2f else 0f)
+                    if (h > 0f) {
+                        val topY = horizonY - h
+                        // Main gradient neon bar
+                        drawRoundRect(
+                            brush = barBrush,
+                            topLeft = Offset(x, topY),
+                            size = Size(barWidth, h),
+                            cornerRadius = corner
+                        )
+                        // Bright luminous top cap
+                        drawRect(
+                            color = themeBone.copy(alpha = 0.85f),
+                            topLeft = Offset(x, topY),
+                            size = Size(barWidth, 1.8.dp.toPx().coerceAtMost(h))
+                        )
+                        // Subtle mirrored floor reflection
+                        val reflH = (mag * reflMaxH).coerceAtLeast(1f)
+                        drawRect(
+                            color = lowColor.copy(alpha = 0.26f * mag),
+                            topLeft = Offset(x, horizonY + 1.5.dp.toPx()),
+                            size = Size(barWidth, reflH)
+                        )
+                    }
+
+                    // Floating peak hold pin
+                    if (showPeakHold && peak > 0.04f) {
+                        val peakY = (horizonY - peak * (horizonY - 2f)).coerceIn(1f, horizonY - 2f)
+                        drawRect(
+                            color = themeBone,
+                            topLeft = Offset(x, peakY - 1.5.dp.toPx()),
+                            size = Size(barWidth, 1.8.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            VisualizerStyle.SPECTRUM_WAVE -> {
+                // Subtle calibration grid
+                for (r in 1..3) {
+                    val gy = size.height * (r / 4f)
+                    drawLine(
+                        color = themeBorder.copy(alpha = 0.18f),
+                        start = Offset(0f, gy),
+                        end = Offset(size.width, gy),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
                 }
 
-                val isPeakCap = showPeakHold && peak > 0.035f && s == peakSeg
+                val stepX = size.width / (count - 1).coerceAtLeast(1)
+                val padTop = 3.dp.toPx()
+                val usableH = (size.height - padTop - 2.dp.toPx()).coerceAtLeast(4f)
 
-                when {
-                    isPeakCap -> {
+                wavePath.reset()
+                var prevX = 0f
+                var prevY = size.height - 1.dp.toPx()
+                for (i in 0 until count) {
+                    val mag = if (useLiveBus) displayBands[i].coerceIn(0f, 1f) else bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                    val x = i * stepX
+                    val y = size.height - 1.dp.toPx() - mag * usableH
+                    if (i == 0) {
+                        wavePath.moveTo(x, y)
+                    } else {
+                        val midX = (prevX + x) * 0.5f
+                        wavePath.cubicTo(midX, prevY, midX, y, x, y)
+                    }
+                    prevX = x
+                    prevY = y
+                }
+
+                waveFillPath.reset()
+                waveFillPath.addPath(wavePath)
+                waveFillPath.lineTo(size.width, size.height)
+                waveFillPath.lineTo(0f, size.height)
+                waveFillPath.close()
+
+                drawPath(
+                    path = waveFillPath,
+                    brush = Brush.verticalGradient(
+                        0.0f to highColor.copy(alpha = 0.42f),
+                        0.45f to midColor.copy(alpha = 0.28f),
+                        1.0f to lowColor.copy(alpha = 0.04f)
+                    )
+                )
+                // Soft outer neon bloom
+                drawPath(
+                    path = wavePath,
+                    brush = Brush.horizontalGradient(listOf(lowColor, midColor, highColor)),
+                    alpha = 0.34f,
+                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                // Crisp inner phosphor trace
+                drawPath(
+                    path = wavePath,
+                    brush = Brush.horizontalGradient(listOf(lowColor, midColor, themeBone)),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                // Floating peak hold dots along the harmonic peaks
+                if (showPeakHold) {
+                    for (i in 0 until count step 2) {
+                        val peak = if (useLiveBus) displayPeaks[i].coerceIn(0f, 1f) else peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                        if (peak > 0.08f) {
+                            val px = i * stepX
+                            val py = size.height - 1.dp.toPx() - peak * usableH
+                            drawCircle(
+                                color = themeBone.copy(alpha = 0.85f),
+                                radius = 1.6.dp.toPx(),
+                                center = Offset(px, py)
+                            )
+                        }
+                    }
+                }
+            }
+
+            VisualizerStyle.MIRROR_PULSE -> {
+                val gapX = 1.8.dp.toPx()
+                val barWidth = ((size.width - gapX * (count - 1)) / count).coerceAtLeast(2f)
+                val midY = size.height * 0.5f
+                val maxHalfH = (midY - 2.dp.toPx()).coerceAtLeast(2f)
+
+                // Central glowing laser horizon
+                drawLine(
+                    color = lowColor.copy(alpha = 0.45f),
+                    start = Offset(0f, midY),
+                    end = Offset(size.width, midY),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                for (i in 0 until count) {
+                    val mag = if (useLiveBus) displayBands[i].coerceIn(0f, 1f) else bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                    val peak = if (useLiveBus) displayPeaks[i].coerceIn(0f, 1f) else peaks.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                    val x = i * (barWidth + gapX)
+                    val halfH = (mag * maxHalfH).coerceAtLeast(if (mag > 0.01f) 1.5f else 0f)
+
+                    if (halfH > 0f) {
+                        val barColor = when {
+                            mag > 0.72f -> highColor
+                            mag > 0.36f -> midColor
+                            else -> lowColor
+                        }
+                        // Outer soft glow
                         drawRect(
-                            color = BoneWhite,
-                            topLeft = Offset(x, y),
-                            size = Size(barWidth, segHeight)
+                            color = barColor.copy(alpha = 0.22f),
+                            topLeft = Offset(x - 0.8f, midY - halfH - 1f),
+                            size = Size(barWidth + 1.6f, halfH * 2f + 2f)
+                        )
+                        // Symmetrical crisp core bar
+                        drawRect(
+                            color = barColor,
+                            topLeft = Offset(x, midY - halfH),
+                            size = Size(barWidth, halfH * 2f)
+                        )
+                        // Bright white center spark
+                        val coreH = (halfH * 0.28f).coerceAtLeast(1.2f)
+                        drawRect(
+                            color = themeBone.copy(alpha = 0.75f),
+                            topLeft = Offset(x, midY - coreH),
+                            size = Size(barWidth, coreH * 2f)
+                        )
+                    } else {
+                        drawRect(
+                            color = themeBorder.copy(alpha = 0.25f),
+                            topLeft = Offset(x, midY - 1f),
+                            size = Size(barWidth, 2f)
                         )
                     }
-                    s < fullLit -> {
+
+                    if (showPeakHold && peak > 0.05f) {
+                        val peakOffset = peak * maxHalfH
                         drawRect(
-                            color = segColor,
-                            topLeft = Offset(x, y),
-                            size = Size(barWidth, segHeight)
-                        )
-                    }
-                    s == fullLit && topFrac > 0.06f -> {
-                        drawRect(
-                            color = unlitColor,
-                            topLeft = Offset(x, y),
-                            size = Size(barWidth, segHeight)
+                            color = themeBone,
+                            topLeft = Offset(x, (midY - peakOffset - 1.5f).coerceAtLeast(0f)),
+                            size = Size(barWidth, 1.5.dp.toPx())
                         )
                         drawRect(
-                            color = segColor.copy(alpha = (0.18f + topFrac * 0.82f).coerceIn(0f, 1f)),
-                            topLeft = Offset(x, y),
-                            size = Size(barWidth, segHeight)
-                        )
-                    }
-                    else -> {
-                        drawRect(
-                            color = unlitColor,
-                            topLeft = Offset(x, y),
-                            size = Size(barWidth, segHeight)
+                            color = themeBone.copy(alpha = 0.65f),
+                            topLeft = Offset(x, (midY + peakOffset).coerceAtMost(size.height - 2f)),
+                            size = Size(barWidth, 1.5.dp.toPx())
                         )
                     }
                 }
@@ -244,15 +484,17 @@ fun DualStereoVuBar(
         var clipTimerR = 0f
         while (isActive) {
             var active = false
+            var signalLive = false
             withFrameNanos { now ->
                 val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = now
 
-                val attack = (1f - exp(-dt * 54f)).coerceIn(0.15f, 1f)
+                signalLive = isPlaying || AudioEngineBus.isLiveSignalFresh(now)
+                val attack = (1f - exp(-dt * 56f)).coerceIn(0.16f, 1f)
                 val release = (1f - exp(-dt * 14f)).coerceIn(0.05f, 0.85f)
 
-                val targetL = if (isPlaying) AudioEngineBus.liveVuLeft.coerceIn(0f, 1f) else 0f
-                val targetR = if (isPlaying) AudioEngineBus.liveVuRight.coerceIn(0f, 1f) else 0f
+                val targetL = if (signalLive) AudioEngineBus.liveVuLeft.coerceIn(0f, 1f) else 0f
+                val targetR = if (signalLive) AudioEngineBus.liveVuRight.coerceIn(0f, 1f) else 0f
 
                 val curL = liveVuL.floatValue
                 val nextL = if (targetL > curL) curL + (targetL - curL) * attack else curL + (targetL - curL) * release
@@ -269,14 +511,14 @@ fun DualStereoVuBar(
                 livePeakL.floatValue = if (nextPeakL < 0.003f) 0f else nextPeakL
                 livePeakR.floatValue = if (nextPeakR < 0.003f) 0f else nextPeakR
 
-                if (isPlaying && AudioEngineBus.liveClipLeft) clipTimerL = 0.35f else clipTimerL = (clipTimerL - dt).coerceAtLeast(0f)
-                if (isPlaying && AudioEngineBus.liveClipRight) clipTimerR = 0.35f else clipTimerR = (clipTimerR - dt).coerceAtLeast(0f)
+                if (signalLive && AudioEngineBus.liveClipLeft) clipTimerL = 0.35f else clipTimerL = (clipTimerL - dt).coerceAtLeast(0f)
+                if (signalLive && AudioEngineBus.liveClipRight) clipTimerR = 0.35f else clipTimerR = (clipTimerR - dt).coerceAtLeast(0f)
                 if (clipLatchL.value != (clipTimerL > 0f)) clipLatchL.value = clipTimerL > 0f
                 if (clipLatchR.value != (clipTimerR > 0f)) clipLatchR.value = clipTimerR > 0f
 
                 active = clampedL > 0.002f || clampedR > 0.002f || livePeakL.floatValue > 0.003f || livePeakR.floatValue > 0.003f || clipTimerL > 0f || clipTimerR > 0f
             }
-            if (!isPlaying && !active) break
+            if (!signalLive && !active) break
         }
     }
 

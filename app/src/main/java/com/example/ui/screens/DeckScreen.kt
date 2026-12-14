@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1187,10 +1188,12 @@ private fun DeckFftPanel(
     onOpenDspCore: () -> Unit,
     onOpenScope: () -> Unit
 ) {
-    // Only observe processingPath changes so DeckFftPanel NEVER recomposes on 60-120fps FFT/VU ticks!
+    val haptics = rememberCyberHaptics()
+    // Only observe processingPath & visualizerStyle changes so DeckFftPanel NEVER recomposes on 60-120fps FFT/VU ticks!
     val processingPath by remember(telemetryFlow) {
         telemetryFlow.map { it.processingPath }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = telemetryFlow.value.processingPath)
+    val vizStyle by AudioEngineBus.visualizerStyle.collectAsStateWithLifecycle()
 
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -1220,23 +1223,58 @@ private fun DeckFftPanel(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (compactWidth) "FFT // TAP SCOPE" else "FFT // 32B (TAP FOR SCOPE)",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 9.sp else 10.sp),
-                    color = NeonCyan,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                // Visualizer Style Switcher Pill (LED / BARS / WAVE / MIRROR)
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onOpenScope)
-                )
+                        .clip(CutCornerShape(3.dp))
+                        .background(NeonCyan.copy(alpha = 0.14f))
+                        .border(0.8.dp, NeonCyan.copy(alpha = 0.65f), CutCornerShape(3.dp))
+                        .clickable {
+                            haptics.tick()
+                            AudioEngineBus.cycleVisualizerStyle()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("deck_viz_style_chip")
+                ) {
+                    Text(
+                        text = "VIZ // ${vizStyle.shortLabel}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 8.5.sp else 9.sp),
+                        color = NeonCyan,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                // Dedicated CRT Oscilloscope Launch Pill
+                Box(
+                    modifier = Modifier
+                        .clip(CutCornerShape(3.dp))
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .border(0.8.dp, accentColor.copy(alpha = 0.65f), CutCornerShape(3.dp))
+                        .clickable {
+                            haptics.click()
+                            onOpenScope()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("deck_open_scope_chip")
+                ) {
+                    Text(
+                        text = "SCOPE",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 8.5.sp else 9.sp),
+                        color = accentColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
                 Text(
                     text = engineStatusLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 9.sp else 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 8.5.sp else 9.5.sp),
                     color = accentColor,
                     maxLines = 1,
                     softWrap = false,
@@ -1250,15 +1288,20 @@ private fun DeckFftPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenScope)
+                    .clickable {
+                        haptics.tick()
+                        AudioEngineBus.cycleVisualizerStyle()
+                    }
+                    .testTag("deck_visualizer_canvas")
             ) {
                 PixelLedSpectrumVisualizer(
                     bands = emptyList(),
                     peaks = emptyList(),
                     chronosActive = dspConfig.chronosActive,
-                    barHeight = if (compactHeight) 30.dp else 42.dp,
+                    barHeight = if (compactHeight) 36.dp else 48.dp,
                     isPlaying = isPlaying,
-                    useLiveBus = true
+                    useLiveBus = true,
+                    style = vizStyle
                 )
             }
 

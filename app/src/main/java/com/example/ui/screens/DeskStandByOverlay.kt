@@ -266,13 +266,15 @@ fun DeskStandByOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val deskVizStyle by AudioEngineBus.visualizerStyle.collectAsStateWithLifecycle()
                         PixelLedSpectrumVisualizer(
                             bands = emptyList(),
                             peaks = emptyList(),
                             chronosActive = chronosActive,
-                            barHeight = 36.dp,
+                            barHeight = 38.dp,
                             isPlaying = isPlaying,
-                            useLiveBus = true
+                            useLiveBus = true,
+                            style = deskVizStyle
                         )
                         DualStereoVuBar(
                             vuLeft = 0f,

@@ -616,7 +616,9 @@ private fun DspLiveSignalCard(
                 vuLeft = telemetry.vuLeft,
                 vuRight = telemetry.vuRight,
                 clipLeft = telemetry.peakClipLeft,
-                clipRight = telemetry.peakClipRight
+                clipRight = telemetry.peakClipRight,
+                isPlaying = isPlaying,
+                useLiveBus = true
             )
         }
     }

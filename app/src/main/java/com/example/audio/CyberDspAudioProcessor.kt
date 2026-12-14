@@ -161,16 +161,18 @@ class CyberDspAudioProcessor(
     // Fast LCG for TPDF triangular dithering when outputting PCM_16BIT
     private var ditherSeed = 0x1234567
 
-    private val fft = RealTimeFft(fftSize = 512, bandCount = 32)
-    private val fftRing = FloatArray(512)
-    private val fftOrdered = FloatArray(512)
+    private val fft = RealTimeFft(fftSize = 1024, bandCount = 32)
+    private val fftRing = FloatArray(1024)
+    private val fftOrdered = FloatArray(1024)
     private val liveBandScratch = FloatArray(32)
     private val livePeakScratch = FloatArray(32)
     private var fftWriteIndex = 0
 
-    // Real-time stereo oscilloscope capture rings (256 samples for rising zero-crossing trigger)
-    private val oscRingL = FloatArray(256)
-    private val oscRingR = FloatArray(256)
+    // Real-time stereo oscilloscope capture rings (512 samples for rock-steady zero-crossing trigger)
+    private val oscRingL = FloatArray(512)
+    private val oscRingR = FloatArray(512)
+    private val liveOscLScratch = FloatArray(AudioEngineBus.LIVE_OSC_SAMPLES)
+    private val liveOscRScratch = FloatArray(AudioEngineBus.LIVE_OSC_SAMPLES)
     private var oscWriteIndex = 0
     private var oscDecimCounter = 0
 
@@ -433,8 +435,8 @@ class CyberDspAudioProcessor(
         val explicitRgDb = AudioEngineBus.activeTrackReplayGainDb
         val targetSleepFade = AudioEngineBus.sleepFadeGain.coerceIn(0f, 1f)
         val targetCrossfade = AudioEngineBus.crossfadeGain.coerceIn(0f, 1f)
-        val telemetryOn = AudioEngineBus.uiTelemetryActive
-        val scopeOn = telemetryOn && AudioEngineBus.oscilloscopeActive
+        val scopeOn = AudioEngineBus.oscilloscopeActive
+        val telemetryOn = AudioEngineBus.uiTelemetryActive || scopeOn
         val outputFloat = outputEncoding == C.ENCODING_PCM_FLOAT
 
         val targetRgDb = if (!replayGainOn) {
@@ -641,7 +643,7 @@ class CyberDspAudioProcessor(
                 sumProdLR += l * r
 
                 fftRing[fftWriteIndex] = (l + r) * 0.5f
-                fftWriteIndex = (fftWriteIndex + 1) and 511
+                fftWriteIndex = (fftWriteIndex + 1) and 1023
 
                 if (scopeOn) {
                     oscDecimCounter++
@@ -649,7 +651,7 @@ class CyberDspAudioProcessor(
                         oscDecimCounter = 0
                         oscRingL[oscWriteIndex] = l
                         oscRingR[oscWriteIndex] = r
-                        oscWriteIndex = (oscWriteIndex + 1) and 255
+                        oscWriteIndex = (oscWriteIndex + 1) and 511
                     }
                 }
             }
@@ -726,8 +728,8 @@ class CyberDspAudioProcessor(
         val replayGainOn = !bypass && config.replayGainEnabled
         val explicitRgDb = AudioEngineBus.activeTrackReplayGainDb
         val targetSleepFade = AudioEngineBus.sleepFadeGain.coerceIn(0f, 1f)
-        val telemetryOn = AudioEngineBus.uiTelemetryActive
-        val scopeOn = telemetryOn && AudioEngineBus.oscilloscopeActive
+        val scopeOn = AudioEngineBus.oscilloscopeActive
+        val telemetryOn = AudioEngineBus.uiTelemetryActive || scopeOn
         val outputFloat = outputEncoding == C.ENCODING_PCM_FLOAT
 
         val targetRgDb = if (!replayGainOn) {
@@ -788,7 +790,7 @@ class CyberDspAudioProcessor(
                 if (absM > peakL) peakL = absM
                 sumSqL += mono * mono
                 fftRing[fftWriteIndex] = mono
-                fftWriteIndex = (fftWriteIndex + 1) and 511
+                fftWriteIndex = (fftWriteIndex + 1) and 1023
 
                 if (scopeOn) {
                     oscDecimCounter++
@@ -796,7 +798,7 @@ class CyberDspAudioProcessor(
                         oscDecimCounter = 0
                         oscRingL[oscWriteIndex] = mono
                         oscRingR[oscWriteIndex] = mono
-                        oscWriteIndex = (oscWriteIndex + 1) and 255
+                        oscWriteIndex = (oscWriteIndex + 1) and 511
                     }
                 }
             }
@@ -853,8 +855,8 @@ class CyberDspAudioProcessor(
     ) {
         val nowNs = System.nanoTime()
         val hwIntervalMs = HardwareProfile.current.telemetryIntervalMs
-        val liveIntervalNs = hwIntervalMs * 1_000_000L
-        if (nowNs - lastLivePublishNs < liveIntervalNs) return
+        val liveIntervalNs = (if (scopeOn) minOf(hwIntervalMs, 14L) else hwIntervalMs) * 1_000_000L
+        if (lastLivePublishNs != 0L && nowNs >= lastLivePublishNs && (nowNs - lastLivePublishNs) < liveIntervalNs) return
         lastLivePublishNs = nowNs
 
         try {
@@ -865,7 +867,7 @@ class CyberDspAudioProcessor(
             smoothedVuL = (if (meterL > smoothedVuL) meterL else smoothedVuL * 0.62f + meterL * 0.38f).coerceIn(0f, 1f)
             smoothedVuR = (if (meterR > smoothedVuR) meterR else smoothedVuR * 0.62f + meterR * 0.38f).coerceIn(0f, 1f)
 
-            val tailLen = 512 - fftWriteIndex
+            val tailLen = 1024 - fftWriteIndex
             System.arraycopy(fftRing, fftWriteIndex, fftOrdered, 0, tailLen)
             if (fftWriteIndex > 0) {
                 System.arraycopy(fftRing, 0, fftOrdered, tailLen, fftWriteIndex)
@@ -893,10 +895,19 @@ class CyberDspAudioProcessor(
                 bassEnergy = bass
             )
 
-            // Throttle StateFlow emissions (~48ms normally, ~24ms when full-screen Oscilloscope is open)
-            // so Compose non-Canvas readers never experience high-frequency recomposition overhead
-            val flowIntervalNs = (if (scopeOn) 24L else 48L) * 1_000_000L
-            if (nowNs - lastFlowPublishNs < flowIntervalNs) return
+            // Zero-allocation live stereo oscilloscope feed at full 60-90Hz when CRT Scope is open
+            if (scopeOn) {
+                extractTriggeredOscilloscopeFast(liveOscLScratch, liveOscRScratch)
+                AudioEngineBus.publishLiveOscilloscope(
+                    left = liveOscLScratch,
+                    right = liveOscRScratch,
+                    phaseCorrelation = phaseCorrelation
+                )
+            }
+
+            // Throttle StateFlow emissions (~48ms) so non-Canvas Compose badges stay lightweight
+            val flowIntervalNs = 48L * 1_000_000L
+            if (lastFlowPublishNs != 0L && nowNs >= lastFlowPublishNs && (nowNs - lastFlowPublishNs) < flowIntervalNs) return
             lastFlowPublishNs = nowNs
 
             val bands = ArrayList<Float>(liveBandScratch.size)
@@ -905,7 +916,17 @@ class CyberDspAudioProcessor(
                 bands.add(liveBandScratch[i])
                 peaks.add(livePeakScratch[i])
             }
-            val oscPair = if (scopeOn) extractTriggeredOscilloscope() else null
+            val oscPair = if (scopeOn) {
+                val outL = ArrayList<Float>(liveOscLScratch.size)
+                val outR = ArrayList<Float>(liveOscRScratch.size)
+                for (i in liveOscLScratch.indices) {
+                    outL.add(liveOscLScratch[i])
+                    outR.add(liveOscRScratch[i])
+                }
+                outL to outR
+            } else {
+                null
+            }
 
             val pathLabel = when {
                 config.pureDirectBypass && outputFloat -> "DIRECT FLOAT32"
@@ -966,25 +987,41 @@ class CyberDspAudioProcessor(
         return v + 1
     }
 
-    private fun extractTriggeredOscilloscope(): Pair<List<Float>, List<Float>> {
-        val sampleCount = 96
-        var triggerOffset = 0
-        for (i in 1 until 140) {
-            val prevIdx = (oscWriteIndex + i - 1) and 255
-            val currIdx = (oscWriteIndex + i) and 255
-            if (oscRingL[prevIdx] <= 0f && oscRingL[currIdx] > 0f) {
+    /**
+     * Zero-allocation rising zero-crossing triggered stereo oscilloscope extractor with hysteresis
+     * so CRT waveforms lock rock-steady without horizontal jitter.
+     */
+    private fun extractTriggeredOscilloscopeFast(outL: FloatArray, outR: FloatArray) {
+        val sampleCount = minOf(outL.size, outR.size)
+        val searchLimit = 512 - sampleCount
+        var triggerOffset = -1
+        var armed = false
+        for (i in 0 until searchLimit) {
+            val idx = (oscWriteIndex + i) and 511
+            val s = (oscRingL[idx] + oscRingR[idx]) * 0.5f
+            if (s <= -0.008f) {
+                armed = true
+            } else if (armed && s > 0.008f) {
                 triggerOffset = i
                 break
             }
         }
-        val outL = ArrayList<Float>(sampleCount)
-        val outR = ArrayList<Float>(sampleCount)
-        for (k in 0 until sampleCount) {
-            val idx = (oscWriteIndex + triggerOffset + k) and 255
-            outL.add(oscRingL[idx])
-            outR.add(oscRingR[idx])
+        if (triggerOffset < 0) {
+            triggerOffset = 0
+            for (i in 1 until searchLimit) {
+                val prevIdx = (oscWriteIndex + i - 1) and 511
+                val currIdx = (oscWriteIndex + i) and 511
+                if (oscRingL[prevIdx] <= 0f && oscRingL[currIdx] > 0f) {
+                    triggerOffset = i
+                    break
+                }
+            }
         }
-        return outL to outR
+        for (k in 0 until sampleCount) {
+            val idx = (oscWriteIndex + triggerOffset + k) and 511
+            outL[k] = oscRingL[idx]
+            outR[k] = oscRingR[idx]
+        }
     }
 
     private fun readNormalizedFloat(buf: ByteBuffer, encoding: Int): Float {
@@ -1146,6 +1183,8 @@ class CyberDspAudioProcessor(
         crossfeedLpL = 0f
         crossfeedLpR = 0f
         limiterGain = 1f
+        lastLivePublishNs = 0L
+        lastFlowPublishNs = 0L
     }
 
     override fun onReset() {
@@ -1155,6 +1194,7 @@ class CyberDspAudioProcessor(
         oscRingR.fill(0f)
         fftWriteIndex = 0
         oscWriteIndex = 0
+        oscDecimCounter = 0
         smoothedVuL = 0f
         smoothedVuR = 0f
         adaptiveRmsEnvelope = 0.18f

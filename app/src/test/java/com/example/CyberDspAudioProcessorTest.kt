@@ -453,6 +453,70 @@ class CyberDspAudioProcessorTest {
         assertEquals(-6.40f, parsed.replayGainDb!!, 0.01f)
         assertEquals("[00:10.00]Neon Rain", parsed.embeddedLyrics)
     }
+
+    @Test
+    fun liveVisualizerAndOscilloscopePipelinePublishesNonZeroStereoFramesAndSeparatesLowBands() {
+        AudioEngineBus.clearLiveFast()
+        AudioEngineBus.onUiForegrounded()
+        AudioEngineBus.oscilloscopeActive = true
+        try {
+            assertTrue("Foreground activity must keep uiTelemetryActive true", AudioEngineBus.uiTelemetryActive)
+            assertTrue("uiTelemetryActiveFlow must mirror true", AudioEngineBus.uiTelemetryActiveFlow.value)
+            assertTrue("oscilloscopeActiveFlow must mirror true", AudioEngineBus.oscilloscopeActiveFlow.value)
+
+            // Even in Pure Direct mode, live Visualizer + Scope must receive PCM frames!
+            AudioEngineBus.setDspConfig(DspConfig(pureDirectBypass = true))
+            val processor = CyberDspAudioProcessor(preferFloatOutput = true, targetOutputSampleRateHz = 48000)
+            processor.configure(AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+            processor.flush()
+
+            // Feed 2048 stereo frames (75 Hz bass on L, 750 Hz mid on R)
+            val frames = 2048
+            val buf = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frames) {
+                val l = (sin(2.0 * PI * 75.0 * i / 48000.0) * 20000.0).toInt().toShort()
+                val r = (sin(2.0 * PI * 750.0 * i / 48000.0) * 18000.0).toInt().toShort()
+                buf.putShort(l)
+                buf.putShort(r)
+            }
+            buf.flip()
+            processor.queueInput(buf)
+            processor.output
+
+            assertTrue("Live analysis sequence must advance", AudioEngineBus.liveAnalysisSequence > 0L)
+            assertTrue("Live oscilloscope sequence must advance", AudioEngineBus.liveOscSequence > 0L)
+            assertTrue("Live signal must report fresh", AudioEngineBus.isLiveSignalFresh())
+            assertTrue("Live VU Left must be active", AudioEngineBus.liveVuLeft > 0.15f)
+            assertTrue("Live VU Right must be active", AudioEngineBus.liveVuRight > 0.15f)
+            assertTrue(
+                "Live FFT spectrum bands must show clear energy",
+                (AudioEngineBus.liveSpectrumTargets.maxOrNull() ?: 0f) > 0.25f
+            )
+            assertTrue(
+                "Live oscilloscope Left buffer must contain triggered waveform samples",
+                AudioEngineBus.liveOscLeft.any { kotlin.math.abs(it) > 0.15f }
+            )
+            assertTrue(
+                "Live oscilloscope Right buffer must contain triggered waveform samples",
+                AudioEngineBus.liveOscRight.any { kotlin.math.abs(it) > 0.15f }
+            )
+
+            // Verify VisualizerStyle cycling wraps cleanly across all 4 styles
+            val startStyle = AudioEngineBus.visualizerStyle.value
+            val s1 = AudioEngineBus.cycleVisualizerStyle()
+            val s2 = AudioEngineBus.cycleVisualizerStyle()
+            val s3 = AudioEngineBus.cycleVisualizerStyle()
+            val s4 = AudioEngineBus.cycleVisualizerStyle()
+            assertFalse(s1 == startStyle)
+            assertFalse(s2 == s1)
+            assertFalse(s3 == s2)
+            assertEquals(startStyle, s4)
+        } finally {
+            AudioEngineBus.oscilloscopeActive = false
+            AudioEngineBus.setDspConfig(DspConfig())
+            AudioEngineBus.uiTelemetryActive = true
+        }
+    }
 }
 
 

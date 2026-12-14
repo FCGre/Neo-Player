@@ -49,6 +49,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -250,8 +251,13 @@ class CyberPlaybackService : MediaSessionService() {
         player.skipSilenceEnabled = AudioEngineBus.currentConfigSnapshot.skipSilenceEnabled
         applyAudioOffloadPreference(player, canUseHardwareOffload(AudioEngineBus.currentConfigSnapshot))
         serviceScope.launch {
-            AudioEngineBus.dspConfig
-                .map { Triple(it.skipSilenceEnabled, canUseHardwareOffload(it), it.pureDirectBypass) }
+            combine(
+                AudioEngineBus.dspConfig,
+                AudioEngineBus.uiTelemetryActiveFlow,
+                AudioEngineBus.oscilloscopeActiveFlow
+            ) { cfg, uiActive, scopeActive ->
+                Triple(cfg.skipSilenceEnabled, canUseHardwareOffload(cfg) && !uiActive && !scopeActive, cfg.pureDirectBypass)
+            }
                 .distinctUntilChanged()
                 .collect { (skipSilence, offloadAllowed, _) ->
                     exoPlayer?.let { p ->
@@ -463,7 +469,8 @@ class CyberPlaybackService : MediaSessionService() {
             cfg.crossfadeSeconds == 0 &&
             cfg.fineVolumeGain >= 0.99f &&
             !cfg.skipSilenceEnabled &&
-            !AudioEngineBus.uiTelemetryActive
+            !AudioEngineBus.uiTelemetryActive &&
+            !AudioEngineBus.oscilloscopeActive
     }
 
     private fun applyAudioOffloadPreference(player: ExoPlayer, allowOffload: Boolean) {

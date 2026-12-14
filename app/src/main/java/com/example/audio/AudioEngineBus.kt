@@ -6,6 +6,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicInteger
+
+enum class VisualizerStyle(val shortLabel: String, val displayName: String) {
+    LED_MATRIX("LED", "LED MATRIX"),
+    NEON_BARS("BARS", "NEON BARS"),
+    SPECTRUM_WAVE("WAVE", "GLOW WAVE"),
+    MIRROR_PULSE("MIRROR", "MIRROR PULSE");
+
+    fun next(): VisualizerStyle {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+}
 
 /**
  * Lock-free process-wide bridge between the Media3 AudioProcessor / PlaybackService
@@ -13,11 +26,26 @@ import kotlinx.coroutines.flow.update
  */
 object AudioEngineBus {
 
+    const val LIVE_OSC_SAMPLES = 128
+
     private val _dspConfig = MutableStateFlow(DspConfig())
     val dspConfig: StateFlow<DspConfig> = _dspConfig.asStateFlow()
 
     private val _telemetry = MutableStateFlow(AudioTelemetry())
     val telemetry: StateFlow<AudioTelemetry> = _telemetry.asStateFlow()
+
+    private val _visualizerStyle = MutableStateFlow(VisualizerStyle.LED_MATRIX)
+    val visualizerStyle: StateFlow<VisualizerStyle> = _visualizerStyle.asStateFlow()
+
+    fun setVisualizerStyle(style: VisualizerStyle) {
+        _visualizerStyle.value = style
+    }
+
+    fun cycleVisualizerStyle(): VisualizerStyle {
+        val next = _visualizerStyle.value.next()
+        _visualizerStyle.value = next
+        return next
+    }
 
     @Volatile
     var currentConfigSnapshot: DspConfig = DspConfig()
@@ -101,17 +129,52 @@ object AudioEngineBus {
     }
 
     /**
-     * Set to false when MainActivity stops / screen turns off so CyberDspAudioProcessor
-     * skips FFT, VU, and oscilloscope processing entirely during background playback.
+     * Reference-counted UI foreground telemetry state so Activity recreation / config changes
+     * can never leave uiTelemetryActive stuck at false while the app is visible.
      */
+    private val foregroundActivityCount = AtomicInteger(0)
+
+    private val _uiTelemetryActiveFlow = MutableStateFlow(true)
+    val uiTelemetryActiveFlow: StateFlow<Boolean> = _uiTelemetryActiveFlow.asStateFlow()
+
     @Volatile
     var uiTelemetryActive: Boolean = true
+        set(value) {
+            field = value
+            _uiTelemetryActiveFlow.value = value
+        }
+
+    fun onUiForegrounded() {
+        foregroundActivityCount.incrementAndGet()
+        uiTelemetryActive = true
+        notifyServiceSettingsChanged()
+    }
+
+    fun onUiBackgrounded() {
+        val remaining = foregroundActivityCount.decrementAndGet().coerceAtLeast(0)
+        if (remaining == 0) {
+            foregroundActivityCount.set(0)
+            uiTelemetryActive = false
+            notifyServiceSettingsChanged()
+        }
+    }
+
+    private val _oscilloscopeActiveFlow = MutableStateFlow(false)
+    val oscilloscopeActiveFlow: StateFlow<Boolean> = _oscilloscopeActiveFlow.asStateFlow()
 
     /**
      * Enabled only while the full-screen CRT Oscilloscope overlay is visible.
+     * Setting this true also wakes CyberPlaybackService to disable hardware offload immediately.
      */
     @Volatile
     var oscilloscopeActive: Boolean = false
+        set(value) {
+            field = value
+            _oscilloscopeActiveFlow.value = value
+            if (value) {
+                notifyServiceSettingsChanged()
+            }
+        }
 
     fun updateDspConfig(transform: (DspConfig) -> DspConfig) {
         _dspConfig.update { prev ->
@@ -128,10 +191,19 @@ object AudioEngineBus {
 
     /**
      * Zero-allocation lock-free live telemetry buffers read directly by 60-120fps VSync Canvas
-     * visualizers & VU meters without causing Jetpack Compose recompositions.
+     * visualizers, VU meters, and CRT Oscilloscope without causing Jetpack Compose recompositions.
      */
     val liveSpectrumTargets: FloatArray = FloatArray(32)
     val livePeakTargets: FloatArray = FloatArray(32)
+
+    val liveOscLeft: FloatArray = FloatArray(LIVE_OSC_SAMPLES)
+    val liveOscRight: FloatArray = FloatArray(LIVE_OSC_SAMPLES)
+
+    @Volatile
+    var liveOscPhaseCorrelation: Float = 1f
+
+    @Volatile
+    var liveOscSequence: Long = 0L
 
     @Volatile
     var liveVuLeft: Float = 0f
@@ -150,6 +222,16 @@ object AudioEngineBus {
 
     @Volatile
     var liveAnalysisSequence: Long = 0L
+
+    @Volatile
+    var lastLivePublishElapsedNs: Long = 0L
+
+    fun isLiveSignalFresh(nowNs: Long = System.nanoTime(), windowMs: Long = 220L): Boolean {
+        val last = lastLivePublishElapsedNs
+        if (last == 0L) return false
+        val delta = nowNs - last
+        return delta in 0L..(windowMs * 1_000_000L)
+    }
 
     fun publishLiveFast(
         bands: FloatArray,
@@ -170,7 +252,20 @@ object AudioEngineBus {
         liveClipLeft = clipLeft
         liveClipRight = clipRight
         liveBassEnergy = bassEnergy
+        lastLivePublishElapsedNs = System.nanoTime()
         liveAnalysisSequence += 1L
+    }
+
+    fun publishLiveOscilloscope(
+        left: FloatArray,
+        right: FloatArray,
+        phaseCorrelation: Float
+    ) {
+        val count = minOf(left.size, right.size, LIVE_OSC_SAMPLES)
+        System.arraycopy(left, 0, liveOscLeft, 0, count)
+        System.arraycopy(right, 0, liveOscRight, 0, count)
+        liveOscPhaseCorrelation = phaseCorrelation.coerceIn(-1f, 1f)
+        liveOscSequence += 1L
     }
 
     fun clearLiveFast() {
@@ -178,12 +273,17 @@ object AudioEngineBus {
             liveSpectrumTargets[i] = 0f
             livePeakTargets[i] = 0f
         }
+        liveOscLeft.fill(0f)
+        liveOscRight.fill(0f)
+        liveOscPhaseCorrelation = 1f
         liveVuLeft = 0f
         liveVuRight = 0f
         liveClipLeft = false
         liveClipRight = false
         liveBassEnergy = 0f
+        lastLivePublishElapsedNs = 0L
         liveAnalysisSequence += 1L
+        liveOscSequence += 1L
     }
 
     fun publishAnalysis(
@@ -250,12 +350,19 @@ object AudioEngineBus {
             liveSpectrumTargets[i] = spectrum[i]
             livePeakTargets[i] = peaks.getOrElse(i) { 0f }
         }
+        for (i in 0 until LIVE_OSC_SAMPLES) {
+            val l = liveOscLeft[i] * 0.72f
+            val r = liveOscRight[i] * 0.72f
+            liveOscLeft[i] = if (kotlin.math.abs(l) > 0.004f) l else 0f
+            liveOscRight[i] = if (kotlin.math.abs(r) > 0.004f) r else 0f
+        }
         liveVuLeft = (liveVuLeft * 0.72f).takeIf { it > 0.008f } ?: 0f
         liveVuRight = (liveVuRight * 0.72f).takeIf { it > 0.008f } ?: 0f
         liveClipLeft = false
         liveClipRight = false
         liveBassEnergy = (liveBassEnergy * 0.72f).takeIf { it > 0.008f } ?: 0f
         liveAnalysisSequence += 1L
+        liveOscSequence += 1L
 
         _telemetry.update { current ->
             val decayedOscL = if (oscilloscopeActive) {

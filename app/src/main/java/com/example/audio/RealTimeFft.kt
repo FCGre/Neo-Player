@@ -10,16 +10,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * High-performance Radix-2 Cooley-Tukey FFT analyzer (512-point with Hann window)
- * with precomputed twiddle factors and cached logarithmic frequency bin tables.
- * Produces 32 perceptually spaced frequency bands + peak-hold ballistics with minimal GC overhead.
+ * High-performance Radix-2 Cooley-Tukey FFT analyzer (default 1024-point with Hann window)
+ * featuring precomputed twiddle factors, fractional-bin low-frequency interpolation (eliminating
+ * chunky duplicate sub-bass bars), smooth perceptual A-tilt, and gentle adaptive gain normalization
+ * so both quiet acoustic tracks and hot EDM masters animate vibrantly with zero per-frame allocations.
  */
 class RealTimeFft(
-    private val fftSize: Int = 512,
+    private val fftSize: Int = 1024,
     val bandCount: Int = 32
 ) {
     private val real = FloatArray(fftSize)
     private val imag = FloatArray(fftSize)
+    private val magBuf = FloatArray(fftSize / 2)
     private val window = FloatArray(fftSize) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / (fftSize - 1)))).toFloat()
     }
@@ -32,15 +34,21 @@ class RealTimeFft(
     private val stageCos: FloatArray
     private val stageSin: FloatArray
 
-    // Precomputed perceptual frequency band bin bounds & tilt table (cached per sampleRate)
+    // Precomputed perceptual frequency band bin bounds, exact center bins, & perceptual tilt
     private var cachedSampleRate: Int = -1
     private val bandBinStart = IntArray(bandCount)
     private val bandBinEnd = IntArray(bandCount)
+    private val bandCenterBin = FloatArray(bandCount)
     private val bandTilt = FloatArray(bandCount) { band ->
-        1.0f + (band.toFloat() / bandCount) * 1.4f
+        val t = band.toFloat() / (bandCount - 1).coerceAtLeast(1)
+        // Natural pink-noise perceptual compensation (+0 dB sub-bass -> +9 dB air highs)
+        0.92f + t * 1.95f + t * t * 0.85f
     }
     private val invLn10 = (1.0 / ln(10.0)).toFloat()
     private val invNorm = 2.0f / fftSize
+
+    // Gentle auto-gain envelope so quiet masters still read cleanly without flattening dynamics
+    private var agcPeakDb = -16f
 
     init {
         var bits = 0
@@ -77,25 +85,28 @@ class RealTimeFft(
         cachedSampleRate = sr
 
         val nyquist = sr / 2.0
-        val minFreq = 32.0
-        val maxFreq = min(16500.0, nyquist * 0.92)
+        val minFreq = 28.0
+        val maxFreq = min(16800.0, nyquist * 0.92)
         val ratio = maxFreq / minFreq
         val halfFft = fftSize / 2
 
         for (band in 0 until bandCount) {
             val f0 = minFreq * ratio.pow(band.toDouble() / bandCount)
             val f1 = minFreq * ratio.pow((band + 1).toDouble() / bandCount)
+            val fCenter = sqrt(f0 * f1)
+            val exactCenter = ((fCenter / nyquist) * halfFft).toFloat().coerceIn(0.6f, (halfFft - 2).toFloat())
             val start = ((f0 / nyquist) * halfFft).toInt().coerceIn(1, halfFft - 1)
             val end = ((f1 / nyquist) * halfFft).toInt().coerceIn(start, halfFft - 1)
             bandBinStart[band] = start
             bandBinEnd[band] = end
+            bandCenterBin[band] = exactCenter
         }
     }
 
     /**
      * Zero-allocation fast FFT analysis writing directly into [outBands] and [outPeaks].
-     * Uses ultra-snappy transient attack so kicks/snares register instantaneously on the visualizer,
-     * while the UI Canvas handles 60-120fps VSync interpolation smoothly.
+     * Uses fractional-bin interpolation for sub-bass/bass bands so every bar moves independently
+     * with snappy transient attack and musical dB scaling.
      */
     fun analyzeFast(
         monoSamples: FloatArray,
@@ -145,32 +156,60 @@ class RealTimeFft(
             }
         }
 
+        // Precompute half-spectrum magnitudes once so fractional low-frequency interpolation is O(1)
+        val halfFft = fftSize / 2
+        for (bin in 0 until halfFft) {
+            val re = real[bin]
+            val im = imag[bin]
+            magBuf[bin] = sqrt(re * re + im * im) * invNorm
+        }
+
+        // Track frame peak dB for gentle adaptive loudness normalization
+        var framePeakDb = -72f
         val sens = sensitivity.coerceIn(0.6f, 1.5f)
         val outLen = min(bandCount, min(outBands.size, outPeaks.size))
         var bassAccum = 0f
+
+        // Compute adaptive floor/ceiling shift (quiet tracks get up to +10 dB gentle boost)
+        val agcBoostDb = ((-12f - agcPeakDb).coerceIn(0f, 11f))
+
         for (band in 0 until bandCount) {
             val binStart = bandBinStart[band]
             val binEnd = bandBinEnd[band]
 
-            var maxSq = 0f
-            for (bin in binStart..binEnd) {
-                val re = real[bin]
-                val im = imag[bin]
-                val sq = re * re + im * im
-                if (sq > maxSq) maxSq = sq
+            val bandMag = if (binEnd <= binStart) {
+                // Narrow sub-bass / bass band: interpolate smoothly between adjacent FFT bins
+                val exact = bandCenterBin[band]
+                val lo = exact.toInt().coerceIn(0, halfFft - 2)
+                val frac = (exact - lo).coerceIn(0f, 1f)
+                val mLo = if (lo == 0) magBuf[1] * 0.65f else magBuf[lo]
+                val mHi = magBuf[lo + 1]
+                mLo + (mHi - mLo) * frac
+            } else {
+                // Multi-bin mid/high band: blend peak + RMS energy for crisp transients & full body
+                var maxMag = 0f
+                var sumSq = 0f
+                for (bin in binStart..binEnd) {
+                    val m = magBuf[bin]
+                    if (m > maxMag) maxMag = m
+                    sumSq += m * m
+                }
+                val rmsMag = sqrt(sumSq / (binEnd - binStart + 1))
+                maxMag * 0.72f + rmsMag * 0.28f
             }
-            val maxMag = sqrt(maxSq) * invNorm
 
-            val tilted = maxMag * bandTilt[band] + 1e-6f
+            val tilted = bandMag * bandTilt[band] + 1e-6f
             val db = 20f * ln(tilted) * invLn10
-            val normalized = ((db + 58f) * (1f / 52f)).coerceIn(0f, 1f)
+            if (db > framePeakDb) framePeakDb = db
+
+            val normalized = ((db + agcBoostDb + 62f) * (1f / 54f)).coerceIn(0f, 1f)
 
             val prev = smoothedBands[band]
-            // Ultra-responsive attack (90% immediate snap) & crisp release for zero perceived lag
+            // Snappy transient attack (92% snap) + silky musical release
             val next = if (normalized > prev) {
-                prev * 0.10f + normalized * 0.90f
+                prev * 0.08f + normalized * 0.92f
             } else {
-                prev * 0.66f + normalized * 0.34f
+                prev * 0.64f + normalized * 0.36f
             }
             smoothedBands[band] = next
 
@@ -188,6 +227,12 @@ class RealTimeFft(
                 outBands[band] = (next * sens).coerceIn(0f, 1f)
                 outPeaks[band] = (peakHoldBands[band] * sens).coerceIn(0f, 1f)
             }
+        }
+
+        // Update AGC envelope slowly when active audio is present (ignore near-silence)
+        if (framePeakDb > -52f) {
+            val alpha = if (framePeakDb > agcPeakDb) 0.18f else 0.015f
+            agcPeakDb = (agcPeakDb + (framePeakDb - agcPeakDb) * alpha).coerceIn(-34f, -4f)
         }
 
         return (bassAccum * 0.2f).coerceIn(0f, 1f)

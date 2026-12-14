@@ -163,12 +163,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AudioEngineBus.uiTelemetryActive = true
+        AudioEngineBus.onUiForegrounded()
         HardwareProfile.refreshPowerAndThermalState()
     }
 
     override fun onStop() {
-        AudioEngineBus.uiTelemetryActive = false
+        AudioEngineBus.onUiBackgrounded()
         super.onStop()
     }
 }
