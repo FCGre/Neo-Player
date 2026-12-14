@@ -50,17 +50,51 @@ class DspProfileManager(
 
     /**
      * Switches DSP profile automatically when audio output route changes (e.g. Speaker -> BT / USB DAC).
+     * When a supported Bluetooth earbud (such as QCY T13 Pro / QCY TWS) connects and no custom BT profile
+     * overrides it, automatically engages its calibrated 5-band AutoEQ + gentle TWS stage crossfeed.
      * Returns an optional HUD status banner message.
      */
-    suspend fun handleOutputRouteChange(route: AudioOutputRoute): String? {
+    suspend fun handleOutputRouteChange(
+        route: AudioOutputRoute,
+        matchedAutoEqId: String? = null
+    ): String? {
         val prev = lastInitializedRoute
         lastInitializedRoute = route
-        if (prev == null || prev == route) return null
-
         val currentCfg = AudioEngineBus.currentConfigSnapshot
         if (!currentCfg.autoDeviceProfiles) return null
 
+        // Allow first-time auto-apply if a known QCY TWS connects even if already on BT at launch
+        val isInitialQcyConnect = prev == null &&
+            route == AudioOutputRoute.BLUETOOTH &&
+            matchedAutoEqId?.startsWith("qcy_") == true &&
+            currentCfg.autoEqProfileId == "none"
+
+        if (!isInitialQcyConnect && (prev == null || prev == route)) return null
+
         val savedProfile = prefs.loadDeviceProfile(route, currentCfg)
+        if (route == AudioOutputRoute.BLUETOOTH && matchedAutoEqId != null) {
+            val matchedProfile = DspConfig.findAutoEqProfile(matchedAutoEqId)
+            val shouldAutoApplyAccessory = matchedProfile != null && (
+                savedProfile == null ||
+                    savedProfile.autoEqProfileId == "none" ||
+                    isInitialQcyConnect
+                )
+            if (shouldAutoApplyAccessory && matchedProfile != null) {
+                val base = savedProfile ?: currentCfg
+                val tuned = base.copy(
+                    parametricEnabled = true,
+                    autoEqProfileId = matchedProfile.id,
+                    parametricBands = matchedProfile.bands,
+                    preampDb = matchedProfile.preampDb,
+                    crossfeedAmount = if (base.crossfeedAmount <= 0.01f) 0.15f else base.crossfeedAmount
+                )
+                AudioEngineBus.setDspConfig(tuned)
+                prefs.saveDspConfig(tuned)
+                prefs.saveDeviceProfile(route, tuned)
+                return "${matchedProfile.name} TUNING ACTIVE // BT AAC GUARD"
+            }
+        }
+
         return if (savedProfile != null) {
             AudioEngineBus.setDspConfig(savedProfile)
             prefs.saveDspConfig(savedProfile)

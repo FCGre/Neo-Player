@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -158,25 +159,11 @@ fun HoloCassetteArtwork(
         }
     }
 
-    // Classic subtle white-hot flash whenever track changes (read strictly in DrawScope)
-    val switchFlash = remember { Animatable(0f) }
-    LaunchedEffect(track?.id) {
-        if (track != null) {
-            switchFlash.snapTo(1f)
-            delay(65)
-            switchFlash.animateTo(0f, animationSpec = tween(150, easing = FastOutSlowInEasing))
-        }
+    val frameColor = when {
+        chronosActive -> KatanaCrimson
+        track?.isLossless == true -> NeonCyan
+        else -> CyberYellow
     }
-
-    val frameColor by animateColorAsState(
-        targetValue = when {
-            chronosActive -> KatanaCrimson
-            track?.isLossless == true -> NeonCyan
-            else -> CyberYellow
-        },
-        animationSpec = tween(220),
-        label = "frame_color"
-    )
     val shape = remember { cyberCutShape(16.dp) }
     val vignetteAccent = if (chronosActive) KatanaCrimson else NeonCyan
     val vignetteBrush = remember(VoidBlack, CyberYellow, vignetteAccent) {
@@ -276,15 +263,16 @@ fun HoloCassetteArtwork(
         val spindleSize = if (compactArt) 15.dp else 18.dp
         val footerHeight = if (compactArt) 30.dp else 36.dp
 
-        // Crisp, zero-jank GPU slide + fade track transition (512px RAM-cached Coil request, no crossfade fight)
+        // Silky GPU slide + fade track transition (512px RAM-cached Coil blit, zero SizeTransform clipping)
         AnimatedContent(
             targetState = (track?.id ?: "empty") to track?.artworkUri,
             transitionSpec = {
                 val dir = if (direction >= 0) 1 else -1
-                (slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { (it * 0.28f * dir).toInt() } +
-                    fadeIn(tween(180, easing = FastOutSlowInEasing))) togetherWith
-                    (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -(it * 0.28f * dir).toInt() } +
-                        fadeOut(tween(150, easing = FastOutSlowInEasing)))
+                ((slideInHorizontally(tween(175, easing = FastOutSlowInEasing)) { (it * 0.22f * dir).toInt() } +
+                    fadeIn(tween(155, easing = FastOutSlowInEasing))) togetherWith
+                    (slideOutHorizontally(tween(155, easing = FastOutSlowInEasing)) { -(it * 0.22f * dir).toInt() } +
+                        fadeOut(tween(130, easing = FastOutSlowInEasing))))
+                    .using(SizeTransform(clip = false))
             },
             label = "artwork_kinetic_slide"
         ) { target ->
@@ -292,9 +280,12 @@ fun HoloCassetteArtwork(
             if (targetArtworkUri != null) {
                 val ctx = LocalContext.current
                 val req = remember(targetArtworkUri) {
+                    val key = "deck_art_512_$targetArtworkUri"
                     ImageRequest.Builder(ctx)
                         .data(targetArtworkUri)
                         .size(512)
+                        .memoryCacheKey(key)
+                        .placeholderMemoryCacheKey(key)
                         .crossfade(false)
                         .build()
                 }
@@ -361,11 +352,6 @@ fun HoloCassetteArtwork(
                     )
                     x += step
                 }
-            }
-
-            val flash = switchFlash.value
-            if (flash > 0.02f) {
-                drawRect(color = BoneWhite.copy(alpha = (flash * 0.26f).coerceIn(0f, 1f)))
             }
         }
 

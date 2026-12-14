@@ -4,6 +4,28 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
+## [1.3.0] - 2026-12-14
+
+### Added
+- **QCY TWS Audio Optimization (QCY T13 Pro First-Class Support):**
+  - Added calibrated 5-band 64-bit Parametric AutoEQ profiles for **QCY T13 PRO**, **QCY T13 / ANC**, and **QCY MELOBUDS / HT05** (taming mid-bass boom, lifting recessed vocal clarity, smoothing 6 kHz sibilance, and opening top-end air).
+  - Zero-permission automatic Bluetooth headset detection via `AudioDeviceInfo.productName` — surfaces connected QCY earbuds in the Deck HUD & DSP Core, applies a dedicated `-0.8 dB` Bluetooth AAC inter-sample headroom guard, and auto-engages matching QCY AutoEQ + subtle TWS stage crossfeed when Auto Device Profiles are enabled.
+- **Samsung One UI & Xiaomi MIUI/HyperOS Performance + Audio Optimizations:**
+  - Added automatic OEM hardware profiling (`OemFamily`: `SAMSUNG ONE UI`, `XIAOMI HYPEROS`, `ANDROID NATIVE`) with live status badge and OEM-tailored background battery/autostart guidance in the Hardware Engine card & Diagnostics report.
+  - **Samsung Galaxy (One UI / Exynos & Snapdragon):** 160 ms–220 ms PCM AudioTrack buffer floor to eliminate screen-off clicks, `-0.3 dB` UHQ/Dolby Atmos mixer headroom guard, and smart thermal tolerance that prevents premature `THERMAL_STATUS_MODERATE` drops to ECO mode during normal playback.
+  - **Xiaomi / Redmi / POCO (MIUI / HyperOS):** 180 ms–240 ms AudioTrack buffer floor + expanded ExoPlayer buffer headroom against aggressive MIUI/HyperOS background scheduler jitter, plus `-0.6 dB` Mi Sound Enhancer headroom guard to eliminate system compressor pumping.
+- **Room SQLite Library Index, Multi-Format ReplayGain & Engine Upgrades:**
+  - Persistent Room SQLite cache for tracks & lyrics, persistent Shuffle/Repeat state across sessions, multi-format ReplayGain tag parsing (ID3v2, Ogg/Opus R128, MP4/M4A), Float32 / USB DAC direct-rate toggles, and exportable `.txt` Engine Diagnostics.
+
+### Changed
+- **Subtle Non-Intrusive CRT Scanline Redesign:** Refined `CrtScanlineOverlay` with ultra-fine hairline scanlines, softer opacity, and a whisper-soft ambient phosphor glide (~24 s cadence) that adds retro depth without distracting from artwork or typography.
+- **Header-Integrated A-B Loop Control:** Removed the A-B button from beside the Deck timeline for a cleaner full-width waveform scrubber, and moved one-tap A-B Loop (`A-B -> SET B -> A↔B` + quick clear `×`) directly into its dedicated `A-B | BM` module in the Deck header utility strip.
+
+### Fixed
+- **Zero-Lag Deck Prev/Next Skip Button & Track Transition:**
+  - Rebuilt `CyberTransportSkipButton` into a zero-recomposition, single-coroutine GPU kinetic spring with zero per-frame `Path` tessellation.
+  - Added optimistic Frame-0 track switching via Media3's live `Timeline` (accurate even with Shuffle enabled), matched `memoryCacheKey` prewarming for instant Coil RAM blitting, deferred heavy asset extraction by 240 ms, and removed per-frame color/flash recompositions during artwork slides.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

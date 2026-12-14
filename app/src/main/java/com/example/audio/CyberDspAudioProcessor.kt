@@ -449,6 +449,14 @@ class CyberDspAudioProcessor(
 
         val isLossyTrack = AudioEngineBus.activeTrackIsLossy
         val lossyIspHeadroom = if (!bypass && isLossyTrack && AudioEngineBus.lossyHeadroomGuard) 0.93325f else 1.0f // -0.6 dB ISP guard for MP3/lossy masters
+        val oemAndBtGuardDb = if (!bypass) {
+            (com.example.util.HardwareProfile.current.oemHeadroomGuardDb + AudioEngineBus.bluetoothHeadroomGuardDb)
+                .coerceIn(-1.5f, 0f)
+        } else 0f
+        val oemAndBtHeadroom = if (oemAndBtGuardDb < -0.01f) {
+            10.0.pow(oemAndBtGuardDb / 20.0).toFloat()
+        } else 1.0f
+        val combinedProtectionHeadroom = lossyIspHeadroom * oemAndBtHeadroom
         val lpAlpha = (4398.0 / (outputSampleRate + 4398.0)).toFloat().coerceIn(0.02f, 0.35f)
         val rampStep = 0.008f
         val rgRampStep = 0.0008f
@@ -465,7 +473,7 @@ class CyberDspAudioProcessor(
         var peakL = 0f
         var peakR = 0f
 
-        // Stage 3A: Pre-EQ gain staging (Pre-Amp, ReplayGain, MP3 ISP Guard) + block-cached zero-volatile Biquad EQ
+        // Stage 3A: Pre-EQ gain staging (Pre-Amp, ReplayGain, MP3 ISP + OEM/BT AAC Headroom Guard) + Biquad EQ
         if (!bypass) {
             for (i in 0 until outFrames) {
                 currentPreamp += (targetPreamp - currentPreamp) * rampStep
@@ -476,7 +484,7 @@ class CyberDspAudioProcessor(
                 if (replayGainOn && explicitRgDb == null) {
                     sumSqIn += 0.5f * (l0 * l0 + r0 * r0)
                 }
-                val combinedGain = currentPreamp * currentReplayGainLinear * lossyIspHeadroom
+                val combinedGain = currentPreamp * currentReplayGainLinear * combinedProtectionHeadroom
                 workL[i] = l0 * combinedGain
                 workR[i] = r0 * combinedGain
             }

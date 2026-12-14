@@ -524,8 +524,9 @@ fun ReplacedTacticalNavBar(
 }
 
 /**
- * Classic retro-CRT monitor scanline grid + slow, infrequent top-to-bottom phosphor refresh beam
- * rendered strictly inside GPU `drawWithCache` / `onDrawBehind` with 0 Compose recompositions/sec.
+ * Ultra-subtle atmospheric CRT scanline veil + whisper-soft phosphor refresh glide.
+ * Designed to add delicate retro depth without ever distracting from cover art, typography,
+ * or controls. Rendered strictly inside GPU `drawWithCache` / `onDrawBehind` (0 recompositions/sec).
  */
 @Composable
 fun CrtScanlineOverlay(
@@ -538,17 +539,17 @@ fun CrtScanlineOverlay(
     val safeSpeed = playbackSpeed.coerceIn(0.50f, 1.80f)
     val beamColor = if (chronosActive) KatanaCrimson else CyberYellow
     val secondaryBeamColor = if (chronosActive) CyberYellow else NeonCyan
-    val vigColor = if (chronosActive) KatanaCrimson.copy(alpha = 0.14f) else VoidBlack.copy(alpha = 0.20f)
+    val vigColor = if (chronosActive) KatanaCrimson.copy(alpha = 0.08f) else VoidBlack.copy(alpha = 0.13f)
 
-    // Slow, calm CRT top-to-bottom refresh beam with a generous idle rest between sweeps:
-    // Progress spans -0.18f .. 3.10f over ~18s (~7.2s slow glide down, ~10.8s quiet rest off-screen).
-    // Kept strictly as State<Float> read inside onDrawBehind (0 Compose recompositions/sec).
-    val baseCycleMs = if (chronosActive) 12500f else 18000f
-    val cycleMs = (baseCycleMs / safeSpeed).toInt().coerceIn(9000, 26000)
+    // Calm, infrequent ambient CRT phosphor glide:
+    // Spans -0.14f .. 4.30f over ~24s (~5.5s soft downward pass, ~18.5s quiet rest off-screen).
+    // Read strictly inside GPU onDrawBehind (0 Compose recompositions/sec).
+    val baseCycleMs = if (chronosActive) 17500f else 24000f
+    val cycleMs = (baseCycleMs / safeSpeed).toInt().coerceIn(12000, 32000)
     val infiniteTransition = rememberInfiniteTransition(label = "crt_scan")
     val sweepYState = infiniteTransition.animateFloat(
-        initialValue = -0.18f,
-        targetValue = 3.10f,
+        initialValue = -0.14f,
+        targetValue = 4.30f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = cycleMs, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
@@ -560,13 +561,13 @@ fun CrtScanlineOverlay(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
-                val lineSpacing = if (isBackgroundLayer) 5.dp.toPx() else 4.dp.toPx()
-                val strokeW = 1.dp.toPx()
+                val lineSpacing = if (isBackgroundLayer) 6.dp.toPx() else 5.dp.toPx()
+                val strokeW = 0.75.dp.toPx()
                 val lineAlpha = when {
-                    isBackgroundLayer && chronosActive -> 0.10f
-                    isBackgroundLayer -> 0.075f
-                    chronosActive -> 0.085f
-                    else -> 0.055f
+                    isBackgroundLayer && chronosActive -> 0.036f
+                    isBackgroundLayer -> 0.026f
+                    chronosActive -> 0.034f
+                    else -> 0.022f
                 }
                 val scanPath = Path().apply {
                     var y = 0f
@@ -576,69 +577,61 @@ fun CrtScanlineOverlay(
                         y += lineSpacing
                     }
                 }
-                val vigRadius = (size.maxDimension * 0.86f).coerceAtLeast(1f)
+                val vigRadius = (size.maxDimension * 0.90f).coerceAtLeast(1f)
                 val vignetteBrush = Brush.radialGradient(
                     colors = listOf(Color.Transparent, vigColor),
                     center = Offset(size.width * 0.5f, size.height * 0.5f),
                     radius = vigRadius
                 )
-                val trailH = if (isBackgroundLayer) 118.dp.toPx() else if (chronosActive) 96.dp.toPx() else 80.dp.toPx()
-                val coreLineH = if (isBackgroundLayer) 2.4.dp.toPx() else 2.0.dp.toPx()
-                val hotLineH = 0.9.dp.toPx()
+                val trailH = if (isBackgroundLayer) 88.dp.toPx() else 68.dp.toPx()
+                val coreLineH = 1.dp.toPx()
 
                 onDrawBehind {
                     drawPath(
                         path = scanPath,
-                        color = if (isBackgroundLayer) secondaryBeamColor.copy(alpha = lineAlpha * 0.55f) else Color.Black.copy(alpha = lineAlpha),
+                        color = if (isBackgroundLayer) secondaryBeamColor.copy(alpha = lineAlpha) else Color.Black.copy(alpha = lineAlpha),
                         style = Stroke(width = strokeW)
                     )
                     val sweepY = sweepYState.value
-                    // Only paint the phosphor sweep beam during the active top-to-bottom pass;
-                    // skip completely during the long off-screen rest phase.
-                    if (sweepY in -0.22f..1.25f) {
+                    // Only paint the gentle phosphor veil while actively crossing the viewport
+                    if (sweepY in -0.16f..1.16f) {
                         val liveBass = AudioEngineBus.liveBassEnergy.coerceIn(0f, 1f)
                         val beamY = sweepY * size.height
                         val bandAlpha = if (isBackgroundLayer) {
                             if (chronosActive) {
-                                (0.20f + liveBass * 0.08f).coerceIn(0f, 0.34f)
+                                (0.052f + liveBass * 0.022f).coerceIn(0f, 0.080f)
                             } else {
-                                (0.16f + liveBass * 0.07f).coerceIn(0f, 0.28f)
+                                (0.040f + liveBass * 0.018f).coerceIn(0f, 0.065f)
                             }
                         } else {
                             if (chronosActive) {
-                                (0.15f + liveBass * 0.07f).coerceIn(0f, 0.28f)
+                                (0.042f + liveBass * 0.018f).coerceIn(0f, 0.068f)
                             } else {
-                                (0.11f + liveBass * 0.06f).coerceIn(0f, 0.22f)
+                                (0.030f + liveBass * 0.014f).coerceIn(0f, 0.050f)
                             }
                         }
 
-                        // Luminous trailing CRT phosphor band gliding slowly from top to bottom
+                        // Softly feathered ambient phosphor trail (no harsh glaring bar)
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    secondaryBeamColor.copy(alpha = bandAlpha * 0.36f),
-                                    beamColor.copy(alpha = bandAlpha * 0.78f),
-                                    beamColor.copy(alpha = bandAlpha),
+                                    secondaryBeamColor.copy(alpha = bandAlpha * 0.32f),
+                                    beamColor.copy(alpha = bandAlpha * 0.72f),
+                                    beamColor.copy(alpha = bandAlpha * 0.38f),
                                     Color.Transparent
                                 ),
                                 startY = beamY - trailH,
-                                endY = beamY + trailH * 0.24f
+                                endY = beamY + trailH * 0.35f
                             ),
                             topLeft = Offset(0f, beamY - trailH),
-                            size = Size(size.width, trailH * 1.24f)
+                            size = Size(size.width, trailH * 1.35f)
                         )
-                        // Crisp CRT raster refresh scanline edge
+                        // Hairline delicate phosphor edge
                         drawRect(
-                            color = beamColor.copy(alpha = (bandAlpha * 2.0f).coerceIn(0f, 0.50f)),
+                            color = beamColor.copy(alpha = (bandAlpha * 1.25f).coerceIn(0f, 0.095f)),
                             topLeft = Offset(0f, beamY - coreLineH * 0.5f),
                             size = Size(size.width, coreLineH)
-                        )
-                        // Subtle phosphor center filament
-                        drawRect(
-                            color = BoneWhite.copy(alpha = (bandAlpha * 1.05f).coerceIn(0f, 0.26f)),
-                            topLeft = Offset(0f, beamY - hotLineH * 0.5f),
-                            size = Size(size.width, hotLineH)
                         )
                     }
                     if (!isBackgroundLayer) {

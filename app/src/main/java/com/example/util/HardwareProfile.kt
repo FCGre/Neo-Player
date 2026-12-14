@@ -30,6 +30,28 @@ enum class PerformanceTier(val label: String) {
     ECO("ECO")
 }
 
+enum class OemFamily(
+    val id: String,
+    val badgeLabel: String,
+    val tuningSummary: String
+) {
+    SAMSUNG(
+        id = "samsung",
+        badgeLabel = "SAMSUNG ONE UI",
+        tuningSummary = "48kHz UHQ alignment, One UI buffer & thermal guard"
+    ),
+    XIAOMI(
+        id = "xiaomi",
+        badgeLabel = "XIAOMI HYPEROS",
+        tuningSummary = "MIUI/HyperOS audio buffer floor & Mi Sound headroom guard"
+    ),
+    GENERIC(
+        id = "generic",
+        badgeLabel = "ANDROID NATIVE",
+        tuningSummary = "Standard low-latency PCM & thermal adaptation"
+    )
+}
+
 @Immutable
 data class HardwareProfileState(
     val userMode: PerformanceMode = PerformanceMode.AUTO,
@@ -41,7 +63,8 @@ data class HardwareProfileState(
     val isPowerSaveActive: Boolean = false,
     val isThermalThrottled: Boolean = false,
     val isSevereThermal: Boolean = false,
-    val isIgnoringBatteryOptimizations: Boolean = false
+    val isIgnoringBatteryOptimizations: Boolean = false,
+    val oemFamily: OemFamily = OemFamily.GENERIC
 ) {
     val telemetryIntervalMs: Long
         get() = when (effectiveTier) {
@@ -80,17 +103,51 @@ data class HardwareProfileState(
     val preferRgb565Thumbnails: Boolean
         get() = isLowRamDevice || totalRamGb <= 4.5f
 
+    /**
+     * OEM-calibrated PCM AudioTrack minimum buffer duration (microseconds).
+     * - Samsung One UI: 160ms/220ms prevents screen-off & Doze audio clicks on Exynos/Snapdragon.
+     * - Xiaomi MIUI/HyperOS: 180ms/240ms guards against aggressive background CPU scheduler jitter.
+     * - Generic Android: 140ms standard / 200ms ECO.
+     */
     val pcmMinBufferUs: Int
-        get() = if (isLowRamDevice || cpuCores <= 4 || effectiveTier == PerformanceTier.ECO) 200_000 else 140_000
+        get() {
+            val constrained = isLowRamDevice || cpuCores <= 4 || effectiveTier == PerformanceTier.ECO
+            return when (oemFamily) {
+                OemFamily.SAMSUNG -> if (constrained) 220_000 else 160_000
+                OemFamily.XIAOMI -> if (constrained) 240_000 else 180_000
+                OemFamily.GENERIC -> if (constrained) 200_000 else 140_000
+            }
+        }
+
+    val pcmMaxBufferUs: Int
+        get() = when (oemFamily) {
+            OemFamily.SAMSUNG -> 500_000
+            OemFamily.XIAOMI -> 520_000
+            OemFamily.GENERIC -> 450_000
+        }
+
+    /**
+     * Subtle OEM mixer headroom guard (dB) to prevent inter-sample clipping and compressor pumping
+     * inside Samsung UHQ/Dolby Atmos (-0.3 dB) and Xiaomi Mi Sound Enhancer / HyperOS (-0.6 dB).
+     */
+    val oemHeadroomGuardDb: Float
+        get() = when (oemFamily) {
+            OemFamily.SAMSUNG -> -0.3f
+            OemFamily.XIAOMI -> -0.6f
+            OemFamily.GENERIC -> 0f
+        }
 
     val exoMaxBufferMs: Int
-        get() = if (isLowRamDevice || totalRamGb <= 3.5f) 30_000 else 60_000
+        get() = when (oemFamily) {
+            OemFamily.XIAOMI -> if (isLowRamDevice || totalRamGb <= 3.5f) 36_000 else 65_000
+            else -> if (isLowRamDevice || totalRamGb <= 3.5f) 30_000 else 60_000
+        }
 }
 
 /**
  * Hardware-adaptive runtime monitor that inspects RAM, CPU core count, Android Media Performance Class,
- * Battery Saver mode, and live Thermal Throttling state to tune audio buffers, DSP resampler cost,
- * Coil artwork memory, I/O concurrency, and Compose animations automatically across devices.
+ * OEM platform (Samsung One UI, Xiaomi MIUI/HyperOS), Battery Saver mode, and live Thermal Throttling
+ * state to tune audio buffers, DSP headroom, Coil memory, I/O concurrency, and animations automatically.
  */
 object HardwareProfile {
 
@@ -105,11 +162,54 @@ object HardwareProfile {
     private var appContext: Context? = null
     private var thermalListener: Any? = null
 
+    fun detectOemFamily(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
+    ): OemFamily {
+        val m = manufacturer.lowercase()
+        val b = brand.lowercase()
+        return when {
+            m.contains("samsung") || b.contains("samsung") -> OemFamily.SAMSUNG
+            m.contains("xiaomi") || b.contains("xiaomi") ||
+                m.contains("redmi") || b.contains("redmi") ||
+                m.contains("poco") || b.contains("poco") ||
+                m.contains("blackshark") || b.contains("blackshark") -> OemFamily.XIAOMI
+            else -> OemFamily.GENERIC
+        }
+    }
+
+    internal fun resolveEffectiveTier(raw: HardwareProfileState): PerformanceTier {
+        // Explicit user selections (ULTRA / BALANCED / ECO) are ALWAYS honored directly so OEM thermal
+        // sensor quirks (e.g. Samsung/Exynos warm states) never hijack manual ULTRA mode.
+        return when (raw.userMode) {
+            PerformanceMode.ULTRA -> PerformanceTier.ULTRA
+            PerformanceMode.BALANCED -> PerformanceTier.BALANCED
+            PerformanceMode.ECO -> PerformanceTier.ECO
+            PerformanceMode.AUTO -> when {
+                raw.isPowerSaveActive || raw.isSevereThermal -> PerformanceTier.ECO
+                raw.isThermalThrottled -> {
+                    // Samsung Exynos/Snapdragon Galaxy phones routinely emit THERMAL_STATUS_MODERATE
+                    // during normal charging or 120Hz music playback; cap smoothly at BALANCED
+                    // instead of dropping abruptly to ECO so animations stay fluid.
+                    if (raw.oemFamily == OemFamily.SAMSUNG && raw.detectedTier == PerformanceTier.ULTRA) {
+                        PerformanceTier.BALANCED
+                    } else if (raw.oemFamily == OemFamily.SAMSUNG) {
+                        raw.detectedTier
+                    } else {
+                        PerformanceTier.ECO
+                    }
+                }
+                else -> raw.detectedTier
+            }
+        }
+    }
+
     fun init(context: Context) {
         if (!initialized.compareAndSet(false, true)) return
         val appCtx = context.applicationContext
         appContext = appCtx
 
+        val oemFamily = detectOemFamily()
         val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
         runCatching { am?.getMemoryInfo(memInfo) }
@@ -152,7 +252,8 @@ object HardwareProfile {
                 isPowerSaveActive = powerSave,
                 isThermalThrottled = thermalThrottled,
                 isSevereThermal = severeThermal,
-                isIgnoringBatteryOptimizations = ignoringBattery
+                isIgnoringBatteryOptimizations = ignoringBattery,
+                oemFamily = oemFamily
             )
         )
 
@@ -226,18 +327,7 @@ object HardwareProfile {
     }
 
     private fun publishState(raw: HardwareProfileState) {
-        // Explicit user selections (ULTRA / BALANCED / ECO) are ALWAYS honored directly so OEM thermal
-        // sensor quirks (e.g. Samsung/Exynos warm states) never hijack manual ULTRA mode.
-        // AUTO mode dynamically adapts to moderate thermal throttling and Android Battery Saver.
-        val effective = when (raw.userMode) {
-            PerformanceMode.ULTRA -> PerformanceTier.ULTRA
-            PerformanceMode.BALANCED -> PerformanceTier.BALANCED
-            PerformanceMode.ECO -> PerformanceTier.ECO
-            PerformanceMode.AUTO -> when {
-                raw.isPowerSaveActive || raw.isThermalThrottled -> PerformanceTier.ECO
-                else -> raw.detectedTier
-            }
-        }
+        val effective = resolveEffectiveTier(raw)
         val finalState = raw.copy(effectiveTier = effective)
         current = finalState
         _state.value = finalState

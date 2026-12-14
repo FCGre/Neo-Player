@@ -25,7 +25,7 @@ object LrcLibOnlineFetcher {
     private const val BASE_URL = "https://lrclib.net/api"
     private const val CONNECT_TIMEOUT_MS = 7000
     private const val READ_TIMEOUT_MS = 9000
-    private const val USER_AGENT = "Walkman-Android/1.2.0 (https://github.com/FCGre/Walkman)"
+    private const val USER_AGENT = "Walkman-Android/1.3.0 (https://github.com/FCGre/Walkman)"
 
     suspend fun fetchLyrics(track: AudioTrack): OnlineLyricsResult? = withContext(Dispatchers.IO) {
         val cleanTitle = sanitizeQueryPart(track.title)

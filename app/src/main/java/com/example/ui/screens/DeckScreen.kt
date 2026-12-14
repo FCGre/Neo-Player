@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
@@ -214,12 +215,16 @@ fun DeckScreen(
                     DeckHudUtilityStrip(
                         hasTrack = currentTrack != null,
                         hasLyrics = hasLyrics,
-                        hasAbOrBookmarks = loopPointAMs != null || trackBookmarkPositionsMs.isNotEmpty(),
+                        loopPointAMs = loopPointAMs,
+                        loopPointBMs = loopPointBMs,
+                        hasBookmarks = trackBookmarkPositionsMs.isNotEmpty(),
                         sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
                         compactHeight = true,
                         onOpenScope = onOpenScope,
                         onOpenLyrics = onOpenLyrics,
                         onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
+                        onCycleAbLoop = onCycleAbLoop,
+                        onClearAbLoop = onClearAbLoop,
                         onOpenAbBookmarks = onOpenAbBookmarks,
                         onOpenCarHud = onOpenCarHud,
                         onOpenDeskStandBy = onOpenDeskStandBy,
@@ -277,8 +282,6 @@ fun DeckScreen(
                         loopPointBMs = loopPointBMs,
                         bookmarkPositionsMs = trackBookmarkPositionsMs,
                         onSeekTo = onSeekTo,
-                        onCycleAbLoop = onCycleAbLoop,
-                        onClearAbLoop = onClearAbLoop,
                         compact = true
                     )
                     DeckTransportRow(
@@ -331,12 +334,16 @@ fun DeckScreen(
                 DeckHudUtilityStrip(
                     hasTrack = currentTrack != null,
                     hasLyrics = hasLyrics,
-                    hasAbOrBookmarks = loopPointAMs != null || trackBookmarkPositionsMs.isNotEmpty(),
+                    loopPointAMs = loopPointAMs,
+                    loopPointBMs = loopPointBMs,
+                    hasBookmarks = trackBookmarkPositionsMs.isNotEmpty(),
                     sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
                     compactHeight = isCompactHeight,
                     onOpenScope = onOpenScope,
                     onOpenLyrics = onOpenLyrics,
                     onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
+                    onCycleAbLoop = onCycleAbLoop,
+                    onClearAbLoop = onClearAbLoop,
                     onOpenAbBookmarks = onOpenAbBookmarks,
                     onOpenCarHud = onOpenCarHud,
                     onOpenDeskStandBy = onOpenDeskStandBy,
@@ -384,7 +391,7 @@ fun DeckScreen(
                     onOpenScope = onOpenScope
                 )
 
-                // 6. Compact Interactive Waveform Scrubber (isolated position collector + A-B & bookmark markers)
+                // 6. Clean Full-Width Interactive Waveform Scrubber (isolated position collector + A-B & bookmark markers)
                 DeckWaveformSection(
                     positionMsFlow = positionMsFlow,
                     durationMs = durationMs.takeIf { it > 0L } ?: (currentTrack?.durationMs ?: 1000L),
@@ -394,8 +401,6 @@ fun DeckScreen(
                     loopPointBMs = loopPointBMs,
                     bookmarkPositionsMs = trackBookmarkPositionsMs,
                     onSeekTo = onSeekTo,
-                    onCycleAbLoop = onCycleAbLoop,
-                    onClearAbLoop = onClearAbLoop,
                     compact = isCompactHeight
                 )
 
@@ -688,12 +693,16 @@ private fun DeckHeaderCodecSubtitle(
 private fun DeckHudUtilityStrip(
     hasTrack: Boolean,
     hasLyrics: Boolean,
-    hasAbOrBookmarks: Boolean,
+    loopPointAMs: Long?,
+    loopPointBMs: Long?,
+    hasBookmarks: Boolean,
     sleepTimerRemainingMsFlow: StateFlow<Long?>,
     compactHeight: Boolean,
     onOpenScope: () -> Unit,
     onOpenLyrics: () -> Unit,
     onEditTags: () -> Unit,
+    onCycleAbLoop: () -> Unit,
+    onClearAbLoop: () -> Unit,
     onOpenAbBookmarks: () -> Unit,
     onOpenCarHud: () -> Unit,
     onOpenDeskStandBy: () -> Unit = {},
@@ -744,14 +753,14 @@ private fun DeckHudUtilityStrip(
             testTag = "deck_open_lyrics_button",
             onClick = onOpenLyrics
         )
-        DeckHudUtilityChip(
-            label = "A-B / BM",
-            icon = Icons.Filled.Bookmark,
-            accentColor = if (hasAbOrBookmarks) SignalGreen else MutedSteel,
-            highlighted = hasAbOrBookmarks,
+        DeckHeaderAbLoopSection(
+            loopPointAMs = loopPointAMs,
+            loopPointBMs = loopPointBMs,
+            hasBookmarks = hasBookmarks,
             height = stripHeight,
-            testTag = "deck_ab_bookmarks_button",
-            onClick = onOpenAbBookmarks
+            onCycleAbLoop = onCycleAbLoop,
+            onClearAbLoop = onClearAbLoop,
+            onOpenAbBookmarks = onOpenAbBookmarks
         )
         DeckHudUtilityChip(
             label = "CAR HUD",
@@ -834,6 +843,109 @@ private fun DeckHudUtilityChip(
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * Unified A-B Loop & Bookmarks header module:
+ * - Left segment: instant one-tap A-B Loop toggle (A-B -> SET B -> A↔B) with inline clear icon
+ * - Right segment: opens the full A-B Loop & Timestamped Bookmarks console
+ */
+@Composable
+private fun DeckHeaderAbLoopSection(
+    loopPointAMs: Long?,
+    loopPointBMs: Long?,
+    hasBookmarks: Boolean,
+    height: androidx.compose.ui.unit.Dp,
+    onCycleAbLoop: () -> Unit,
+    onClearAbLoop: () -> Unit,
+    onOpenAbBookmarks: () -> Unit
+) {
+    val shape = remember { CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp) }
+    val abActive = loopPointAMs != null
+    val abAccent = when {
+        loopPointBMs != null -> SignalGreen
+        loopPointAMs != null -> CyberYellow
+        hasBookmarks -> SignalGreen
+        else -> MutedSteel
+    }
+    val abLabel = when {
+        loopPointAMs == null -> "A-B"
+        loopPointBMs == null -> "SET B (${formatTimecode(loopPointAMs)})"
+        else -> "${formatTimecode(loopPointAMs)}↔${formatTimecode(loopPointBMs)}"
+    }
+    val borderAccent = if (abActive || hasBookmarks) abAccent else abAccent.copy(alpha = 0.45f)
+
+    Row(
+        modifier = Modifier
+            .height(height)
+            .clip(shape)
+            .background(if (abActive || hasBookmarks) abAccent.copy(alpha = 0.14f) else PanelElevated)
+            .border(1.dp, borderAccent, shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Quick one-tap A-B cycle inside its own header section
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(onClick = onCycleAbLoop)
+                .padding(horizontal = 7.dp)
+                .testTag("deck_quick_ab_loop_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = abLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = if (abActive) abAccent else BoneWhite.copy(alpha = 0.88f),
+                maxLines = 1,
+                softWrap = false
+            )
+            if (abActive) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Clear A-B Loop",
+                    tint = abAccent,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clickable(onClick = onClearAbLoop)
+                        .testTag("deck_clear_ab_loop_button")
+                )
+            }
+        }
+
+        // Crisp vertical divider separating A-B quick toggle from Bookmarks drawer
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight(0.58f)
+                .background(borderAccent.copy(alpha = 0.55f))
+        )
+
+        // Bookmarks & precision A-B dialog launcher
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(onClick = onOpenAbBookmarks)
+                .padding(horizontal = 6.dp)
+                .testTag("deck_ab_bookmarks_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Bookmark,
+                contentDescription = "A-B Loop and Bookmarks",
+                tint = if (hasBookmarks) SignalGreen else abAccent,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = "BM",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = if (hasBookmarks) SignalGreen else BoneWhite.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 
@@ -1172,105 +1284,20 @@ private fun DeckWaveformSection(
     loopPointBMs: Long?,
     bookmarkPositionsMs: List<Long>,
     onSeekTo: (Long) -> Unit,
-    onCycleAbLoop: () -> Unit = {},
-    onClearAbLoop: () -> Unit = {},
     compact: Boolean
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    val abShape = remember { CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp) }
-    val abLabel = when {
-        loopPointAMs == null -> "A-B"
-        loopPointBMs == null -> "SET B"
-        else -> "A↔B"
-    }
-    val abActive = loopPointAMs != null
-    val abAccent = when {
-        loopPointBMs != null -> SignalGreen
-        loopPointAMs != null -> CyberYellow
-        else -> MutedSteel
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                TacticalWaveformScrubber(
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    waveformPeaks = waveformPeaks,
-                    chronosActive = chronosActive,
-                    loopPointAMs = loopPointAMs,
-                    loopPointBMs = loopPointBMs,
-                    bookmarkPositionsMs = bookmarkPositionsMs,
-                    onSeekToMs = onSeekTo,
-                    compact = compact
-                )
-            }
-
-            // Direct one-tap A-B Loop hardware toggle right next to waveform
-            Box(
-                modifier = Modifier
-                    .height(if (compact) 30.dp else 34.dp)
-                    .clip(abShape)
-                    .background(if (abActive) abAccent.copy(alpha = 0.20f) else PanelElevated)
-                    .border(1.dp, if (abActive) abAccent else SteelBorder, abShape)
-                    .clickable(onClick = onCycleAbLoop)
-                    .padding(horizontal = 8.dp)
-                    .testTag("deck_quick_ab_loop_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = abLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    color = if (abActive) abAccent else BoneWhite.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        if (loopPointAMs != null) {
-            val rangeText = if (loopPointBMs != null) {
-                "LOOP ACTIVE // A ${formatTimecode(loopPointAMs)} ↔ B ${formatTimecode(loopPointBMs)}"
-            } else {
-                "POINT A LOCKED @ ${formatTimecode(loopPointAMs)} // TAP [SET B] TO LOOP"
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(abShape)
-                    .background(abAccent.copy(alpha = 0.12f))
-                    .border(1.dp, abAccent.copy(alpha = 0.55f), abShape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = rangeText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = abAccent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Clear A-B Loop",
-                    tint = abAccent,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clickable(onClick = onClearAbLoop)
-                        .testTag("deck_clear_ab_loop_button")
-                )
-            }
-        }
-    }
+    TacticalWaveformScrubber(
+        positionMs = positionMs,
+        durationMs = durationMs,
+        waveformPeaks = waveformPeaks,
+        chronosActive = chronosActive,
+        loopPointAMs = loopPointAMs,
+        loopPointBMs = loopPointBMs,
+        bookmarkPositionsMs = bookmarkPositionsMs,
+        onSeekToMs = onSeekTo,
+        compact = compact
+    )
 }
 
 @Composable

@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AutoEqProfile
 import com.example.model.DspConfig
 import com.example.model.ParametricBand
@@ -499,6 +500,51 @@ fun DspParametricAutoEqCard(
                 )
             }
 
+            // Live Bluetooth Accessory Auto-Detection Chip (QCY T13 Pro / QCY TWS / Supported BT)
+            val detectedId by com.example.audio.AudioEngineBus.detectedAutoEqProfileId.collectAsStateWithLifecycle()
+            val detectedProfile = remember(detectedId) { DspConfig.findAutoEqProfile(detectedId) }
+            if (detectedProfile != null) {
+                val isApplied = dspConfig.parametricEnabled && dspConfig.autoEqProfileId == detectedProfile.id
+                val badgeShape = remember { CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(badgeShape)
+                        .background(if (isApplied) SignalGreen.copy(alpha = 0.14f) else NeonCyan.copy(alpha = 0.12f))
+                        .border(
+                            1.dp,
+                            if (isApplied) SignalGreen.copy(alpha = 0.7f) else NeonCyan.copy(alpha = 0.65f),
+                            badgeShape
+                        )
+                        .clickable(enabled = !dspConfig.pureDirectBypass && !isApplied) {
+                            haptics.confirm()
+                            onSelectAutoEqProfile(detectedProfile)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("dsp_detected_accessory_banner"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isApplied) {
+                            "LOCKED // ${detectedProfile.name} + BT AAC GUARD"
+                        } else {
+                            "DETECTED // ${detectedProfile.name} (TAP TO TUNE)"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = if (isApplied) SignalGreen else NeonCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CyberBadge(
+                        label = if (isApplied) "ACTIVE" else "APPLY",
+                        accentColor = if (isApplied) SignalGreen else NeonCyan,
+                        filled = isApplied
+                    )
+                }
+            }
+
             // Headphone AutoEQ Preset Strip
             Row(
                 modifier = Modifier
@@ -855,6 +901,34 @@ fun DspHardwareEngineCard(
                 )
             }
 
+            // OEM-Specific Audio & Thermal Tuning Banner (Samsung One UI / Xiaomi MIUI & HyperOS)
+            if (hardwareProfile.oemFamily != com.example.util.OemFamily.GENERIC) {
+                val oemColor = if (hardwareProfile.oemFamily == com.example.util.OemFamily.SAMSUNG) {
+                    NeonCyan
+                } else {
+                    CyberYellow
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CyberBadge(
+                        label = hardwareProfile.oemFamily.badgeLabel,
+                        accentColor = oemColor,
+                        filled = false
+                    )
+                    Text(
+                        text = hardwareProfile.oemFamily.tuningSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BoneWhite.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             if (guardLabel != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -944,11 +1018,16 @@ fun DspHardwareEngineCard(
                             filled = hardwareProfile.isIgnoringBatteryOptimizations
                         )
                     }
+                    val oemBatteryHint = when (hardwareProfile.oemFamily) {
+                        com.example.util.OemFamily.XIAOMI -> "Set No Restrictions + Autostart in MIUI/HyperOS"
+                        com.example.util.OemFamily.SAMSUNG -> "Set Unrestricted in Galaxy Battery settings"
+                        com.example.util.OemFamily.GENERIC -> "Set Unrestricted in Android Battery settings"
+                    }
                     Text(
                         text = if (hardwareProfile.isIgnoringBatteryOptimizations) {
                             "Protected from OEM background audio kills"
                         } else {
-                            "Set Unrestricted in Android Battery settings"
+                            oemBatteryHint
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedSteel,

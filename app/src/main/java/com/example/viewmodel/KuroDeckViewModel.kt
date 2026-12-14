@@ -170,6 +170,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private var waveformJob: Job? = null
     private var replayGainJob: Job? = null
     private var losslessInspectJob: Job? = null
+    private var assetPrewarmJob: Job? = null
     @Volatile
     private var playbackModesLoadedFromPrefs: Boolean = false
 
@@ -221,14 +222,17 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 )
                 refreshActiveTrackAssets(track)
             }
-            _uiState.update { state ->
-                state.copy(
-                    currentTrackId = id,
-                    currentTrack = track ?: state.tracks.firstOrNull(),
-                    durationMs = mediaController?.duration?.takeIf { it > 0L } ?: (track?.durationMs ?: 0L),
-                    loopPointAMs = null,
-                    loopPointBMs = null
-                )
+            val resolvedDuration = mediaController?.duration?.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+            if (currentState.currentTrackId != id || currentState.currentTrack?.id != track?.id || currentState.durationMs != resolvedDuration || currentState.loopPointAMs != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        currentTrackId = id,
+                        currentTrack = track ?: state.tracks.firstOrNull(),
+                        durationMs = resolvedDuration,
+                        loopPointAMs = null,
+                        loopPointBMs = null
+                    )
+                }
             }
             queueWindow.maybeSlideWindow(mediaController, _uiState.value.queueTracks, id)
         }
@@ -275,9 +279,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     private fun observeOutputDeviceChanges() {
         viewModelScope.launch {
-            deviceProfiler.currentRoute.collect { route ->
-                _uiState.update { it.copy(activeOutputRoute = route) }
-                val banner = dspManager.handleOutputRouteChange(route)
+            deviceProfiler.routeSnapshot.collect { snap ->
+                _uiState.update { it.copy(activeOutputRoute = snap.route) }
+                val banner = dspManager.handleOutputRouteChange(snap.route, snap.matchedAutoEqId)
                 if (banner != null) {
                     _uiState.update { it.copy(statusBanner = banner) }
                 }
@@ -1034,8 +1038,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun refreshActiveTrackAssets(track: AudioTrack) {
-        // Pre-warm next & previous track covers into Coil memory cache so track skips decode in 0ms!
-        prewarmAdjacentArtwork(track)
+        // Defer adjacent cover pre-warming by 240ms so the active 175ms slide animation runs
+        // with 100% GPU/CPU headroom and rapid multi-taps cancel obsolete prewarms cleanly.
+        assetPrewarmJob?.cancel()
+        assetPrewarmJob = viewModelScope.launch {
+            delay(240L)
+            prewarmAdjacentArtwork(track)
+        }
 
         // Defer heavy background asset extraction by 220ms so the cassette slide & skip button
         // animations run at locked 60-120fps on frame 0 with zero disk/CPU contention.
@@ -1135,9 +1144,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         )
         neighbors.forEach { neighbor ->
             val uri = neighbor.artworkUri ?: return@forEach
+            val key = "deck_art_512_$uri"
             val req = coil.request.ImageRequest.Builder(ctx)
                 .data(uri)
                 .size(512)
+                .memoryCacheKey(key)
                 .allowHardware(true)
                 .build()
             loader.enqueue(req)
@@ -1889,13 +1900,48 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             connectMediaSession(forceReconnect = true)
             return
         }
-        _uiState.update { it.copy(trackChangeDirection = 1) }
         if (controller.mediaItemCount == 0) {
             val curIdx = queue.indexOfFirst { it.id == state.currentTrackId }
             val nextTrack = queue[(curIdx + 1) % queue.size]
+            _uiState.update {
+                it.copy(
+                    trackChangeDirection = 1,
+                    currentTrackId = nextTrack.id,
+                    currentTrack = nextTrack,
+                    durationMs = nextTrack.durationMs,
+                    loopPointAMs = null,
+                    loopPointBMs = null
+                )
+            }
+            _playbackPositionMs.value = 0L
             queueWindow.syncWindow(controller, queue, nextTrack.id, autoPlay = true, forceReset = true)
             return
         }
+        // Optimistic zero-latency UI update using Media3's live Timeline (accurate even with Shuffle ON)
+        val targetIndex = if (controller.hasNextMediaItem()) controller.nextMediaItemIndex else 0
+        val optimisticTrack = if (targetIndex in 0 until controller.mediaItemCount) {
+            val nextId = controller.getMediaItemAt(targetIndex).mediaId
+            state.tracks.firstOrNull { it.id == nextId }
+        } else null
+
+        _uiState.update { cur ->
+            if (optimisticTrack != null) {
+                cur.copy(
+                    trackChangeDirection = 1,
+                    currentTrackId = optimisticTrack.id,
+                    currentTrack = optimisticTrack,
+                    durationMs = optimisticTrack.durationMs,
+                    loopPointAMs = null,
+                    loopPointBMs = null
+                )
+            } else {
+                cur.copy(trackChangeDirection = 1)
+            }
+        }
+        if (optimisticTrack != null) {
+            _playbackPositionMs.value = 0L
+        }
+
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
         } else {
@@ -1919,19 +1965,61 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             connectMediaSession(forceReconnect = true)
             return
         }
-        _uiState.update { it.copy(trackChangeDirection = -1) }
         if (controller.mediaItemCount == 0) {
             val curIdx = queue.indexOfFirst { it.id == state.currentTrackId }.coerceAtLeast(0)
             val prevTrack = queue[(curIdx - 1 + queue.size) % queue.size]
+            _uiState.update {
+                it.copy(
+                    trackChangeDirection = -1,
+                    currentTrackId = prevTrack.id,
+                    currentTrack = prevTrack,
+                    durationMs = prevTrack.durationMs,
+                    loopPointAMs = null,
+                    loopPointBMs = null
+                )
+            }
+            _playbackPositionMs.value = 0L
             queueWindow.syncWindow(controller, queue, prevTrack.id, autoPlay = true, forceReset = true)
             return
         }
         if (controller.currentPosition > 3500L) {
+            _uiState.update { it.copy(trackChangeDirection = -1) }
+            _playbackPositionMs.value = 0L
             controller.seekTo(0L)
-        } else if (controller.hasPreviousMediaItem()) {
-            controller.seekToPreviousMediaItem()
         } else {
-            controller.seekToDefaultPosition(controller.mediaItemCount - 1)
+            val targetIndex = if (controller.hasPreviousMediaItem()) {
+                controller.previousMediaItemIndex
+            } else {
+                controller.mediaItemCount - 1
+            }
+            val optimisticTrack = if (targetIndex in 0 until controller.mediaItemCount) {
+                val prevId = controller.getMediaItemAt(targetIndex).mediaId
+                state.tracks.firstOrNull { it.id == prevId }
+            } else null
+
+            _uiState.update { cur ->
+                if (optimisticTrack != null) {
+                    cur.copy(
+                        trackChangeDirection = -1,
+                        currentTrackId = optimisticTrack.id,
+                        currentTrack = optimisticTrack,
+                        durationMs = optimisticTrack.durationMs,
+                        loopPointAMs = null,
+                        loopPointBMs = null
+                    )
+                } else {
+                    cur.copy(trackChangeDirection = -1)
+                }
+            }
+            if (optimisticTrack != null) {
+                _playbackPositionMs.value = 0L
+            }
+
+            if (controller.hasPreviousMediaItem()) {
+                controller.seekToPreviousMediaItem()
+            } else {
+                controller.seekToDefaultPosition(controller.mediaItemCount - 1)
+            }
         }
         AudioEngineBus.sleepFadeGain = 1.0f
         AudioEngineBus.crossfadeGain = 1.0f

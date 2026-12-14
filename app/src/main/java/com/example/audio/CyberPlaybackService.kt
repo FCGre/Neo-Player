@@ -126,12 +126,12 @@ class CyberPlaybackService : MediaSessionService() {
         dspProcessor = activeDsp
         com.example.util.WalkmanDiagnostics.log(
             "SERVICE",
-            "AudioSink init: float32=$preferFloat, nativeRate=${nativeSampleRateHz}Hz, usbRates=${usbDacRates.joinToString(",")}, block=$preferredDspBlockFrames"
+            "AudioSink init: oem=${hw.oemFamily.badgeLabel}, float32=$preferFloat, nativeRate=${nativeSampleRateHz}Hz, pcmBuf=${hw.pcmMinBufferUs / 1000}..${hw.pcmMaxBufferUs / 1000}ms, usbRates=${usbDacRates.joinToString(",")}, block=$preferredDspBlockFrames"
         )
 
         val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(hw.pcmMinBufferUs) // 140ms standard (instant visualizer sync), 200ms ECO
-            .setMaxPcmBufferDurationUs(450_000)           // 450ms headroom for Hi-Res FLAC & Bluetooth
+            .setMinPcmBufferDurationUs(hw.pcmMinBufferUs) // OEM-calibrated floor (Samsung 160ms, Xiaomi 180ms, Generic 140ms)
+            .setMaxPcmBufferDurationUs(hw.pcmMaxBufferUs) // OEM headroom for Hi-Res FLAC & Bluetooth TWS
             .setPcmBufferMultiplicationFactor(2)          // 2x hardware minBufferSize margin
             .build()
 

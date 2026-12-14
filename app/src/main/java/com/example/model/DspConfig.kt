@@ -80,6 +80,45 @@ data class DspConfig(
                 bands = DEFAULT_PARAMETRIC_BANDS
             ),
             AutoEqProfile(
+                id = "qcy_t13_pro",
+                name = "QCY T13 PRO",
+                category = "QCY TWS",
+                preampDb = -2.2f,
+                bands = listOf(
+                    ParametricBand(42f, 1.6f, 0.85f),
+                    ParametricBand(135f, -3.4f, 1.05f),
+                    ParametricBand(2200f, 2.6f, 1.35f),
+                    ParametricBand(6200f, -2.8f, 2.60f),
+                    ParametricBand(11500f, 2.2f, 1.10f)
+                )
+            ),
+            AutoEqProfile(
+                id = "qcy_t13_anc",
+                name = "QCY T13 / ANC",
+                category = "QCY TWS",
+                preampDb = -2.0f,
+                bands = listOf(
+                    ParametricBand(48f, 1.4f, 0.90f),
+                    ParametricBand(165f, -3.0f, 1.15f),
+                    ParametricBand(2500f, 2.2f, 1.40f),
+                    ParametricBand(5800f, -2.4f, 2.40f),
+                    ParametricBand(11000f, 1.8f, 1.15f)
+                )
+            ),
+            AutoEqProfile(
+                id = "qcy_melobuds",
+                name = "QCY MELOBUDS / HT05",
+                category = "QCY TWS",
+                preampDb = -1.8f,
+                bands = listOf(
+                    ParametricBand(38f, 1.2f, 0.85f),
+                    ParametricBand(145f, -2.6f, 1.10f),
+                    ParametricBand(1900f, 2.0f, 1.30f),
+                    ParametricBand(6600f, -2.2f, 2.50f),
+                    ParametricBand(12500f, 1.9f, 1.10f)
+                )
+            ),
+            AutoEqProfile(
                 id = "harman_iem",
                 name = "HARMAN IEM 2019",
                 category = "IEM REF",
@@ -171,6 +210,29 @@ data class DspConfig(
                 )
             )
         )
+
+        fun findAutoEqProfile(id: String?): AutoEqProfile? =
+            AUTO_EQ_PROFILES.firstOrNull { it.id == id }
+
+        /**
+         * Matches zero-permission Android `AudioDeviceInfo.productName` strings against
+         * built-in acoustic AutoEQ profiles (with first-class QCY T13 Pro / QCY TWS support).
+         */
+        fun matchAccessoryAutoEqId(productName: String?): String? {
+            val norm = productName?.trim()?.lowercase()?.replace(Regex("[^a-z0-9]+"), " ")?.trim()
+                ?: return null
+            if (norm.isEmpty()) return null
+            return when {
+                norm.contains("qcy") && (norm.contains("t13 pro") || norm.contains("t13pro")) -> "qcy_t13_pro"
+                norm.contains("qcy") && norm.contains("t13") -> "qcy_t13_anc"
+                norm.contains("qcy") && (norm.contains("melobuds") || norm.contains("melo") || norm.contains("ht05") || norm.contains("ht07") || norm.contains("ht08")) -> "qcy_melobuds"
+                norm.contains("qcy") -> "qcy_t13_pro"
+                norm.contains("buds2 pro") || norm.contains("buds 2 pro") -> "galaxy_buds2_pro"
+                norm.contains("airpods pro") -> "airpods_pro_2"
+                norm.contains("xm5") -> "sony_xm5"
+                else -> null
+            }
+        }
 
         /**
          * Parses standard AutoEQ / EqualizerAPO `.txt` files (e.g., `Filter 1: ON PK Fc 105 Hz Gain -3.2 dB Q 1.41`).

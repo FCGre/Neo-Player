@@ -385,7 +385,7 @@ private fun NeoPlayerApp(
     }
 
     val launchBackupExport = {
-        backupExportLauncher.launch("walkman_backup_v120.json")
+        backupExportLauncher.launch("walkman_backup_v130.json")
     }
 
     val launchBackupRestore = {

@@ -74,6 +74,25 @@ object AudioEngineBus {
     @Volatile
     var supportedUsbDacRates: IntArray = IntArray(0)
 
+    /**
+     * Bluetooth AAC/SBC inter-sample headroom guard (dB) applied automatically when Bluetooth
+     * earbuds (especially QCY TWS) are connected so BT encoders never clip on loud masters.
+     */
+    @Volatile
+    var bluetoothHeadroomGuardDb: Float = 0f
+
+    @Volatile
+    var connectedAccessoryName: String? = null
+
+    private val _detectedAutoEqProfileId = MutableStateFlow<String?>(null)
+    val detectedAutoEqProfileId: StateFlow<String?> = _detectedAutoEqProfileId.asStateFlow()
+
+    fun publishDetectedAccessory(accessoryName: String?, autoEqProfileId: String?, btHeadroomDb: Float) {
+        connectedAccessoryName = accessoryName
+        bluetoothHeadroomGuardDb = btHeadroomDb
+        _detectedAutoEqProfileId.value = autoEqProfileId
+    }
+
     private val _serviceSettingsRevision = MutableStateFlow(0)
     val serviceSettingsRevision: StateFlow<Int> = _serviceSettingsRevision.asStateFlow()
 

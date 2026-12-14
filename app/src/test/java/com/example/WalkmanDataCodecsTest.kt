@@ -243,8 +243,68 @@ class WalkmanDataCodecsTest {
         WalkmanDiagnostics.log("TEST", "Engine initialized at 96kHz Float32")
         val report = WalkmanDiagnostics.buildReport(context)
         assertTrue(report.contains("WALKMAN DIAGNOSTIC REPORT"))
+        assertTrue(report.contains("OEM Profile:"))
+        assertTrue(report.contains("BT Accessory:"))
         assertTrue(report.contains("Engine initialized at 96kHz Float32"))
         assertTrue(report.contains("Float32 Output Pref:"))
         assertTrue(report.contains("USB DAC Direct Rate:"))
+    }
+
+    @Test
+    fun hardwareProfile_detectsSamsungAndXiaomiOemTuningAndThermalGuard() {
+        assertEquals(com.example.util.OemFamily.SAMSUNG, com.example.util.HardwareProfile.detectOemFamily("samsung", "samsung"))
+        assertEquals(com.example.util.OemFamily.XIAOMI, com.example.util.HardwareProfile.detectOemFamily("Xiaomi", "Redmi"))
+        assertEquals(com.example.util.OemFamily.XIAOMI, com.example.util.HardwareProfile.detectOemFamily("Xiaomi", "POCO"))
+        assertEquals(com.example.util.OemFamily.GENERIC, com.example.util.HardwareProfile.detectOemFamily("Google", "google"))
+
+        val samsungWarm = com.example.util.HardwareProfileState(
+            userMode = com.example.util.PerformanceMode.AUTO,
+            detectedTier = com.example.util.PerformanceTier.ULTRA,
+            oemFamily = com.example.util.OemFamily.SAMSUNG,
+            isThermalThrottled = true,
+            isSevereThermal = false
+        )
+        assertEquals(
+            "Samsung MODERATE thermal should step smoothly to BALANCED instead of laggy ECO",
+            com.example.util.PerformanceTier.BALANCED,
+            com.example.util.HardwareProfile.resolveEffectiveTier(samsungWarm)
+        )
+        assertEquals(160_000, samsungWarm.pcmMinBufferUs)
+        assertEquals(-0.3f, samsungWarm.oemHeadroomGuardDb, 0.001f)
+
+        val samsungSevere = samsungWarm.copy(isSevereThermal = true)
+        assertEquals(
+            com.example.util.PerformanceTier.ECO,
+            com.example.util.HardwareProfile.resolveEffectiveTier(samsungSevere)
+        )
+
+        val xiaomiStd = com.example.util.HardwareProfileState(
+            oemFamily = com.example.util.OemFamily.XIAOMI,
+            effectiveTier = com.example.util.PerformanceTier.BALANCED
+        )
+        assertEquals(180_000, xiaomiStd.pcmMinBufferUs)
+        assertEquals(520_000, xiaomiStd.pcmMaxBufferUs)
+        assertEquals(65_000, xiaomiStd.exoMaxBufferMs)
+        assertEquals(-0.6f, xiaomiStd.oemHeadroomGuardDb, 0.001f)
+    }
+
+    @Test
+    fun qcyAutoEq_matchesQcyT13ProAndProvidesCalibrated5BandProfiles() {
+        assertEquals("qcy_t13_pro", DspConfig.matchAccessoryAutoEqId("QCY-T13 Pro"))
+        assertEquals("qcy_t13_pro", DspConfig.matchAccessoryAutoEqId("QCY T13PRO"))
+        assertEquals("qcy_t13_anc", DspConfig.matchAccessoryAutoEqId("QCY-T13 ANC"))
+        assertEquals("qcy_melobuds", DspConfig.matchAccessoryAutoEqId("QCY MeloBuds ANC"))
+        assertEquals("qcy_melobuds", DspConfig.matchAccessoryAutoEqId("QCY-HT05"))
+        assertEquals("qcy_t13_pro", DspConfig.matchAccessoryAutoEqId("QCY-T18"))
+        assertNull(DspConfig.matchAccessoryAutoEqId("Generic Speaker"))
+
+        val t13Pro = DspConfig.findAutoEqProfile("qcy_t13_pro")
+        assertNotNull(t13Pro)
+        requireNotNull(t13Pro)
+        assertEquals("QCY T13 PRO", t13Pro.name)
+        assertEquals(5, t13Pro.bands.size)
+        assertTrue("QCY T13 Pro profile must cut mid-bass bloat", t13Pro.bands[1].gainDb < 0f)
+        assertTrue("QCY T13 Pro profile must lift vocal presence", t13Pro.bands[2].gainDb > 0f)
+        assertTrue("QCY T13 Pro profile must apply negative preamp headroom", t13Pro.preampDb < 0f)
     }
 }
