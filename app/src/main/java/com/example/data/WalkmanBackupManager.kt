@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.media3.common.Player
 import com.example.model.DspConfig
 import com.example.model.NeoThemeMode
 import com.example.model.ParametricBand
@@ -11,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class WalkmanBackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val dspConfig: DspConfig,
     val themeMode: NeoThemeMode,
     val appSettings: AppSettings,
@@ -20,7 +21,9 @@ data class WalkmanBackupPayload(
     val bookmarks: List<TrackBookmark>,
     val tagOverrides: Map<String, TrackTagOverride>,
     val excludedFolders: Set<String>,
-    val minTrackDurationSec: Int
+    val minTrackDurationSec: Int,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_ALL
 )
 
 /**
@@ -30,7 +33,7 @@ data class WalkmanBackupPayload(
  */
 object WalkmanBackupManager {
 
-    private const val BACKUP_FORMAT_VERSION = 1
+    private const val BACKUP_FORMAT_VERSION = 2
 
     fun serialize(payload: WalkmanBackupPayload): String {
         val root = JSONObject()
@@ -39,6 +42,8 @@ object WalkmanBackupManager {
         root.put("exportedAtEpochMs", System.currentTimeMillis())
         root.put("themeMode", payload.themeMode.id)
         root.put("minTrackDurationSec", payload.minTrackDurationSec)
+        root.put("shuffleEnabled", payload.shuffleEnabled)
+        root.put("repeatMode", payload.repeatMode)
 
         root.put("dsp", JSONObject().apply {
             val d = payload.dspConfig
@@ -90,6 +95,8 @@ object WalkmanBackupManager {
             put("hideShortClips", s.hideShortClips)
             put("seekStepSeconds", s.seekStepSeconds)
             put("mechanicalSfxEnabled", s.mechanicalSfxEnabled)
+            put("floatOutputEnabled", s.floatOutputEnabled)
+            put("usbDacDirectRateEnabled", s.usbDacDirectRateEnabled)
         })
 
         root.put("favoriteIds", JSONArray(payload.favoriteIds.toList()))
@@ -143,6 +150,13 @@ object WalkmanBackupManager {
 
         val themeMode = NeoThemeMode.fromId(root.optString("themeMode", NeoThemeMode.REPLACED_EMBER.id))
         val minDurationSec = root.optInt("minTrackDurationSec", 0).coerceIn(0, 300)
+        val shuffleEnabled = root.optBoolean("shuffleEnabled", false)
+        val rawRepeat = root.optInt("repeatMode", Player.REPEAT_MODE_ALL)
+        val repeatMode = if (rawRepeat == Player.REPEAT_MODE_OFF || rawRepeat == Player.REPEAT_MODE_ONE || rawRepeat == Player.REPEAT_MODE_ALL) {
+            rawRepeat
+        } else {
+            Player.REPEAT_MODE_ALL
+        }
 
         val dspObj = root.optJSONObject("dsp") ?: JSONObject()
         val bandsArr = dspObj.optJSONArray("bandGainsDb")
@@ -208,7 +222,9 @@ object WalkmanBackupManager {
             visualizerSensitivity = setObj.optDouble("visualizerSensitivity", 1.0).toFloat().coerceIn(0.6f, 1.5f),
             hideShortClips = setObj.optBoolean("hideShortClips", false),
             seekStepSeconds = setObj.optInt("seekStepSeconds", 10).coerceIn(5, 60),
-            mechanicalSfxEnabled = setObj.optBoolean("mechanicalSfxEnabled", true)
+            mechanicalSfxEnabled = setObj.optBoolean("mechanicalSfxEnabled", true),
+            floatOutputEnabled = setObj.optBoolean("floatOutputEnabled", true),
+            usbDacDirectRateEnabled = setObj.optBoolean("usbDacDirectRateEnabled", true)
         )
 
         val favSet = readStringSet(root.optJSONArray("favoriteIds"))
@@ -271,7 +287,9 @@ object WalkmanBackupManager {
             bookmarks = bookmarks,
             tagOverrides = tagOverrides,
             excludedFolders = excludedFolders,
-            minTrackDurationSec = minDurationSec
+            minTrackDurationSec = minDurationSec,
+            shuffleEnabled = shuffleEnabled,
+            repeatMode = repeatMode
         )
     }.getOrNull()
 

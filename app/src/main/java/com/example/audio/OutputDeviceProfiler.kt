@@ -52,24 +52,35 @@ class OutputDeviceProfiler(context: Context) {
         val route = detectActiveRoute()
         _currentRoute.value = route
         AudioEngineBus.publishOutputDevice(route.displayLabel)
+        com.example.util.WalkmanDiagnostics.log(
+            "AUDIO_ROUTE",
+            "Active output=${route.displayLabel}, usbRates=${AudioEngineBus.supportedUsbDacRates.joinToString(",")}"
+        )
     }
 
     private fun detectActiveRoute(): AudioOutputRoute {
         val outputs = try {
             audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         } catch (_: Exception) {
+            AudioEngineBus.supportedUsbDacRates = IntArray(0)
             return AudioOutputRoute.SPEAKER
         }
 
         var hasUsbDac = false
         var hasBluetooth = false
         var hasWired = false
+        val usbRates = LinkedHashSet<Int>()
 
         for (dev in outputs) {
             when (dev.type) {
                 AudioDeviceInfo.TYPE_USB_DEVICE,
                 AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_USB_ACCESSORY -> hasUsbDac = true
+                AudioDeviceInfo.TYPE_USB_ACCESSORY -> {
+                    hasUsbDac = true
+                    dev.sampleRates
+                        .filter { it in 44100..192000 }
+                        .forEach { usbRates.add(it) }
+                }
 
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                 AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> hasBluetooth = true
@@ -88,6 +99,8 @@ class OutputDeviceProfiler(context: Context) {
                 }
             }
         }
+
+        AudioEngineBus.supportedUsbDacRates = usbRates.sorted().toIntArray()
 
         return when {
             hasUsbDac -> AudioOutputRoute.USB_DAC

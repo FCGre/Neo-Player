@@ -108,13 +108,26 @@ class CyberPlaybackService : MediaSessionService() {
         val hw = HardwareProfile.current
 
         val nativeSampleRateHz = resolveNativeAudioTrackSampleRate()
+        val usbDacRates = resolveUsbDacSupportedRates()
+        AudioEngineBus.supportedUsbDacRates = usbDacRates
+        val preferFloat = AudioEngineBus.floatOutputEnabled
         val preferredDspBlockFrames = resolveAlignedDspBlockFrames()
         val activeDsp = CyberDspAudioProcessor(
-            preferFloatOutput = false,
+            preferFloatOutput = preferFloat,
             targetOutputSampleRateHz = nativeSampleRateHz,
             preferredBlockFrames = preferredDspBlockFrames
-        )
+        ).apply {
+            updateOutputCapabilities(
+                targetRateHz = nativeSampleRateHz,
+                hardwareRates = usbDacRates,
+                preferFloat = preferFloat
+            )
+        }
         dspProcessor = activeDsp
+        com.example.util.WalkmanDiagnostics.log(
+            "SERVICE",
+            "AudioSink init: float32=$preferFloat, nativeRate=${nativeSampleRateHz}Hz, usbRates=${usbDacRates.joinToString(",")}, block=$preferredDspBlockFrames"
+        )
 
         val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
             .setMinPcmBufferDurationUs(hw.pcmMinBufferUs) // 140ms standard (instant visualizer sync), 200ms ECO
@@ -129,7 +142,7 @@ class CyberPlaybackService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(false)
+                    .setEnableFloatOutput(AudioEngineBus.floatOutputEnabled)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
                     .setAudioProcessors(arrayOf(activeDsp))
@@ -213,6 +226,7 @@ class CyberPlaybackService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "Playback error [${error.errorCodeName}]: ${error.message}", error)
+                com.example.util.WalkmanDiagnostics.log("PLAYER_ERR", "${error.errorCodeName}: ${error.message}")
                 AudioEngineBus.publishCodecInfo(codecLabel = "ERR")
                 consecutiveErrors++
                 if (consecutiveErrors <= 3 && player.hasNextMediaItem()) {
@@ -248,6 +262,13 @@ class CyberPlaybackService : MediaSessionService() {
         }
         serviceScope.launch {
             AudioEngineBus.serviceSettingsRevision.collect {
+                val updatedUsbRates = resolveUsbDacSupportedRates()
+                AudioEngineBus.supportedUsbDacRates = updatedUsbRates
+                dspProcessor?.updateOutputCapabilities(
+                    targetRateHz = resolveNativeAudioTrackSampleRate(),
+                    hardwareRates = updatedUsbRates,
+                    preferFloat = AudioEngineBus.floatOutputEnabled
+                )
                 exoPlayer?.let { p ->
                     p.setHandleAudioBecomingNoisy(AudioEngineBus.pauseOnHeadsetDisconnect)
                     applyAudioOffloadPreference(p, canUseHardwareOffload(AudioEngineBus.currentConfigSnapshot))
@@ -286,16 +307,26 @@ class CyberPlaybackService : MediaSessionService() {
             ): ListenableFuture<SessionResult> {
                 when (customCommand.customAction) {
                     ACTION_NOTIF_TOGGLE_SHUFFLE -> {
-                        player.shuffleModeEnabled = !player.shuffleModeEnabled
+                        val nextShuffle = !player.shuffleModeEnabled
+                        player.shuffleModeEnabled = nextShuffle
+                        serviceScope.launch {
+                            com.example.data.KuroDeckPreferences(applicationContext).saveShuffleEnabled(nextShuffle)
+                        }
+                        com.example.util.WalkmanDiagnostics.log("NOTIF", "Shuffle toggled -> $nextShuffle")
                         refreshNotificationMediaButtons(player)
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                     ACTION_NOTIF_CYCLE_REPEAT -> {
-                        player.repeatMode = when (player.repeatMode) {
+                        val nextRepeat = when (player.repeatMode) {
                             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                             else -> Player.REPEAT_MODE_OFF
                         }
+                        player.repeatMode = nextRepeat
+                        serviceScope.launch {
+                            com.example.data.KuroDeckPreferences(applicationContext).saveRepeatMode(nextRepeat)
+                        }
+                        com.example.util.WalkmanDiagnostics.log("NOTIF", "Repeat cycled -> $nextRepeat")
                         refreshNotificationMediaButtons(player)
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
@@ -459,7 +490,13 @@ class CyberPlaybackService : MediaSessionService() {
             var initialized = false
             val callback = object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                    dspProcessor?.updateTargetOutputSampleRate(resolveNativeAudioTrackSampleRate())
+                    val usbRates = resolveUsbDacSupportedRates()
+                    AudioEngineBus.supportedUsbDacRates = usbRates
+                    dspProcessor?.updateOutputCapabilities(
+                        targetRateHz = resolveNativeAudioTrackSampleRate(),
+                        hardwareRates = usbRates,
+                        preferFloat = AudioEngineBus.floatOutputEnabled
+                    )
                     if (!initialized) {
                         initialized = true
                         return
@@ -486,7 +523,13 @@ class CyberPlaybackService : MediaSessionService() {
                 }
 
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                    dspProcessor?.updateTargetOutputSampleRate(resolveNativeAudioTrackSampleRate())
+                    val usbRates = resolveUsbDacSupportedRates()
+                    AudioEngineBus.supportedUsbDacRates = usbRates
+                    dspProcessor?.updateOutputCapabilities(
+                        targetRateHz = resolveNativeAudioTrackSampleRate(),
+                        hardwareRates = usbRates,
+                        preferFloat = AudioEngineBus.floatOutputEnabled
+                    )
                 }
             }
             audioDeviceCallback = callback
@@ -599,28 +642,31 @@ class CyberPlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    /**
-     * Queries connected Hi-Res USB DACs first, falling back to Android's hardware mixer native sample rate
-     * (typically 48000 Hz) so ExoPlayer's AudioTrack avoids AudioFlinger resampling glitches across devices.
-     */
-    private fun resolveNativeAudioTrackSampleRate(): Int {
+    private fun resolveUsbDacSupportedRates(): IntArray {
         return runCatching {
-            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
-            // If an external Hi-Res USB DAC is attached, allow up to 96kHz/192kHz native alignment
-            val usbDacRate = audioManager
-                ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                ?.firstOrNull { dev ->
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return IntArray(0)
+            audioManager
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .filter { dev ->
                     dev.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                         dev.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
                         dev.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
                 }
-                ?.sampleRates
-                ?.filter { it in 44100..192000 }
-                ?.maxOrNull()
-            if (usbDacRate != null && usbDacRate >= 48000) {
-                return usbDacRate
-            }
+                .flatMap { it.sampleRates.asList() }
+                .filter { it in 44100..192000 }
+                .distinct()
+                .sorted()
+                .toIntArray()
+        }.getOrDefault(IntArray(0))
+    }
 
+    /**
+     * Queries Android's hardware mixer native sample rate (typically 48000 Hz) so ExoPlayer's
+     * AudioTrack avoids AudioFlinger resampling glitches across devices when no direct USB DAC is active.
+     */
+    private fun resolveNativeAudioTrackSampleRate(): Int {
+        return runCatching {
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
             val propRate = audioManager
                 ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
                 ?.toIntOrNull()

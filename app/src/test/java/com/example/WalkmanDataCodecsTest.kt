@@ -1,15 +1,25 @@
 package com.example
 
+import android.content.Context
+import androidx.media3.common.Player
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppSettings
+import com.example.data.KuroDeckPreferences
 import com.example.data.LrcLibOnlineFetcher
 import com.example.data.WalkmanBackupManager
 import com.example.data.WalkmanBackupPayload
+import com.example.data.db.WalkmanDatabase
+import com.example.data.db.WalkmanLibraryRepository
 import com.example.model.DspConfig
 import com.example.model.NeoThemeMode
 import com.example.model.TrackBookmark
 import com.example.model.TrackTagOverride
 import com.example.model.UserPlaylist
 import com.example.ui.components.HapticStrength
+import com.example.util.WalkmanDiagnostics
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -55,7 +65,9 @@ class WalkmanDataCodecsTest {
                 crtScanlinesEnabled = true,
                 keepScreenOn = true,
                 seekStepSeconds = 15,
-                mechanicalSfxEnabled = false
+                mechanicalSfxEnabled = false,
+                floatOutputEnabled = false,
+                usbDacDirectRateEnabled = false
             ),
             favoriteIds = setOf("trk_1", "trk_42"),
             playlists = listOf(
@@ -75,7 +87,9 @@ class WalkmanDataCodecsTest {
                 )
             ),
             excludedFolders = setOf("WhatsApp Audio", "Recordings"),
-            minTrackDurationSec = 30
+            minTrackDurationSec = 30,
+            shuffleEnabled = true,
+            repeatMode = Player.REPEAT_MODE_ONE
         )
 
         val json = WalkmanBackupManager.serialize(original)
@@ -85,6 +99,10 @@ class WalkmanDataCodecsTest {
         requireNotNull(restored)
         assertEquals(NeoThemeMode.AMOLED_VOID, restored.themeMode)
         assertEquals(30, restored.minTrackDurationSec)
+        assertTrue(restored.shuffleEnabled)
+        assertEquals(Player.REPEAT_MODE_ONE, restored.repeatMode)
+        assertFalse(restored.appSettings.floatOutputEnabled)
+        assertFalse(restored.appSettings.usbDacDirectRateEnabled)
         assertEquals(setOf("WhatsApp Audio", "Recordings"), restored.excludedFolders)
         assertEquals(setOf("trk_1", "trk_42"), restored.favoriteIds)
         assertEquals(1, restored.playlists.size)
@@ -145,5 +163,88 @@ class WalkmanDataCodecsTest {
         val spec = com.example.ui.theme.NeoPalettes.resolve(NeoThemeMode.CYBERPUNK, null)
         assertEquals(androidx.compose.ui.graphics.Color(0xFFFCEE0A), spec.cyberYellow)
         assertEquals(androidx.compose.ui.graphics.Color(0xFF00F0FF), spec.neonCyan)
+    }
+
+    @Test
+    fun roomLibraryRepository_persistsPlaylistsBookmarksTagsStatsAndCachedLyrics() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, WalkmanDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = WalkmanLibraryRepository(db.walkmanDao(), legacyPrefs = null)
+
+            // 1. Playlists
+            val pl = UserPlaylist(id = "pl_cyb", name = "Night City", trackIds = listOf("t1", "t2"))
+            repo.upsertPlaylist(pl)
+            assertEquals(listOf(pl), repo.getAllPlaylists())
+
+            // 2. Bookmarks
+            val bm = TrackBookmark(id = "bm_1", trackId = "t1", positionMs = 12_500L, label = "Intro Drop")
+            repo.upsertBookmark(bm)
+            assertEquals(listOf(bm), repo.getAllBookmarks())
+
+            // 3. Tag overrides
+            val ov = TrackTagOverride(trackId = "t1", title = "V's Theme", artist = "Samurai", album = "2077")
+            repo.saveTagOverride(ov)
+            assertEquals("V's Theme", repo.getAllTagOverrides()["t1"]?.title)
+
+            // 4. Listening stats atomic increment
+            val s1 = repo.recordTrackPlayStat("t1", incrementPlay = true, addListenedMs = 5_000L)
+            val s2 = repo.recordTrackPlayStat("t1", incrementPlay = false, addListenedMs = 5_000L)
+            assertEquals(1, s1.playCount)
+            assertEquals(1, s2.playCount)
+            assertEquals(10_000L, s2.totalListenedMs)
+
+            // 5. LRCLIB offline disk cache
+            repo.saveCachedLyrics("t1", "[00:05.00] Wake up", "LRCLIB SYNCED")
+            val cached = repo.getCachedLyrics("t1")
+            assertNotNull(cached)
+            assertEquals("[00:05.00] Wake up", cached!!.rawLrc)
+            assertEquals("LRCLIB SYNCED", cached.sourceLabel)
+
+            // Cleanup verify
+            repo.deletePlaylist("pl_cyb")
+            repo.deleteBookmark("bm_1")
+            repo.clearTagOverride("t1")
+            assertTrue(repo.getAllPlaylists().isEmpty())
+            assertTrue(repo.getAllBookmarks().isEmpty())
+            assertTrue(repo.getAllTagOverrides().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun kuroDeckPreferences_persistsShuffleRepeatAndAudioEngineToggles() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = KuroDeckPreferences(context)
+
+        prefs.saveShuffleEnabled(true)
+        prefs.saveRepeatMode(Player.REPEAT_MODE_ONE)
+        prefs.saveAppSettings(AppSettings(floatOutputEnabled = false, usbDacDirectRateEnabled = false))
+
+        assertTrue(prefs.shuffleEnabledFlow.first())
+        assertEquals(Player.REPEAT_MODE_ONE, prefs.repeatModeFlow.first())
+        val settings = prefs.appSettingsFlow.first()
+        assertFalse(settings.floatOutputEnabled)
+        assertFalse(settings.usbDacDirectRateEnabled)
+
+        prefs.saveShuffleEnabled(false)
+        prefs.saveRepeatMode(Player.REPEAT_MODE_OFF)
+        assertFalse(prefs.shuffleEnabledFlow.first())
+        assertEquals(Player.REPEAT_MODE_OFF, prefs.repeatModeFlow.first())
+    }
+
+    @Test
+    fun walkmanDiagnostics_recordsRingBufferAndBuildsReport() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WalkmanDiagnostics.clear()
+        WalkmanDiagnostics.log("TEST", "Engine initialized at 96kHz Float32")
+        val report = WalkmanDiagnostics.buildReport(context)
+        assertTrue(report.contains("WALKMAN DIAGNOSTIC REPORT"))
+        assertTrue(report.contains("Engine initialized at 96kHz Float32"))
+        assertTrue(report.contains("Float32 Output Pref:"))
+        assertTrue(report.contains("USB DAC Direct Rate:"))
     }
 }

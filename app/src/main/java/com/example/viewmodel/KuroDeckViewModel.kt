@@ -98,6 +98,8 @@ data class KuroDeckUiState(
     val resumeLastPosition: Boolean = true,
     val hardwareOffloadEnabled: Boolean = true,
     val lossyHeadroomGuard: Boolean = true,
+    val floatOutputEnabled: Boolean = true,
+    val usbDacDirectRateEnabled: Boolean = true,
     val visualizerPeakHold: Boolean = true,
     val visualizerSensitivity: Float = 1.0f,
     val hideShortClips: Boolean = false,
@@ -116,6 +118,10 @@ data class KuroDeckUiState(
 class KuroDeckViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = KuroDeckPreferences(application)
+    private val libraryRepository = com.example.data.db.WalkmanLibraryRepository(
+        dao = com.example.data.db.WalkmanDatabase.getInstance(application).walkmanDao(),
+        legacyPrefs = prefs
+    )
     private val deviceProfiler = OutputDeviceProfiler(application)
     private val dspManager = DspProfileManager(prefs, viewModelScope)
     private val sleepTimer = SleepTimerController(viewModelScope)
@@ -162,7 +168,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private var paletteJob: Job? = null
     private var lyricsJob: Job? = null
     private var waveformJob: Job? = null
+    private var replayGainJob: Job? = null
     private var losslessInspectJob: Job? = null
+    @Volatile
+    private var playbackModesLoadedFromPrefs: Boolean = false
 
     private val controllerListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
@@ -171,6 +180,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
             isConnectingController = false
             playbackRunningSignal.value = false
+            com.example.util.WalkmanDiagnostics.log("SESSION", "MediaController disconnected")
             _uiState.update { it.copy(isPlaying = false) }
         }
     }
@@ -224,11 +234,19 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            val changed = _uiState.value.shuffleEnabled != shuffleModeEnabled
             _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+            if (playbackModesLoadedFromPrefs && changed) {
+                viewModelScope.launch { prefs.saveShuffleEnabled(shuffleModeEnabled) }
+            }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
+            val changed = _uiState.value.repeatMode != repeatMode
             _uiState.update { it.copy(repeatMode = repeatMode) }
+            if (playbackModesLoadedFromPrefs && changed) {
+                viewModelScope.launch { prefs.saveRepeatMode(repeatMode) }
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -239,6 +257,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            com.example.util.WalkmanDiagnostics.log("VM_ERR", "${error.errorCodeName}: ${error.message}")
             _uiState.update {
                 it.copy(statusBanner = "AUDIO ERR // ${error.errorCodeName}")
             }
@@ -301,9 +320,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     val controller = future.get()
                     mediaController = controller
                     controller.addListener(playerListener)
-                    controller.repeatMode = _uiState.value.repeatMode
-                    controller.shuffleModeEnabled = _uiState.value.shuffleEnabled
+                    if (playbackModesLoadedFromPrefs) {
+                        controller.repeatMode = _uiState.value.repeatMode
+                        controller.shuffleModeEnabled = _uiState.value.shuffleEnabled
+                    }
                     applyPlaybackParameters(AudioEngineBus.currentConfigSnapshot)
+                    com.example.util.WalkmanDiagnostics.log("SESSION", "MediaController connected (items=${controller.mediaItemCount})")
 
                     val state = _uiState.value
                     val activeQueue = state.queueTracks.ifEmpty { state.tracks }
@@ -381,16 +403,22 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+            withContext(Dispatchers.IO) {
+                libraryRepository.migrateFromDataStoreIfNeeded()
+            }
+
             val savedDsp = prefs.dspConfigFlow.first()
             val savedTheme = prefs.themeModeFlow.first()
-            val savedPlaylists = prefs.userPlaylistsFlow.first()
             val savedAppSettings = prefs.appSettingsFlow.first()
             val savedPerfMode = prefs.performanceModeFlow.first()
-            val savedBookmarks = prefs.bookmarksFlow.first()
-            val savedPlayStats = prefs.playStatsFlow.first()
-            val savedTagOverrides = prefs.tagOverridesFlow.first()
+            val savedShuffle = prefs.shuffleEnabledFlow.first()
+            val savedRepeat = prefs.repeatModeFlow.first()
             val savedExcludedFolders = prefs.excludedFoldersFlow.first()
             val savedMinDurationSec = prefs.minTrackDurationSecFlow.first()
+            val savedPlaylists = withContext(Dispatchers.IO) { libraryRepository.getAllPlaylists() }
+            val savedBookmarks = withContext(Dispatchers.IO) { libraryRepository.getAllBookmarks() }
+            val savedPlayStats = withContext(Dispatchers.IO) { libraryRepository.getAllPlayStats() }
+            val savedTagOverrides = withContext(Dispatchers.IO) { libraryRepository.getAllTagOverrides() }
             val activeRoute = deviceProfiler.currentRoute.value
             val effectiveDsp = if (savedDsp.autoDeviceProfiles) {
                 prefs.loadDeviceProfile(activeRoute, savedDsp) ?: savedDsp
@@ -402,9 +430,16 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             syncAppSettingsToBus(savedAppSettings)
             AudioEngineBus.setDspConfig(effectiveDsp)
             applyPlaybackParameters(effectiveDsp)
+            playbackModesLoadedFromPrefs = true
+            activeControllerOrNull()?.let { ctrl ->
+                ctrl.shuffleModeEnabled = savedShuffle
+                ctrl.repeatMode = savedRepeat
+            }
             _uiState.update {
                 it.copy(
                     themeMode = savedTheme,
+                    shuffleEnabled = savedShuffle,
+                    repeatMode = savedRepeat,
                     playlists = savedPlaylists,
                     hapticsEnabled = savedAppSettings.hapticStrength != com.example.ui.components.HapticStrength.OFF,
                     hapticStrength = savedAppSettings.hapticStrength,
@@ -416,6 +451,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     resumeLastPosition = savedAppSettings.resumeLastPosition,
                     hardwareOffloadEnabled = savedAppSettings.hardwareOffloadEnabled,
                     lossyHeadroomGuard = savedAppSettings.lossyHeadroomGuard,
+                    floatOutputEnabled = savedAppSettings.floatOutputEnabled,
+                    usbDacDirectRateEnabled = savedAppSettings.usbDacDirectRateEnabled,
                     visualizerPeakHold = savedAppSettings.visualizerPeakHold,
                     visualizerSensitivity = savedAppSettings.visualizerSensitivity,
                     hideShortClips = savedMinDurationSec >= 30 || savedAppSettings.hideShortClips,
@@ -562,6 +599,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 resumeLastPosition = defaults.resumeLastPosition,
                 hardwareOffloadEnabled = defaults.hardwareOffloadEnabled,
                 lossyHeadroomGuard = defaults.lossyHeadroomGuard,
+                floatOutputEnabled = defaults.floatOutputEnabled,
+                usbDacDirectRateEnabled = defaults.usbDacDirectRateEnabled,
                 visualizerPeakHold = defaults.visualizerPeakHold,
                 visualizerSensitivity = defaults.visualizerSensitivity,
                 hideShortClips = defaults.hideShortClips,
@@ -584,6 +623,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         AudioEngineBus.autoResumeOnHeadsetConnect = settings.autoResumeOnHeadsetConnect
         AudioEngineBus.hardwareOffloadEnabled = settings.hardwareOffloadEnabled
         AudioEngineBus.lossyHeadroomGuard = settings.lossyHeadroomGuard
+        AudioEngineBus.floatOutputEnabled = settings.floatOutputEnabled
+        AudioEngineBus.usbDacDirectRateEnabled = settings.usbDacDirectRateEnabled
         AudioEngineBus.visualizerPeakHold = settings.visualizerPeakHold
         AudioEngineBus.visualizerSensitivity = settings.visualizerSensitivity
         AudioEngineBus.hideShortClips = settings.hideShortClips
@@ -605,7 +646,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             visualizerSensitivity = s.visualizerSensitivity,
             hideShortClips = s.hideShortClips,
             seekStepSeconds = s.seekStepSeconds,
-            mechanicalSfxEnabled = s.mechanicalSfxEnabled
+            mechanicalSfxEnabled = s.mechanicalSfxEnabled,
+            floatOutputEnabled = s.floatOutputEnabled,
+            usbDacDirectRateEnabled = s.usbDacDirectRateEnabled
         )
     }
 
@@ -627,6 +670,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 resumeLastPosition = next.resumeLastPosition,
                 hardwareOffloadEnabled = next.hardwareOffloadEnabled,
                 lossyHeadroomGuard = next.lossyHeadroomGuard,
+                floatOutputEnabled = next.floatOutputEnabled,
+                usbDacDirectRateEnabled = next.usbDacDirectRateEnabled,
                 visualizerPeakHold = next.visualizerPeakHold,
                 visualizerSensitivity = next.visualizerSensitivity,
                 hideShortClips = next.hideShortClips,
@@ -677,6 +722,45 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleLossyHeadroomGuard() {
         updateAppSettings { it.copy(lossyHeadroomGuard = !it.lossyHeadroomGuard) }
+    }
+
+    fun toggleFloatOutput() {
+        val next = !_uiState.value.floatOutputEnabled
+        updateAppSettings { it.copy(floatOutputEnabled = next) }
+        com.example.util.WalkmanDiagnostics.log("DSP", "32-bit Float Output -> $next")
+        _uiState.update {
+            it.copy(statusBanner = if (next) "32-BIT FLOAT OUTPUT // ENABLED" else "16-BIT TPDF DITHER OUTPUT // ENABLED")
+        }
+    }
+
+    fun toggleUsbDacDirectRate() {
+        val next = !_uiState.value.usbDacDirectRateEnabled
+        updateAppSettings { it.copy(usbDacDirectRateEnabled = next) }
+        com.example.util.WalkmanDiagnostics.log("DAC", "USB DAC Direct Sample Rate -> $next")
+        _uiState.update {
+            it.copy(statusBanner = if (next) "USB DAC NATIVE RATE // ENABLED" else "USB DAC NATIVE RATE // STANDARD")
+        }
+    }
+
+    fun exportDiagnosticsToUri(destinationUri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val report = withContext(Dispatchers.Default) {
+                com.example.util.WalkmanDiagnostics.buildReport(ctx)
+            }
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openOutputStream(destinationUri)
+                        ?.bufferedWriter(Charsets.UTF_8)
+                        ?.use { it.write(report) }
+                    true
+                }.getOrDefault(false)
+            }
+            com.example.util.WalkmanDiagnostics.log("DIAG", "Export diagnostics -> ok=$ok")
+            _uiState.update {
+                it.copy(statusBanner = if (ok) "DIAGNOSTICS LOG EXPORTED (.TXT)" else "DIAGNOSTICS EXPORT FAILED")
+            }
+        }
     }
 
     fun toggleVisualizerPeakHold() {
@@ -972,6 +1056,43 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
         refreshLyricsOnly(track)
 
+        // Multi-format ReplayGain extraction (MP3 ID3v2 TXXX, Ogg/Opus R128, MP4/M4A)
+        if (track.replayGainDb == null) {
+            replayGainJob?.cancel()
+            replayGainJob = viewModelScope.launch {
+                delay(200L)
+                val rgDb = withContext(Dispatchers.IO) {
+                    com.example.data.ReplayGainTagParser.extractReplayGainDb(
+                        context = getApplication(),
+                        uriString = track.uri,
+                        formatLabel = track.formatLabel
+                    )
+                }
+                if (rgDb != null) {
+                    com.example.util.WalkmanDiagnostics.log("RG", "Extracted ${track.formatLabel} ReplayGain ${String.format(java.util.Locale.US, "%+.2f", rgDb)} dB")
+                    _uiState.update { state ->
+                        val updatedTracks = state.tracks.map { t ->
+                            if (t.id == track.id) t.copy(replayGainDb = rgDb) else t
+                        }
+                        val updatedCurrent = updatedTracks.firstOrNull { it.id == state.currentTrackId } ?: state.currentTrack
+                        state.copy(
+                            tracks = updatedTracks,
+                            queueTracks = resolveQueueTracks(updatedTracks, state.queueTrackIds),
+                            currentTrack = updatedCurrent
+                        )
+                    }
+                    if (_uiState.value.currentTrackId == track.id) {
+                        AudioEngineBus.publishCodecInfo(
+                            codecLabel = track.formatLabel,
+                            sampleRateHz = track.sampleRateHz,
+                            channels = track.channels,
+                            replayGainDb = rgDb
+                        )
+                    }
+                }
+            }
+        }
+
         // Lazily compute & cache real musical waveform envelope for the active track
         if (RealWaveformExtractor.getCached(track.uri) == null) {
             waveformJob?.cancel()
@@ -1027,7 +1148,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
             delay(180L)
-            val customRaw = prefs.loadCustomLyrics(track.id)
+            val cachedRoom = withContext(Dispatchers.IO) { libraryRepository.getCachedLyrics(track.id) }
+            val customRaw = cachedRoom?.rawLrc ?: prefs.loadCustomLyrics(track.id)
             val savedOffset = prefs.loadLyricsOffsetMs(track.id)
             val rawLyrics = customRaw ?: track.embeddedLyrics
             val parsed = if (!rawLyrics.isNullOrBlank()) {
@@ -1101,9 +1223,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                                     currentTrackPlayCountedId = activeId
                                 }
                                 viewModelScope.launch {
-                                    prefs.recordTrackPlayStat(activeId, shouldCountPlay, deltaMs)
-                                    val updatedStats = prefs.playStatsFlow.first()
-                                    _uiState.update { it.copy(playStats = updatedStats) }
+                                    val updatedStat = withContext(Dispatchers.IO) {
+                                        libraryRepository.recordTrackPlayStat(activeId, shouldCountPlay, deltaMs)
+                                    }
+                                    _uiState.update { it.copy(playStats = it.playStats + (activeId to updatedStat)) }
                                 }
                             }
 
@@ -1306,7 +1429,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "PLAYLIST CREATED // ${clean.uppercase()}"
             )
         }
-        viewModelScope.launch { prefs.saveUserPlaylists(updated) }
+        viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(newPlaylist) }
     }
 
     fun deletePlaylist(playlistId: String) {
@@ -1317,13 +1440,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "PLAYLIST DELETED"
             )
         }
-        viewModelScope.launch { prefs.saveUserPlaylists(updated) }
+        viewModelScope.launch(Dispatchers.IO) { libraryRepository.deletePlaylist(playlistId) }
     }
 
     fun addTrackToPlaylist(playlistId: String, trackId: String) {
+        var targetUpdated: UserPlaylist? = null
         val updated = _uiState.value.playlists.map { pl ->
             if (pl.id == playlistId && trackId !in pl.trackIds) {
-                pl.copy(trackIds = pl.trackIds + trackId)
+                pl.copy(trackIds = pl.trackIds + trackId).also { targetUpdated = it }
             } else pl
         }
         val plName = updated.firstOrNull { it.id == playlistId }?.name?.uppercase() ?: "PLAYLIST"
@@ -1333,17 +1457,22 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "SAVED TO $plName"
             )
         }
-        viewModelScope.launch { prefs.saveUserPlaylists(updated) }
+        targetUpdated?.let { pl ->
+            viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
+        }
     }
 
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        var targetUpdated: UserPlaylist? = null
         val updated = _uiState.value.playlists.map { pl ->
             if (pl.id == playlistId) {
-                pl.copy(trackIds = pl.trackIds.filterNot { it == trackId })
+                pl.copy(trackIds = pl.trackIds.filterNot { it == trackId }).also { targetUpdated = it }
             } else pl
         }
         _uiState.update { it.copy(playlists = updated) }
-        viewModelScope.launch { prefs.saveUserPlaylists(updated) }
+        targetUpdated?.let { pl ->
+            viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
+        }
     }
 
     // --- Synced .LRC Lyrics ---
@@ -1358,7 +1487,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(statusBanner = "FAILED TO READ .LRC FILE") }
                 return@launch
             }
-            prefs.saveCustomLyrics(trackId, text)
+            withContext(Dispatchers.IO) {
+                libraryRepository.saveCachedLyrics(trackId, text, "LOCAL LRC")
+            }
             val parsed = withContext(Dispatchers.Default) { LrcLyricsParser.parse(text) }
             if (_uiState.value.currentTrackId == trackId) {
                 _uiState.update {
@@ -1383,8 +1514,24 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             )
         }
         viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { libraryRepository.getCachedLyrics(track.id) }
+            if (cached != null && cached.rawLrc.isNotBlank() && _uiState.value.activeLyrics.isEmpty()) {
+                val parsedCached = withContext(Dispatchers.Default) { LrcLyricsParser.parse(cached.rawLrc) }
+                if (parsedCached.isNotEmpty() && _uiState.value.currentTrackId == track.id) {
+                    com.example.util.WalkmanDiagnostics.log("LYRICS", "Loaded cached lyrics from Room for ${track.title}")
+                    _uiState.update {
+                        it.copy(
+                            activeLyrics = parsedCached,
+                            isFetchingOnlineLyrics = false,
+                            statusBanner = "${cached.sourceLabel} // ${parsedCached.size} LINES (CACHED)"
+                        )
+                    }
+                    return@launch
+                }
+            }
             val fetched = com.example.data.LrcLibOnlineFetcher.fetchLyrics(track)
             if (fetched == null) {
+                com.example.util.WalkmanDiagnostics.log("LYRICS", "LRCLIB miss for ${track.artist} - ${track.title}")
                 _uiState.update {
                     it.copy(
                         isFetchingOnlineLyrics = false,
@@ -1393,7 +1540,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 }
                 return@launch
             }
-            prefs.saveCustomLyrics(track.id, fetched.rawLrc)
+            withContext(Dispatchers.IO) {
+                libraryRepository.saveCachedLyrics(track.id, fetched.rawLrc, fetched.sourceLabel)
+            }
+            com.example.util.WalkmanDiagnostics.log("LYRICS", "LRCLIB hit (${fetched.sourceLabel}) cached to Room")
             val parsed = withContext(Dispatchers.Default) { LrcLyricsParser.parse(fetched.rawLrc) }
             if (_uiState.value.currentTrackId == track.id) {
                 _uiState.update {
@@ -1448,10 +1598,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
         if (trackIds.isEmpty()) return
+        var targetUpdated: UserPlaylist? = null
         val updated = _uiState.value.playlists.map { pl ->
             if (pl.id == playlistId) {
                 val mergedIds = (pl.trackIds + trackIds).distinct()
-                pl.copy(trackIds = mergedIds)
+                pl.copy(trackIds = mergedIds).also { targetUpdated = it }
             } else pl
         }
         val plName = updated.firstOrNull { it.id == playlistId }?.name?.uppercase() ?: "PLAYLIST"
@@ -1461,7 +1612,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "ADDED ${trackIds.size} TRACK(S) TO $plName"
             )
         }
-        viewModelScope.launch { prefs.saveUserPlaylists(updated) }
+        targetUpdated?.let { pl ->
+            viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
+        }
     }
 
     fun favoriteTracks(trackIds: List<String>) {
@@ -1535,7 +1688,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     statusBanner = "IMPORTED ${result.playlistName.uppercase()} (${result.matchedTrackIds.size}/${result.totalEntries} MATCHED)"
                 )
             }
-            prefs.saveUserPlaylists(updated)
+            withContext(Dispatchers.IO) { libraryRepository.upsertPlaylist(newPl) }
         }
     }
 
@@ -1551,7 +1704,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 bookmarks = state.bookmarks,
                 tagOverrides = state.tagOverrides,
                 excludedFolders = state.excludedFolders,
-                minTrackDurationSec = state.minTrackDurationSec
+                minTrackDurationSec = state.minTrackDurationSec,
+                shuffleEnabled = state.shuffleEnabled,
+                repeatMode = state.repeatMode
             )
             val json = withContext(Dispatchers.Default) {
                 com.example.data.WalkmanBackupManager.serialize(payload)
@@ -1564,6 +1719,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     true
                 }.getOrDefault(false)
             }
+            com.example.util.WalkmanDiagnostics.log("BACKUP", "Export JSON -> ok=$ok (${state.playlists.size} playlists)")
             _uiState.update {
                 it.copy(
                     statusBanner = if (ok) "WALKMAN BACKUP SAVED (${state.playlists.size} PLAYLISTS)" else "BACKUP EXPORT FAILED"
@@ -1588,13 +1744,21 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             prefs.restoreFromBackup(payload)
+            withContext(Dispatchers.IO) { libraryRepository.restoreFromBackup(payload) }
             syncAppSettingsToBus(payload.appSettings)
             AudioEngineBus.setDspConfig(payload.dspConfig)
             applyPlaybackParameters(payload.dspConfig)
+            activeControllerOrNull()?.let { ctrl ->
+                ctrl.shuffleModeEnabled = payload.shuffleEnabled
+                ctrl.repeatMode = payload.repeatMode
+            }
+            com.example.util.WalkmanDiagnostics.log("BACKUP", "Restored JSON (${payload.playlists.size} playlists, shuffle=${payload.shuffleEnabled}, repeat=${payload.repeatMode})")
 
             _uiState.update {
                 it.copy(
                     themeMode = payload.themeMode,
+                    shuffleEnabled = payload.shuffleEnabled,
+                    repeatMode = payload.repeatMode,
                     playlists = payload.playlists,
                     bookmarks = payload.bookmarks,
                     tagOverrides = payload.tagOverrides,
@@ -1611,6 +1775,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     resumeLastPosition = payload.appSettings.resumeLastPosition,
                     hardwareOffloadEnabled = payload.appSettings.hardwareOffloadEnabled,
                     lossyHeadroomGuard = payload.appSettings.lossyHeadroomGuard,
+                    floatOutputEnabled = payload.appSettings.floatOutputEnabled,
+                    usbDacDirectRateEnabled = payload.appSettings.usbDacDirectRateEnabled,
                     visualizerPeakHold = payload.appSettings.visualizerPeakHold,
                     visualizerSensitivity = payload.appSettings.visualizerSensitivity,
                     seekStepSeconds = payload.appSettings.seekStepSeconds,
@@ -1796,6 +1962,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val next = !_uiState.value.shuffleEnabled
         _uiState.update { it.copy(shuffleEnabled = next) }
         activeControllerOrNull()?.shuffleModeEnabled = next
+        viewModelScope.launch { prefs.saveShuffleEnabled(next) }
     }
 
     fun cycleRepeatMode() {
@@ -1808,6 +1975,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
         _uiState.update { it.copy(repeatMode = next) }
         activeControllerOrNull()?.repeatMode = next
+        viewModelScope.launch { prefs.saveRepeatMode(next) }
     }
 
     fun toggleFavorite(trackId: String) {
@@ -2290,13 +2458,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         )
         val updated = (_uiState.value.bookmarks + bm).sortedBy { it.positionMs }
         _uiState.update { it.copy(bookmarks = updated, statusBanner = "BOOKMARK SAVED // $label") }
-        viewModelScope.launch { prefs.saveBookmarks(updated) }
+        viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertBookmark(bm) }
     }
 
     fun deleteBookmark(bookmarkId: String) {
         val updated = _uiState.value.bookmarks.filterNot { it.id == bookmarkId }
         _uiState.update { it.copy(bookmarks = updated) }
-        viewModelScope.launch { prefs.saveBookmarks(updated) }
+        viewModelScope.launch(Dispatchers.IO) { libraryRepository.deleteBookmark(bookmarkId) }
     }
 
     // --- Tag & Cover Editor (Persistent Local Cover Storage + Instant MediaSession Sync) ---
@@ -2352,7 +2520,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 composer = cleanComposer,
                 comment = cleanComment
             )
-            prefs.saveTagOverride(override)
+            withContext(Dispatchers.IO) { libraryRepository.saveTagOverride(override) }
             val nextOverrides = _uiState.value.tagOverrides + (trackId to override)
 
             var updatedTargetTrack: AudioTrack? = null
@@ -2401,7 +2569,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val context = getApplication<Application>()
         viewModelScope.launch {
             com.example.data.TrackTagOverrideHelper.deleteCustomCoversForTrack(context, trackId)
-            prefs.clearTagOverride(trackId)
+            withContext(Dispatchers.IO) { libraryRepository.clearTagOverride(trackId) }
             _uiState.update {
                 it.copy(
                     tagOverrides = it.tagOverrides - trackId,
@@ -2424,6 +2592,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         paletteJob?.cancel()
         lyricsJob?.cancel()
         waveformJob?.cancel()
+        replayGainJob?.cancel()
         losslessInspectJob?.cancel()
         deviceProfiler.stop()
         mediaController?.removeListener(playerListener)

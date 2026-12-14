@@ -33,18 +33,75 @@ import kotlin.math.sqrt
  */
 @OptIn(UnstableApi::class)
 class CyberDspAudioProcessor(
-    private val preferFloatOutput: Boolean = false,
+    @Volatile private var preferFloatOutput: Boolean = false,
     @Volatile private var targetOutputSampleRateHz: Int = 0,
     preferredBlockFrames: Int = 2048
 ) : BaseAudioProcessor() {
 
+    companion object {
+        private const val SINC_TAPS = 8
+        private const val SINC_HALF = SINC_TAPS / 2 // 4
+        private const val SINC_PHASES = 128
+        private const val MAX_LOOKAHEAD_SAMPLES = 512
+
+        // Precomputed 8-tap Blackman-Harris windowed polyphase sinc table (129 phases x 8 taps = 4 KB L1 cache)
+        private val SINC_TABLE: FloatArray = FloatArray((SINC_PHASES + 1) * SINC_TAPS).also { table ->
+            val cutoff = 0.92 // Gentle guard band just below Nyquist for crisp treble without aliasing
+            for (p in 0..SINC_PHASES) {
+                val frac = p.toDouble() / SINC_PHASES.toDouble()
+                var sum = 0.0
+                val base = p * SINC_TAPS
+                for (k in 0 until SINC_TAPS) {
+                    // Tap offsets relative to fractional position: -3, -2, -1, 0, +1, +2, +3, +4
+                    val x = (k - (SINC_HALF - 1)) - frac
+                    val sinc = if (kotlin.math.abs(x) < 1e-9) {
+                        1.0
+                    } else {
+                        val pix = kotlin.math.PI * x * cutoff
+                        kotlin.math.sin(pix) / pix
+                    }
+                    // 4-term Blackman-Harris window (~92 dB stopband attenuation)
+                    val wPos = ((k - frac + 0.5) / SINC_TAPS.toDouble()).coerceIn(0.0, 1.0)
+                    val w = 0.35875 -
+                        0.48829 * kotlin.math.cos(2.0 * kotlin.math.PI * wPos) +
+                        0.14128 * kotlin.math.cos(4.0 * kotlin.math.PI * wPos) -
+                        0.01168 * kotlin.math.cos(6.0 * kotlin.math.PI * wPos)
+                    val coeff = sinc * w
+                    table[base + k] = coeff.toFloat()
+                    sum += coeff
+                }
+                if (sum > 1e-9) {
+                    val inv = (1.0 / sum).toFloat()
+                    for (k in 0 until SINC_TAPS) {
+                        table[base + k] *= inv
+                    }
+                }
+            }
+        }
+    }
+
     @Volatile
     private var audioThreadBoosted = false
+
+    @Volatile
+    private var supportedHardwareRates: IntArray = IntArray(0)
 
     fun updateTargetOutputSampleRate(rateHz: Int) {
         if (rateHz == 0 || rateHz in 44100..192000) {
             targetOutputSampleRateHz = rateHz
         }
+    }
+
+    fun updateOutputCapabilities(
+        targetRateHz: Int,
+        hardwareRates: IntArray,
+        preferFloat: Boolean
+    ) {
+        if (targetRateHz == 0 || targetRateHz in 44100..192000) {
+            targetOutputSampleRateHz = targetRateHz
+        }
+        supportedHardwareRates = hardwareRates.copyOf()
+        preferFloatOutput = preferFloat
     }
 
     private val numBands = DspConfig.EQ_FREQUENCIES_HZ.size
@@ -71,13 +128,24 @@ class CyberDspAudioProcessor(
     private var outputEncoding: Int = C.ENCODING_PCM_16BIT
 
     // Aligned 32-bit Float DSP working buffers (power-of-two sized, reused across blocks)
+    // 7 history frames [0..6] + decoded frames [7..7+frameCount) for 8-tap Blackman-Harris sinc
     private var initialFloatCapacity = nextPowerOfTwo(preferredBlockFrames.coerceIn(512, 16384))
-    private var paddedInL = FloatArray(initialFloatCapacity + 4)
-    private var paddedInR = FloatArray(initialFloatCapacity + 4)
+    private var paddedInL = FloatArray(initialFloatCapacity + 8)
+    private var paddedInR = FloatArray(initialFloatCapacity + 8)
     private var workL = FloatArray(initialFloatCapacity)
     private var workR = FloatArray(initialFloatCapacity)
 
-    // Exact rational phase accumulator for drift-free 4-point Hermite sample-rate alignment
+    // 3ms stereo-linked Look-Ahead True-Peak Limiter ring buffer (zero per-block allocation)
+    private val lookAheadL = FloatArray(MAX_LOOKAHEAD_SAMPLES)
+    private val lookAheadR = FloatArray(MAX_LOOKAHEAD_SAMPLES)
+    private val lookAheadPeak = FloatArray(MAX_LOOKAHEAD_SAMPLES)
+    private var lookAheadLen = 144
+    private var lookAheadIdx = 0
+    private var lookAheadMaxPeak = 0f
+    private var prevLimiterInL = 0f
+    private var prevLimiterInR = 0f
+
+    // Exact rational phase accumulator for drift-free windowed sinc / Hermite sample-rate alignment
     private var resamplePhaseNum: Long = 0L
     private var resampleInStep: Long = 1L
     private var resampleOutDenom: Long = 1L
@@ -143,20 +211,29 @@ class CyberDspAudioProcessor(
         }
 
         val newInputRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
-        val newOutputRate = if (targetOutputSampleRateHz > 0 && inputAudioFormat.channelCount == 2) {
-            targetOutputSampleRateHz.coerceIn(44100, 192000)
-        } else {
-            newInputRate
+        val dacRates = supportedHardwareRates
+        val newOutputRate = when {
+            inputAudioFormat.channelCount != 2 -> newInputRate
+            AudioEngineBus.usbDacDirectRateEnabled && dacRates.isNotEmpty() -> {
+                when {
+                    newInputRate in dacRates -> newInputRate
+                    else -> dacRates.firstOrNull { it >= newInputRate } ?: dacRates.last()
+                }
+            }
+            targetOutputSampleRateHz > 0 -> targetOutputSampleRateHz.coerceIn(44100, 192000)
+            else -> newInputRate
         }
 
         if (newInputRate != inputSampleRate || newOutputRate != outputSampleRate) {
             inputSampleRate = newInputRate
             outputSampleRate = newOutputRate
+            lookAheadLen = (outputSampleRate * 0.003).roundToInt().coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
             val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
             resampleInStep = inputSampleRate.toLong() / g
             resampleOutDenom = outputSampleRate.toLong() / g
             onFlush()
         } else {
+            lookAheadLen = (outputSampleRate * 0.003).roundToInt().coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
             val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
             resampleInStep = inputSampleRate.toLong() / g
             resampleOutDenom = outputSampleRate.toLong() / g
@@ -240,8 +317,8 @@ class CyberDspAudioProcessor(
         }
         ensureFloatBuffers(frameCount, maxOutFrames)
 
-        // Stage 1: Decode PCM (16/24/32-bit/Float) into aligned 32-bit Float buffer [3 .. 3+frameCount)
-        val decodeOffset = 3
+        // Stage 1: Decode PCM (16/24/32-bit/Float) into aligned 32-bit Float buffer [7 .. 7+frameCount)
+        val decodeOffset = 7
         var framesDecoded = 0
 
         if (residualByteCount > 0) {
@@ -275,13 +352,10 @@ class CyberDspAudioProcessor(
             inputBuffer.position(inputBuffer.limit())
         }
 
-        // Apply Butterworth anti-aliasing filter prior to downsampling (e.g. 96/192kHz -> 48kHz)
+        // Apply Butterworth anti-aliasing filter prior to downsampling (block-cached zero-volatile loop)
         if (downsampleAa) {
-            for (f in 0 until frameCount) {
-                val idx = decodeOffset + f
-                paddedInL[idx] = sanitize(antiAliasL.process(paddedInL[idx]))
-                paddedInR[idx] = sanitize(antiAliasR.process(paddedInR[idx]))
-            }
+            antiAliasL.processBlock(paddedInL, decodeOffset, frameCount)
+            antiAliasR.processBlock(paddedInR, decodeOffset, frameCount)
         }
 
         // Stage 2: Exact rational sample-rate alignment into 32-bit float DSP buffer `workL`/`workR`
@@ -296,7 +370,7 @@ class CyberDspAudioProcessor(
             val lightResample = HardwareProfile.current.useLightweightResampler
             if (lightResample) {
                 while (pNum < limitNum && outIdx < workL.size) {
-                    val i = 1 + (pNum / den).toInt()
+                    val i = 3 + (pNum / den).toInt()
                     val t = (pNum % den).toFloat() * invDen
                     val l0 = paddedInL[i]
                     val r0 = paddedInR[i]
@@ -306,22 +380,34 @@ class CyberDspAudioProcessor(
                     pNum += step
                 }
             } else {
+                // Studio-grade 8-tap Blackman-Harris polyphase windowed-sinc interpolation
                 while (pNum < limitNum && outIdx < workL.size) {
-                    val i = 1 + (pNum / den).toInt()
+                    val center = 3 + (pNum / den).toInt()
                     val t = (pNum % den).toFloat() * invDen
-                    workL[outIdx] = hermite4(paddedInL[i - 1], paddedInL[i], paddedInL[i + 1], paddedInL[i + 2], t)
-                    workR[outIdx] = hermite4(paddedInR[i - 1], paddedInR[i], paddedInR[i + 1], paddedInR[i + 2], t)
+                    val scaledPhase = t * SINC_PHASES
+                    val phaseIdx = scaledPhase.toInt().coerceIn(0, SINC_PHASES - 1)
+                    val phaseFrac = scaledPhase - phaseIdx
+                    val base0 = phaseIdx * SINC_TAPS
+                    val base1 = base0 + SINC_TAPS
+                    val tapStart = center - 3
+
+                    var accL = 0f
+                    var accR = 0f
+                    for (k in 0 until SINC_TAPS) {
+                        val c0 = SINC_TABLE[base0 + k]
+                        val w = c0 + (SINC_TABLE[base1 + k] - c0) * phaseFrac
+                        accL += paddedInL[tapStart + k] * w
+                        accR += paddedInR[tapStart + k] * w
+                    }
+                    workL[outIdx] = accL
+                    workR[outIdx] = accR
                     outIdx++
                     pNum += step
                 }
             }
             resamplePhaseNum = pNum - limitNum
-            paddedInL[0] = paddedInL[frameCount]
-            paddedInL[1] = paddedInL[frameCount + 1]
-            paddedInL[2] = paddedInL[frameCount + 2]
-            paddedInR[0] = paddedInR[frameCount]
-            paddedInR[1] = paddedInR[frameCount + 1]
-            paddedInR[2] = paddedInR[frameCount + 2]
+            System.arraycopy(paddedInL, frameCount, paddedInL, 0, decodeOffset)
+            System.arraycopy(paddedInR, frameCount, paddedInR, 0, decodeOffset)
             outFrames = outIdx
         } else {
             System.arraycopy(paddedInL, decodeOffset, workL, 0, frameCount)
@@ -331,7 +417,7 @@ class CyberDspAudioProcessor(
 
         if (outFrames <= 0) return
 
-        // Stage 3: 32-bit Float / 64-bit Double DSP processing + Stereo-Linked Brickwall Limiter
+        // Stage 3: 32-bit Float / 64-bit Double DSP processing + 3ms Look-Ahead True-Peak Limiter
         val bypass = config.pureDirectBypass
         val eqOn = !bypass && config.eqEnabled && activeBandCount > 0
         val paraOn = !bypass && config.parametricEnabled && activeParaCount > 0
@@ -366,6 +452,8 @@ class CyberDspAudioProcessor(
         val lpAlpha = (4398.0 / (outputSampleRate + 4398.0)).toFloat().coerceIn(0.02f, 0.35f)
         val rampStep = 0.008f
         val rgRampStep = 0.0008f
+        val laLen = lookAheadLen.coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
+        val limiterAttack = (1.0 - exp(-1.0 / (laLen * 0.32))).toFloat().coerceIn(0.02f, 0.5f)
         val limiterRelease = (1.0 - exp(-1.0 / (0.080 * outputSampleRate))).toFloat().coerceIn(0.0001f, 0.01f)
         val limiterCeiling = 0.96f
         val oscDecimFactor = (outputSampleRate / 22050).coerceIn(1, 4)
@@ -377,49 +465,52 @@ class CyberDspAudioProcessor(
         var peakL = 0f
         var peakR = 0f
 
+        // Stage 3A: Pre-EQ gain staging (Pre-Amp, ReplayGain, MP3 ISP Guard) + block-cached zero-volatile Biquad EQ
+        if (!bypass) {
+            for (i in 0 until outFrames) {
+                currentPreamp += (targetPreamp - currentPreamp) * rampStep
+                currentReplayGainLinear += (targetRgLinear - currentReplayGainLinear) * rgRampStep
+                currentReplayGainDb += (targetRgDb - currentReplayGainDb) * rgRampStep
+                val l0 = workL[i]
+                val r0 = workR[i]
+                if (replayGainOn && explicitRgDb == null) {
+                    sumSqIn += 0.5f * (l0 * l0 + r0 * r0)
+                }
+                val combinedGain = currentPreamp * currentReplayGainLinear * lossyIspHeadroom
+                workL[i] = l0 * combinedGain
+                workR[i] = r0 * combinedGain
+            }
+
+            if (eqOn) {
+                for (idx in 0 until activeBandCount) {
+                    val b = activeBandIndices[idx]
+                    leftFilters[b].processBlock(workL, 0, outFrames)
+                    rightFilters[b].processBlock(workR, 0, outFrames)
+                }
+            }
+
+            if (paraOn) {
+                for (idx in 0 until activeParaCount) {
+                    val b = activeParaIndices[idx]
+                    paraLeftFilters[b].processBlock(workL, 0, outFrames)
+                    paraRightFilters[b].processBlock(workR, 0, outFrames)
+                }
+            }
+        }
+
+        // Stage 3B: Stereo field, analog warmth, 3ms Look-Ahead True-Peak Limiter, master envelope & telemetry
         for (i in 0 until outFrames) {
-            currentPreamp += (targetPreamp - currentPreamp) * rampStep
             currentWidth += (targetWidth - currentWidth) * rampStep
             currentWarmth += (targetWarmth - currentWarmth) * rampStep
             currentBalance += (targetBalance - currentBalance) * rampStep
             currentFineVolume += (targetFineVol - currentFineVolume) * rampStep
-            currentReplayGainLinear += (targetRgLinear - currentReplayGainLinear) * rgRampStep
-            currentReplayGainDb += (targetRgDb - currentReplayGainDb) * rgRampStep
             currentSleepFade += (targetSleepFade - currentSleepFade) * 0.004f
             currentCrossfade += (targetCrossfade - currentCrossfade) * 0.006f
 
             var l = workL[i]
             var r = workR[i]
 
-            if (replayGainOn && explicitRgDb == null) {
-                sumSqIn += 0.5f * (l * l + r * r)
-            }
-
             if (!bypass) {
-                val combinedGain = currentPreamp * currentReplayGainLinear * lossyIspHeadroom
-                l *= combinedGain
-                r *= combinedGain
-
-                if (eqOn) {
-                    for (idx in 0 until activeBandCount) {
-                        val b = activeBandIndices[idx]
-                        l = leftFilters[b].process(l)
-                        r = rightFilters[b].process(r)
-                    }
-                    l = sanitize(l)
-                    r = sanitize(r)
-                }
-
-                if (paraOn) {
-                    for (idx in 0 until activeParaCount) {
-                        val b = activeParaIndices[idx]
-                        l = paraLeftFilters[b].process(l)
-                        r = paraRightFilters[b].process(r)
-                    }
-                    l = sanitize(l)
-                    r = sanitize(r)
-                }
-
                 if (monoDownmix) {
                     val m = (l + r) * 0.5f
                     l = m
@@ -465,16 +556,53 @@ class CyberDspAudioProcessor(
                 }
 
                 if (limiter) {
-                    // Stereo-linked true-peak brickwall limiter (instant attack, 80ms smooth release)
-                    val linkedPeak = max(abs(l), abs(r))
-                    val targetLimGain = if (linkedPeak > limiterCeiling) limiterCeiling / linkedPeak else 1f
+                    // 3ms Stereo-Linked Look-Ahead True-Peak Limiter (2x midpoint ISP detection)
+                    val midPeakL = abs((prevLimiterInL + l) * 0.5f)
+                    val midPeakR = abs((prevLimiterInR + r) * 0.5f)
+                    val truePeak = max(max(abs(l), abs(r)), max(midPeakL, midPeakR))
+                    prevLimiterInL = l
+                    prevLimiterInR = r
+
+                    val readIdx = (lookAheadIdx + 1) % laLen
+                    val delayedL = lookAheadL[readIdx]
+                    val delayedR = lookAheadR[readIdx]
+                    val evictedPeak = lookAheadPeak[lookAheadIdx]
+
+                    lookAheadL[lookAheadIdx] = l
+                    lookAheadR[lookAheadIdx] = r
+                    lookAheadPeak[lookAheadIdx] = truePeak
+                    lookAheadIdx = readIdx
+
+                    if (truePeak >= lookAheadMaxPeak) {
+                        lookAheadMaxPeak = truePeak
+                    } else if (evictedPeak >= lookAheadMaxPeak - 1e-6f) {
+                        var m = 0f
+                        for (k in 0 until laLen) {
+                            val pk = lookAheadPeak[k]
+                            if (pk > m) m = pk
+                        }
+                        lookAheadMaxPeak = m
+                    }
+
+                    val targetLimGain = if (lookAheadMaxPeak > limiterCeiling) {
+                        limiterCeiling / lookAheadMaxPeak
+                    } else {
+                        1f
+                    }
                     limiterGain = if (targetLimGain < limiterGain) {
-                        targetLimGain
+                        limiterGain + (targetLimGain - limiterGain) * limiterAttack
                     } else {
                         limiterGain + (targetLimGain - limiterGain) * limiterRelease
                     }
-                    l = softKneeGuard(l * limiterGain)
-                    r = softKneeGuard(r * limiterGain)
+                    // Instant guard if an extreme transient still peeks above ceiling
+                    val delayedPeak = max(abs(delayedL), abs(delayedR))
+                    val appliedGain = if (delayedPeak * limiterGain > limiterCeiling && delayedPeak > 1e-6f) {
+                        minOf(limiterGain, limiterCeiling / delayedPeak)
+                    } else {
+                        limiterGain
+                    }
+                    l = softKneeGuard(delayedL * appliedGain)
+                    r = softKneeGuard(delayedR * appliedGain)
                 } else {
                     limiterGain = 1f
                     l = l.coerceIn(-1f, 1f)
@@ -803,13 +931,13 @@ class CyberDspAudioProcessor(
     }
 
     private fun ensureFloatBuffers(inFrames: Int, maxOutFrames: Int) {
-        val requiredPadded = inFrames + 4
+        val requiredPadded = inFrames + 8
         if (paddedInL.size < requiredPadded) {
             val nextSize = nextPowerOfTwo(requiredPadded)
             val newL = FloatArray(nextSize)
             val newR = FloatArray(nextSize)
-            System.arraycopy(paddedInL, 0, newL, 0, 3)
-            System.arraycopy(paddedInR, 0, newR, 0, 3)
+            System.arraycopy(paddedInL, 0, newL, 0, 7)
+            System.arraycopy(paddedInR, 0, newR, 0, 7)
             paddedInL = newL
             paddedInR = newR
         }
@@ -828,14 +956,6 @@ class CyberDspAudioProcessor(
         v = v or (v shr 8)
         v = v or (v shr 16)
         return v + 1
-    }
-
-    private fun hermite4(y0: Float, y1: Float, y2: Float, y3: Float, t: Float): Float {
-        val c0 = y1
-        val c1 = 0.5f * (y2 - y0)
-        val c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3
-        val c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2)
-        return ((c3 * t + c2) * t + c1) * t + c0
     }
 
     private fun extractTriggeredOscilloscope(): Pair<List<Float>, List<Float>> {
@@ -1002,8 +1122,17 @@ class CyberDspAudioProcessor(
         }
         antiAliasL.reset()
         antiAliasR.reset()
-        paddedInL[0] = 0f; paddedInL[1] = 0f; paddedInL[2] = 0f
-        paddedInR[0] = 0f; paddedInR[1] = 0f; paddedInR[2] = 0f
+        for (i in 0 until 7) {
+            paddedInL[i] = 0f
+            paddedInR[i] = 0f
+        }
+        lookAheadL.fill(0f)
+        lookAheadR.fill(0f)
+        lookAheadPeak.fill(0f)
+        lookAheadIdx = 0
+        lookAheadMaxPeak = 0f
+        prevLimiterInL = 0f
+        prevLimiterInR = 0f
         resamplePhaseNum = 0L
         residualByteCount = 0
         crossfeedLpL = 0f

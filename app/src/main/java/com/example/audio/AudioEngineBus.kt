@@ -65,6 +65,15 @@ object AudioEngineBus {
     @Volatile
     var hideShortClips: Boolean = false
 
+    @Volatile
+    var floatOutputEnabled: Boolean = true
+
+    @Volatile
+    var usbDacDirectRateEnabled: Boolean = true
+
+    @Volatile
+    var supportedUsbDacRates: IntArray = IntArray(0)
+
     private val _serviceSettingsRevision = MutableStateFlow(0)
     val serviceSettingsRevision: StateFlow<Int> = _serviceSettingsRevision.asStateFlow()
 

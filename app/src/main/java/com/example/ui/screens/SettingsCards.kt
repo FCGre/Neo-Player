@@ -511,11 +511,15 @@ internal fun SettingsOutputAndLoudnessCard(
     activeOutputRoute: AudioOutputRoute,
     hardwareOffloadEnabled: Boolean,
     lossyHeadroomGuard: Boolean,
+    floatOutputEnabled: Boolean,
+    usbDacDirectRateEnabled: Boolean,
     onToggleAutoDeviceProfiles: () -> Unit,
     onToggleReplayGain: () -> Unit,
     onReplayGainTargetChange: (Float) -> Unit,
     onToggleHardwareOffload: () -> Unit,
-    onToggleLossyHeadroomGuard: () -> Unit
+    onToggleLossyHeadroomGuard: () -> Unit,
+    onToggleFloatOutput: () -> Unit,
+    onToggleUsbDacDirectRate: () -> Unit
 ) {
     val haptics = rememberCyberHaptics()
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
@@ -678,6 +682,24 @@ internal fun SettingsOutputAndLoudnessCard(
                 onToggle = onToggleLossyHeadroomGuard,
                 accentColor = SignalGreen,
                 testTag = "settings_lossy_guard_switch"
+            )
+
+            SettingsToggleRow(
+                title = "32-BIT FLOAT AUDIO OUTPUT",
+                subtitle = "Stream 32-bit PCM Float to AudioTrack with zero requantization",
+                checked = floatOutputEnabled,
+                onToggle = onToggleFloatOutput,
+                accentColor = CyberYellow,
+                testTag = "settings_float_output_switch"
+            )
+
+            SettingsToggleRow(
+                title = "USB DAC DIRECT SAMPLE RATE",
+                subtitle = "Pass native track rate to USB DAC without resampling",
+                checked = usbDacDirectRateEnabled,
+                onToggle = onToggleUsbDacDirectRate,
+                accentColor = SignalGreen,
+                testTag = "settings_usb_dac_direct_switch"
             )
 
             SettingsToggleRow(

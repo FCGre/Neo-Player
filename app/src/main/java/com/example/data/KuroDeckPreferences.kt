@@ -21,6 +21,7 @@ import com.example.model.TrackTagOverride
 import com.example.model.UserPlaylist
 import com.example.ui.components.HapticStrength
 import com.example.util.PerformanceMode
+import androidx.media3.common.Player
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -38,7 +39,9 @@ data class AppSettings(
     val visualizerSensitivity: Float = 1.0f,
     val hideShortClips: Boolean = false,
     val seekStepSeconds: Int = 10,
-    val mechanicalSfxEnabled: Boolean = true
+    val mechanicalSfxEnabled: Boolean = true,
+    val floatOutputEnabled: Boolean = true,
+    val usbDacDirectRateEnabled: Boolean = true
 )
 
 private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
@@ -77,10 +80,14 @@ class KuroDeckPreferences(private val context: Context) {
         val RESUME_LAST_POSITION = booleanPreferencesKey("pb_resume_last_position")
         val HARDWARE_OFFLOAD_ENABLED = booleanPreferencesKey("aud_hardware_offload")
         val LOSSY_HEADROOM_GUARD = booleanPreferencesKey("aud_lossy_headroom_guard")
+        val FLOAT_OUTPUT_ENABLED = booleanPreferencesKey("aud_float_output")
+        val USB_DAC_DIRECT_RATE = booleanPreferencesKey("aud_usb_dac_direct_rate")
         val VISUALIZER_PEAK_HOLD = booleanPreferencesKey("viz_peak_hold")
         val VISUALIZER_SENSITIVITY = floatPreferencesKey("viz_sensitivity")
         val HIDE_SHORT_CLIPS = booleanPreferencesKey("lib_hide_short_clips")
         val SEEK_STEP_SECONDS = intPreferencesKey("pb_seek_step_sec")
+        val SHUFFLE_ENABLED = booleanPreferencesKey("pb_shuffle_enabled")
+        val REPEAT_MODE = intPreferencesKey("pb_repeat_mode")
         val MECHANICAL_SFX_ENABLED = booleanPreferencesKey("aud_mechanical_sfx_enabled")
         val PERFORMANCE_MODE = stringPreferencesKey("hw_performance_mode")
         val THEME_MODE_ID = stringPreferencesKey("neo_theme_mode_id")
@@ -94,6 +101,7 @@ class KuroDeckPreferences(private val context: Context) {
         val LAST_POSITION_MS = longPreferencesKey("last_played_position_ms")
         val EXCLUDED_FOLDERS = stringSetPreferencesKey("lib_excluded_folders_v1")
         val MIN_TRACK_DURATION_SEC = intPreferencesKey("lib_min_track_duration_sec")
+        val ROOM_MIGRATION_DONE = booleanPreferencesKey("db_room_migration_v1_done")
 
         fun deviceProfileKey(route: AudioOutputRoute) =
             stringPreferencesKey("device_profile_${route.id}")
@@ -168,8 +176,23 @@ class KuroDeckPreferences(private val context: Context) {
             visualizerSensitivity = (prefs[Keys.VISUALIZER_SENSITIVITY] ?: 1.0f).coerceIn(0.6f, 1.5f),
             hideShortClips = prefs[Keys.HIDE_SHORT_CLIPS] ?: false,
             seekStepSeconds = (prefs[Keys.SEEK_STEP_SECONDS] ?: 10).coerceIn(5, 30),
-            mechanicalSfxEnabled = prefs[Keys.MECHANICAL_SFX_ENABLED] ?: true
+            mechanicalSfxEnabled = prefs[Keys.MECHANICAL_SFX_ENABLED] ?: true,
+            floatOutputEnabled = prefs[Keys.FLOAT_OUTPUT_ENABLED] ?: true,
+            usbDacDirectRateEnabled = prefs[Keys.USB_DAC_DIRECT_RATE] ?: true
         )
+    }
+
+    val shuffleEnabledFlow: Flow<Boolean> = context.kuroDeckDataStore.data.map { prefs ->
+        prefs[Keys.SHUFFLE_ENABLED] ?: false
+    }
+
+    val repeatModeFlow: Flow<Int> = context.kuroDeckDataStore.data.map { prefs ->
+        val saved = prefs[Keys.REPEAT_MODE] ?: Player.REPEAT_MODE_ALL
+        if (saved == Player.REPEAT_MODE_OFF || saved == Player.REPEAT_MODE_ONE || saved == Player.REPEAT_MODE_ALL) {
+            saved
+        } else {
+            Player.REPEAT_MODE_ALL
+        }
     }
 
     val performanceModeFlow: Flow<PerformanceMode> = context.kuroDeckDataStore.data.map { prefs ->
@@ -281,6 +304,35 @@ class KuroDeckPreferences(private val context: Context) {
             prefs[Keys.HIDE_SHORT_CLIPS] = settings.hideShortClips
             prefs[Keys.SEEK_STEP_SECONDS] = settings.seekStepSeconds
             prefs[Keys.MECHANICAL_SFX_ENABLED] = settings.mechanicalSfxEnabled
+            prefs[Keys.FLOAT_OUTPUT_ENABLED] = settings.floatOutputEnabled
+            prefs[Keys.USB_DAC_DIRECT_RATE] = settings.usbDacDirectRateEnabled
+        }
+    }
+
+    suspend fun saveShuffleEnabled(enabled: Boolean) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.SHUFFLE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveRepeatMode(repeatMode: Int) {
+        val valid = if (repeatMode == Player.REPEAT_MODE_OFF || repeatMode == Player.REPEAT_MODE_ONE || repeatMode == Player.REPEAT_MODE_ALL) {
+            repeatMode
+        } else {
+            Player.REPEAT_MODE_ALL
+        }
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.REPEAT_MODE] = valid
+        }
+    }
+
+    suspend fun isRoomMigrationCompleted(): Boolean {
+        return context.kuroDeckDataStore.data.first()[Keys.ROOM_MIGRATION_DONE] ?: false
+    }
+
+    suspend fun markRoomMigrationCompleted() {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.ROOM_MIGRATION_DONE] = true
         }
     }
 
@@ -428,6 +480,8 @@ class KuroDeckPreferences(private val context: Context) {
         saveDspConfig(payload.dspConfig)
         saveAppSettings(payload.appSettings)
         saveThemeMode(payload.themeMode)
+        saveShuffleEnabled(payload.shuffleEnabled)
+        saveRepeatMode(payload.repeatMode)
         saveUserPlaylists(payload.playlists)
         saveBookmarks(payload.bookmarks)
         saveExcludedFolders(payload.excludedFolders)

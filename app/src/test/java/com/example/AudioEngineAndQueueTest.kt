@@ -272,4 +272,111 @@ class AudioEngineAndQueueTest {
         assertEquals("Blade Runner", LrcLibOnlineFetcher.sanitizeQueryPart("Blade Runner [2024 Remastered]"))
         assertEquals("Analog Pulse", LrcLibOnlineFetcher.sanitizeQueryPart("Analog Pulse.mp3"))
     }
+
+    @Test
+    fun biquadFilter_processBlockAndOrfanidisHighFreqRemainStableAndAccurate() {
+        val sr = 48_000.0
+        val highFreqs = listOf(8_000.0, 12_000.0, 16_000.0)
+        for (freq in highFreqs) {
+            val blockFilter = BiquadFilter()
+            val singleFilter = BiquadFilter()
+            blockFilter.configure(BiquadFilter.FilterType.PEAKING, sr, freq, gainDb = 6.0, q = 1.414)
+            singleFilter.configure(BiquadFilter.FilterType.PEAKING, sr, freq, gainDb = 6.0, q = 1.414)
+
+            val n = 1024
+            val blockBuf = FloatArray(n) { i -> (0.35 * sin(2.0 * PI * freq * i / sr)).toFloat() }
+            val expected = FloatArray(n) { i -> singleFilter.process(blockBuf[i]) }
+            blockFilter.processBlock(blockBuf, 0, n)
+
+            var peak = 0f
+            for (i in 0 until n) {
+                assertTrue("High-freq Orfanidis filter at $freq Hz emitted non-finite", blockBuf[i].isFinite())
+                assertEquals("processBlock must match sample-by-sample at $freq Hz", expected[i], blockBuf[i], 1e-5f)
+                peak = maxOf(peak, abs(blockBuf[i]))
+            }
+            assertTrue("Orfanidis +6 dB boost at $freq Hz should amplify target tone (peak=$peak)", peak > 0.50f)
+        }
+    }
+
+    @Test
+    fun cyberDspAudioProcessor_lookAheadTruePeakLimiterAndUsbDacDirectRate() {
+        AudioEngineBus.uiTelemetryActive = false
+        AudioEngineBus.usbDacDirectRateEnabled = true
+        AudioEngineBus.floatOutputEnabled = true
+        try {
+            val processor = CyberDspAudioProcessor(preferFloatOutput = true, targetOutputSampleRateHz = 48_000)
+            // Advertise USB DAC native rates: 96kHz track must pass straight through without downsampling to 48kHz!
+            processor.updateOutputCapabilities(
+                targetRateHz = 48_000,
+                hardwareRates = intArrayOf(44_100, 48_000, 96_000, 192_000),
+                preferFloat = true
+            )
+            val dacOutFmt = processor.configure(AudioProcessor.AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
+            assertEquals("USB DAC direct mode must preserve 96kHz native rate", 96_000, dacOutFmt.sampleRate)
+            assertEquals("Float32 output must emit ENCODING_PCM_FLOAT", C.ENCODING_PCM_FLOAT, dacOutFmt.encoding)
+            processor.flush()
+
+            // Feed hot +6 dB boosted sine wave into Look-Ahead True-Peak Limiter
+            AudioEngineBus.setDspConfig(
+                DspConfig(
+                    pureDirectBypass = false,
+                    eqEnabled = true,
+                    bandGainsDb = List(10) { 6f },
+                    preampDb = 6f,
+                    softClipLimiter = true
+                )
+            )
+            val frames = 1024
+            val buf24 = ByteBuffer.allocateDirect(frames * 6).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frames) {
+                val s = (sin(2.0 * PI * 1000.0 * i / 96_000.0) * 7_500_000.0).toInt()
+                repeat(2) {
+                    buf24.put((s and 0xFF).toByte())
+                    buf24.put(((s shr 8) and 0xFF).toByte())
+                    buf24.put(((s shr 16) and 0xFF).toByte())
+                }
+            }
+            buf24.flip()
+            processor.queueInput(buf24)
+            val out = processor.output
+            assertEquals(frames * 8, out.remaining())
+            var maxAbs = 0f
+            while (out.remaining() >= 4) {
+                val v = out.float
+                assertTrue("Look-ahead limiter sample must be finite", v.isFinite())
+                maxAbs = maxOf(maxAbs, abs(v))
+            }
+            assertTrue("Look-ahead true-peak limiter must hold peaks <= 0.999f (got $maxAbs)", maxAbs <= 0.999f)
+            assertTrue("Output signal must remain audible (got $maxAbs)", maxAbs > 0.25f)
+            processor.reset()
+        } finally {
+            AudioEngineBus.setDspConfig(DspConfig())
+            AudioEngineBus.uiTelemetryActive = true
+        }
+    }
+
+    @Test
+    fun replayGainTagParser_extractsId3v2VorbisAndOpusR128() {
+        // 1. ID3v2.3 TXXX REPLAYGAIN_TRACK_GAIN
+        val payload = byteArrayOf(0x03) + "REPLAYGAIN_TRACK_GAIN\u0000-7.25 dB".toByteArray(Charsets.UTF_8)
+        val frame = "TXXX".toByteArray(Charsets.ISO_8859_1) +
+            byteArrayOf(0, 0, 0, payload.size.toByte(), 0, 0) +
+            payload
+        val id3 = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+            0, 0, 0, frame.size.toByte()
+        ) + frame + ByteArray(32)
+        val mp3Gain = com.example.data.ReplayGainTagParser.parseFromHeaderBytes(id3, "MP3")
+        assertEquals(-7.25f, mp3Gain!!, 0.01f)
+
+        // 2. Ogg Vorbis comment REPLAYGAIN_TRACK_GAIN
+        val oggBytes = ("OggS" + "xxxxREPLAYGAIN_TRACK_GAIN=-4.80 dB\u0000").toByteArray(Charsets.ISO_8859_1)
+        val oggGain = com.example.data.ReplayGainTagParser.parseFromHeaderBytes(oggBytes, "OGG")
+        assertEquals(-4.80f, oggGain!!, 0.01f)
+
+        // 3. Opus R128_TRACK_GAIN (Q7.8 fixed point: -1280 / 256 = -5.0 dB relative to -23 LUFS -> +0.0 dB RG18)
+        val opusBytes = ("OggS" + "OpusTagsR128_TRACK_GAIN=-1280\u0000").toByteArray(Charsets.ISO_8859_1)
+        val opusGain = com.example.data.ReplayGainTagParser.parseFromHeaderBytes(opusBytes, "OPUS")
+        assertEquals(0.0f, opusGain!!, 0.01f)
+    }
 }

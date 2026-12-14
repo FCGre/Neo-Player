@@ -109,6 +109,9 @@ import com.example.ui.components.ReplacedTacticalNavBar
 import com.example.ui.components.TacticalNavItem
 import com.example.ui.components.TagAndCoverEditorDialog
 import com.example.ui.components.cyberCutShape
+import com.example.ui.navigation.WalkmanDialog
+import com.example.ui.navigation.WalkmanOverlay
+import com.example.ui.navigation.rememberWalkmanOverlayState
 import com.example.ui.screens.CarHudOverlay
 import com.example.ui.screens.CrtScopeOverlay
 import com.example.ui.screens.DeckScreen
@@ -215,28 +218,12 @@ private fun NeoPlayerApp(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(KuroTab.DECK) }
-    var showScopeOverlay by rememberSaveable { mutableStateOf(false) }
-    var showLyricsOverlay by rememberSaveable { mutableStateOf(false) }
-    var showCarHudOverlay by rememberSaveable { mutableStateOf(false) }
-    var showDeskStandByOverlay by rememberSaveable { mutableStateOf(false) }
-    var showStatsOverlay by rememberSaveable { mutableStateOf(false) }
-    var showSettingsOverlay by rememberSaveable { mutableStateOf(false) }
-    var showAbBookmarksDialog by rememberSaveable { mutableStateOf(false) }
-    var showSleepDialog by rememberSaveable { mutableStateOf(false) }
-    var showSpeedDialog by rememberSaveable { mutableStateOf(false) }
+    val overlayState = rememberWalkmanOverlayState()
     var pendingLrcTrackId by remember { mutableStateOf<String?>(null) }
     var pendingExportPlaylistId by remember { mutableStateOf<String?>(null) }
-    var editingTagsTrack by remember { mutableStateOf<AudioTrack?>(null) }
-    var pickedTagCoverUri by remember { mutableStateOf<String?>(null) }
 
     BackHandler(
-        enabled = currentTab != KuroTab.DECK &&
-            !showScopeOverlay &&
-            !showLyricsOverlay &&
-            !showCarHudOverlay &&
-            !showDeskStandByOverlay &&
-            !showStatsOverlay &&
-            !showSettingsOverlay
+        enabled = currentTab != KuroTab.DECK && !overlayState.hasFullScreenOverlay
     ) {
         currentTab = KuroTab.DECK
     }
@@ -319,7 +306,7 @@ private fun NeoPlayerApp(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            pickedTagCoverUri = uri.toString()
+            overlayState.setPickedCoverUri(uri.toString())
         }
     }
 
@@ -379,6 +366,14 @@ private fun NeoPlayerApp(
         }
     }
 
+    val diagnosticsExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportDiagnosticsToUri(uri)
+        }
+    }
+
     val launchM3u8Import = {
         m3u8ImportLauncher.launch(arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/*", "*/*"))
     }
@@ -397,6 +392,10 @@ private fun NeoPlayerApp(
         backupRestoreLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
     }
 
+    val launchDiagnosticsExport = {
+        diagnosticsExportLauncher.launch("walkman_diagnostics.txt")
+    }
+
     KuroDeckTheme(
         themeMode = uiState.themeMode,
         dynamicColors = uiState.dynamicPalette
@@ -413,7 +412,7 @@ private fun NeoPlayerApp(
             }
         }
 
-        val hasBackdropBlurOverlay = showSettingsOverlay || showScopeOverlay || showLyricsOverlay || showStatsOverlay
+        val hasBackdropBlurOverlay = overlayState.needsBackdropBlur
         val backdropBlurRadius by animateDpAsState(
             targetValue = if (hasBackdropBlurOverlay) 22.dp else 0.dp,
             animationSpec = tween(200),
@@ -526,19 +525,16 @@ private fun NeoPlayerApp(
                                 viewModel = viewModel,
                                 bottomClearanceForMiniBar = uiState.currentTrack != null,
                                 onNavigateToTab = { currentTab = it },
-                                onOpenScope = { showScopeOverlay = true },
-                                onOpenLyrics = { showLyricsOverlay = true },
-                                onOpenAbBookmarks = { showAbBookmarksDialog = true },
-                                onOpenCarHud = { showCarHudOverlay = true },
-                                onOpenDeskStandBy = { showDeskStandByOverlay = true },
-                                onOpenStats = { showStatsOverlay = true },
-                                onOpenSleepTimer = { showSleepDialog = true },
-                                onOpenSpeedPicker = { showSpeedDialog = true },
-                                onOpenSettings = { showSettingsOverlay = true },
-                                onEditTrackTags = { track ->
-                                    pickedTagCoverUri = null
-                                    editingTagsTrack = track
-                                },
+                                onOpenScope = { overlayState.openOverlay(WalkmanOverlay.SCOPE) },
+                                onOpenLyrics = { overlayState.openOverlay(WalkmanOverlay.LYRICS) },
+                                onOpenAbBookmarks = { overlayState.openDialog(WalkmanDialog.AB_BOOKMARKS) },
+                                onOpenCarHud = { overlayState.openOverlay(WalkmanOverlay.CAR_HUD) },
+                                onOpenDeskStandBy = { overlayState.openOverlay(WalkmanOverlay.DESK_STANDBY) },
+                                onOpenStats = { overlayState.openOverlay(WalkmanOverlay.STATS) },
+                                onOpenSleepTimer = { overlayState.openDialog(WalkmanDialog.SLEEP_TIMER) },
+                                onOpenSpeedPicker = { overlayState.openDialog(WalkmanDialog.SPEED_PITCH) },
+                                onOpenSettings = { overlayState.openOverlay(WalkmanOverlay.SETTINGS) },
+                                onEditTrackTags = { track -> overlayState.openTagEditor(track) },
                                 onImportAutoEq = launchAutoEqPicker,
                                 onImportM3u8 = launchM3u8Import,
                                 onExportPlaylistM3u8 = launchM3u8Export,
@@ -602,19 +598,16 @@ private fun NeoPlayerApp(
                                 viewModel = viewModel,
                                 bottomClearanceForMiniBar = uiState.currentTrack != null,
                                 onNavigateToTab = { currentTab = it },
-                                onOpenScope = { showScopeOverlay = true },
-                                onOpenLyrics = { showLyricsOverlay = true },
-                                onOpenAbBookmarks = { showAbBookmarksDialog = true },
-                                onOpenCarHud = { showCarHudOverlay = true },
-                                onOpenDeskStandBy = { showDeskStandByOverlay = true },
-                                onOpenStats = { showStatsOverlay = true },
-                                onOpenSleepTimer = { showSleepDialog = true },
-                                onOpenSpeedPicker = { showSpeedDialog = true },
-                                onOpenSettings = { showSettingsOverlay = true },
-                                onEditTrackTags = { track ->
-                                    pickedTagCoverUri = null
-                                    editingTagsTrack = track
-                                },
+                                onOpenScope = { overlayState.openOverlay(WalkmanOverlay.SCOPE) },
+                                onOpenLyrics = { overlayState.openOverlay(WalkmanOverlay.LYRICS) },
+                                onOpenAbBookmarks = { overlayState.openDialog(WalkmanDialog.AB_BOOKMARKS) },
+                                onOpenCarHud = { overlayState.openOverlay(WalkmanOverlay.CAR_HUD) },
+                                onOpenDeskStandBy = { overlayState.openOverlay(WalkmanOverlay.DESK_STANDBY) },
+                                onOpenStats = { overlayState.openOverlay(WalkmanOverlay.STATS) },
+                                onOpenSleepTimer = { overlayState.openDialog(WalkmanDialog.SLEEP_TIMER) },
+                                onOpenSpeedPicker = { overlayState.openDialog(WalkmanDialog.SPEED_PITCH) },
+                                onOpenSettings = { overlayState.openOverlay(WalkmanOverlay.SETTINGS) },
+                                onEditTrackTags = { track -> overlayState.openTagEditor(track) },
                                 onImportAutoEq = launchAutoEqPicker,
                                 onImportM3u8 = launchM3u8Import,
                                 onExportPlaylistM3u8 = launchM3u8Export,
@@ -651,7 +644,7 @@ private fun NeoPlayerApp(
 
             // Full-Screen CRT Oscilloscope & Vectorscope Overlay
             AnimatedVisibility(
-                visible = showScopeOverlay,
+                visible = overlayState.activeOverlay == WalkmanOverlay.SCOPE,
                 enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.95f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
             ) {
@@ -662,13 +655,13 @@ private fun NeoPlayerApp(
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSkipPrevious = viewModel::skipPrevious,
                     onSkipNext = viewModel::skipNext,
-                    onDismiss = { showScopeOverlay = false }
+                    onDismiss = overlayState::dismissOverlay
                 )
             }
 
             // Replaced-Style Synced CRT Lyrics Terminal Overlay
             AnimatedVisibility(
-                visible = showLyricsOverlay,
+                visible = overlayState.activeOverlay == WalkmanOverlay.LYRICS,
                 enter = slideInVertically { it / 2 } + fadeIn(tween(220)),
                 exit = slideOutVertically { it / 2 } + fadeOut(tween(180))
             ) {
@@ -683,13 +676,13 @@ private fun NeoPlayerApp(
                     onAdjustOffset = viewModel::adjustLyricsOffset,
                     onResetOffset = viewModel::resetLyricsOffset,
                     onImportLrcClick = { launchLrcPicker(uiState.currentTrack?.id) },
-                    onDismiss = { showLyricsOverlay = false }
+                    onDismiss = overlayState::dismissOverlay
                 )
             }
 
             // Full-Screen Gesture-Driven Car / Cyber HUD Mode
             AnimatedVisibility(
-                visible = showCarHudOverlay,
+                visible = overlayState.activeOverlay == WalkmanOverlay.CAR_HUD,
                 enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
             ) {
@@ -705,13 +698,13 @@ private fun NeoPlayerApp(
                     onNext = viewModel::skipNext,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onStepFineVolume = viewModel::stepFineVolume,
-                    onDismiss = { showCarHudOverlay = false }
+                    onDismiss = overlayState::dismissOverlay
                 )
             }
 
             // Full-Screen Desk / StandBy Retro Tape Deck & Bedside Clock Mode
             AnimatedVisibility(
-                visible = showDeskStandByOverlay,
+                visible = overlayState.activeOverlay == WalkmanOverlay.DESK_STANDBY,
                 enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.97f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.97f)
             ) {
@@ -725,13 +718,13 @@ private fun NeoPlayerApp(
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSkipPrevious = viewModel::skipPrevious,
                     onSkipNext = viewModel::skipNext,
-                    onDismiss = { showDeskStandByOverlay = false }
+                    onDismiss = overlayState::dismissOverlay
                 )
             }
 
             // Full-Screen Cyberpunk Listening Telemetry & Statistics Terminal
             AnimatedVisibility(
-                visible = showStatsOverlay,
+                visible = overlayState.activeOverlay == WalkmanOverlay.STATS,
                 enter = slideInVertically { it / 2 } + fadeIn(tween(220)),
                 exit = slideOutVertically { it / 2 } + fadeOut(tween(180))
             ) {
@@ -742,13 +735,13 @@ private fun NeoPlayerApp(
                         viewModel.selectAndPlayTrack(track)
                         currentTab = KuroTab.DECK
                     },
-                    onDismiss = { showStatsOverlay = false }
+                    onDismiss = overlayState::dismissOverlay
                 )
             }
 
             // Full-Screen Frosted System Settings & Maintenance Terminal (with FCGRE Creator Plate)
             AnimatedVisibility(
-                visible = showSettingsOverlay,
+                visible = overlayState.activeOverlay == WalkmanOverlay.SETTINGS,
                 enter = slideInVertically { it / 4 } + fadeIn(tween(190)),
                 exit = slideOutVertically { it / 4 } + fadeOut(tween(150))
             ) {
@@ -768,6 +761,8 @@ private fun NeoPlayerApp(
                     resumeLastPosition = uiState.resumeLastPosition,
                     hardwareOffloadEnabled = uiState.hardwareOffloadEnabled,
                     lossyHeadroomGuard = uiState.lossyHeadroomGuard,
+                    floatOutputEnabled = uiState.floatOutputEnabled,
+                    usbDacDirectRateEnabled = uiState.usbDacDirectRateEnabled,
                     visualizerPeakHold = uiState.visualizerPeakHold,
                     visualizerSensitivity = uiState.visualizerSensitivity,
                     hideShortClips = uiState.hideShortClips,
@@ -803,6 +798,8 @@ private fun NeoPlayerApp(
                     onReplayGainTargetChange = viewModel::updateReplayGainTarget,
                     onToggleHardwareOffload = viewModel::toggleHardwareOffload,
                     onToggleLossyHeadroomGuard = viewModel::toggleLossyHeadroomGuard,
+                    onToggleFloatOutput = viewModel::toggleFloatOutput,
+                    onToggleUsbDacDirectRate = viewModel::toggleUsbDacDirectRate,
                     onToggleVisualizerPeakHold = viewModel::toggleVisualizerPeakHold,
                     onSelectVisualizerSensitivity = viewModel::setVisualizerSensitivity,
                     onSetSleepTimer = viewModel::setSleepTimerMinutes,
@@ -811,17 +808,18 @@ private fun NeoPlayerApp(
                     onToggleExcludedFolder = viewModel::toggleExcludedFolder,
                     onExportBackup = launchBackupExport,
                     onRestoreBackup = launchBackupRestore,
+                    onExportDiagnostics = launchDiagnosticsExport,
                     onRescanLibrary = requestStorageOrRescan,
                     onImportFiles = launchAudioPicker,
                     onScanFolder = { folderScanLauncher.launch(null) },
                     onClearCaches = viewModel::clearAppCaches,
                     onResetAllSettings = viewModel::resetAllSettings,
-                    onDismiss = { showSettingsOverlay = false }
+                    onDismiss = overlayState::dismissOverlay
                 )
             }
 
             // A-B Loop & Timestamped Bookmarks Console Dialog
-            if (showAbBookmarksDialog) {
+            if (overlayState.activeDialog == WalkmanDialog.AB_BOOKMARKS) {
                 val posMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                 AbLoopAndBookmarksDialog(
                     track = uiState.currentTrack,
@@ -835,15 +833,15 @@ private fun NeoPlayerApp(
                     onAddBookmark = viewModel::addBookmarkAtCurrentPosition,
                     onJumpToMs = viewModel::seekTo,
                     onDeleteBookmark = viewModel::deleteBookmark,
-                    onDismiss = { showAbBookmarksDialog = false }
+                    onDismiss = overlayState::dismissDialog
                 )
             }
 
             // Non-Destructive Tag & Cover Art Editor Dialog
-            editingTagsTrack?.let { targetTrack ->
+            overlayState.editingTagsTrack?.let { targetTrack ->
                 TagAndCoverEditorDialog(
                     track = targetTrack,
-                    pickedCoverUri = pickedTagCoverUri,
+                    pickedCoverUri = overlayState.pickedTagCoverUri,
                     onPickCoverArt = {
                         coverArtPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -864,43 +862,38 @@ private fun NeoPlayerApp(
                             composer = composer,
                             comment = comment
                         )
-                        editingTagsTrack = null
-                        pickedTagCoverUri = null
+                        overlayState.dismissTagEditor()
                     },
                     onResetOriginal = {
                         viewModel.resetTagOverride(targetTrack.id)
-                        editingTagsTrack = null
-                        pickedTagCoverUri = null
+                        overlayState.dismissTagEditor()
                     },
-                    onDismiss = {
-                        editingTagsTrack = null
-                        pickedTagCoverUri = null
-                    }
+                    onDismiss = overlayState::dismissTagEditor
                 )
             }
 
             // Precision User-Selectable Playback Speed & Pitch Dialog
-            if (showSpeedDialog) {
+            if (overlayState.activeDialog == WalkmanDialog.SPEED_PITCH) {
                 PlaybackSpeedDialog(
                     currentSpeed = dspConfig.playbackSpeed,
                     currentPitch = dspConfig.playbackPitch,
                     onSpeedChange = viewModel::updateSpeed,
                     onPitchChange = viewModel::updatePitch,
                     onReset = viewModel::resetPlaybackSpeed,
-                    onDismiss = { showSpeedDialog = false }
+                    onDismiss = overlayState::dismissDialog
                 )
             }
 
             // Quick Sleep Timer Modal Dialog (triggered from Deck header)
-            if (showSleepDialog) {
+            if (overlayState.activeDialog == WalkmanDialog.SLEEP_TIMER) {
                 SleepTimerQuickDialog(
                     remainingMsFlow = viewModel.sleepTimerRemainingMs,
                     selectedMinFlow = viewModel.sleepTimerTotalMin,
                     onSelectMinutes = { mins ->
                         viewModel.setSleepTimerMinutes(mins)
-                        showSleepDialog = false
+                        overlayState.dismissDialog()
                     },
-                    onDismiss = { showSleepDialog = false }
+                    onDismiss = overlayState::dismissDialog
                 )
             }
         }

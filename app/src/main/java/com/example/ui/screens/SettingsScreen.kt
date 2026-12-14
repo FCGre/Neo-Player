@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FolderOpen
@@ -104,6 +105,8 @@ fun SettingsScreen(
     resumeLastPosition: Boolean,
     hardwareOffloadEnabled: Boolean,
     lossyHeadroomGuard: Boolean,
+    floatOutputEnabled: Boolean = true,
+    usbDacDirectRateEnabled: Boolean = true,
     visualizerPeakHold: Boolean,
     visualizerSensitivity: Float,
     hideShortClips: Boolean,
@@ -139,6 +142,8 @@ fun SettingsScreen(
     onReplayGainTargetChange: (Float) -> Unit,
     onToggleHardwareOffload: () -> Unit,
     onToggleLossyHeadroomGuard: () -> Unit,
+    onToggleFloatOutput: () -> Unit = {},
+    onToggleUsbDacDirectRate: () -> Unit = {},
     onToggleVisualizerPeakHold: () -> Unit,
     onSelectVisualizerSensitivity: (Float) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
@@ -147,6 +152,7 @@ fun SettingsScreen(
     onToggleExcludedFolder: (String) -> Unit = {},
     onExportBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
+    onExportDiagnostics: () -> Unit = {},
     onRescanLibrary: () -> Unit,
     onImportFiles: () -> Unit,
     onScanFolder: () -> Unit,
@@ -388,18 +394,22 @@ fun SettingsScreen(
                         onSelectSeekStepSeconds = onSelectSeekStepSeconds
                     )
 
-                    // 6. Audio Output Auto-EQ, ReplayGain, MP3 ISP Guard & Hardware Offload
+                    // 6. Audio Output Auto-EQ, ReplayGain, MP3 ISP Guard, Float32, USB DAC & Hardware Offload
                     SettingsOutputAndLoudnessCard(
                         dspConfig = dspConfig,
                         telemetryFlow = telemetryFlow,
                         activeOutputRoute = activeOutputRoute,
                         hardwareOffloadEnabled = hardwareOffloadEnabled,
                         lossyHeadroomGuard = lossyHeadroomGuard,
+                        floatOutputEnabled = floatOutputEnabled,
+                        usbDacDirectRateEnabled = usbDacDirectRateEnabled,
                         onToggleAutoDeviceProfiles = onToggleAutoDeviceProfiles,
                         onToggleReplayGain = onToggleReplayGain,
                         onReplayGainTargetChange = onReplayGainTargetChange,
                         onToggleHardwareOffload = onToggleHardwareOffload,
-                        onToggleLossyHeadroomGuard = onToggleLossyHeadroomGuard
+                        onToggleLossyHeadroomGuard = onToggleLossyHeadroomGuard,
+                        onToggleFloatOutput = onToggleFloatOutput,
+                        onToggleUsbDacDirectRate = onToggleUsbDacDirectRate
                     )
 
                     // 7. Spectrum Visualizer & Metering Settings
@@ -822,6 +832,41 @@ fun SettingsScreen(
                                             softWrap = false
                                         )
                                     }
+                                }
+                            }
+
+                            CyberTacticalButton(
+                                onClick = {
+                                    haptics.confirm()
+                                    onExportDiagnostics()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp),
+                                containerColor = PanelElevated,
+                                borderColor = NeonCyan.copy(alpha = 0.65f),
+                                cutSize = 6.dp,
+                                enableDefaultHaptic = false,
+                                testTag = "settings_export_diagnostics_button"
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.BugReport,
+                                        contentDescription = null,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "EXPORT ENGINE DIAGNOSTICS .TXT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NeonCyan,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
 
