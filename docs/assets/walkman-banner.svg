@@ -66,8 +66,8 @@
     <text x="64" y="52" fill="#FF6B57" font-weight="700">SYS://AUDIO_DECK_ACTIVE</text>
     <text x="340" y="52" fill="#9E8B8E">ENGINE: FLOAT32_BIQUAD</text>
     <text x="615" y="52" fill="#9E8B8E">TIER: ULTRA // HERMITE 4-PT</text>
-    <rect x="1082" y="34" width="152" height="26" rx="4" fill="#1C1014" stroke="#FF7A18" stroke-opacity="0.55" stroke-width="1"/>
-    <text x="1158" y="51" text-anchor="middle" fill="#FFB347" font-weight="700">BY FCGRE</text>
+    <rect x="1050" y="34" width="184" height="26" rx="4" fill="#1C1014" stroke="#FF7A18" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="1142" y="51" text-anchor="middle" fill="#FFB347" font-weight="700">v1.2.0 // BY FCGRE</text>
   </g>
   <line x1="36" y1="72" x2="1244" y2="72" stroke="#FF3B47" stroke-opacity="0.22" stroke-width="1"/>
 
@@ -97,10 +97,10 @@
     <text x="262" y="21" text-anchor="middle" fill="#FFEBD9">FLAC / WAV / CUE</text>
 
     <rect x="358" y="0" width="162" height="32" rx="6" fill="#1A0E15" stroke="#FF4B5C" stroke-opacity="0.65"/>
-    <text x="439" y="21" text-anchor="middle" fill="#FFD8DC">LIVE FFT SPECTRUM</text>
+    <text x="439" y="21" text-anchor="middle" fill="#FFD8DC">LRCLIB SYNCED</text>
 
-    <rect x="532" y="0" width="174" height="32" rx="6" fill="#1D120D" stroke="#FFB347" stroke-opacity="0.65"/>
-    <text x="619" y="21" text-anchor="middle" fill="#FFF0D6">ARM64-V8A &amp; V7A</text>
+    <rect x="532" y="0" width="174" height="32" rx="6" fill="#1A1B0D" stroke="#FCEE0A" stroke-opacity="0.7"/>
+    <text x="619" y="21" text-anchor="middle" fill="#FFF8B8">6 CYBER THEMES</text>
   </g>
 
   <!-- Oscilloscope Waveform Line (Bottom Left) -->

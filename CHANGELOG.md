@@ -4,6 +4,25 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
+## [1.2.0] - 2026-12-14
+
+### Added
+- **Cyberpunk Yellow-Cyan Theme (`CYBER`):** Iconic Night City yellow (`#FCEE0A`) and electric cyan-blue (`#00F0FF`) theme palette across Deck, Vault, DSP, Visualizer, and navigation bar.
+- **Online Synced Lyrics (LRCLIB) & Timing Calibration:** Fetch synchronized `.LRC` (and plain fallback) lyrics directly from LRCLIB inside the Lyrics Terminal, with persistent per-track timing offset (`±0.2s` / `±0.5s`) and reset controls.
+- **One-Tap A-B Loop on Deck:** Quick `A-B` / `SET B` / `A↔B` toggle and active range indicator directly on the Deck waveform scrubber.
+- **Full-Screen Desk / StandBy Tape Mode (`DESK`):** Keep-screen-on bedside clock and animated dual-reel retro cassette deck with live VU/FFT telemetry in portrait and landscape.
+- **M3U8 Playlists & Full JSON Backup / Restore:** Import/export `.m3u8` playlists in Vault and export/restore full app backups (DSP/EQ, theme, playlists, favorites, bookmarks, tag overrides, and folder filters) as `.json` in Settings.
+- **Pro Library Management:** Folder blacklist, minimum track duration filter (`OFF / 15s / 30s / 60s`), and Vault multi-select batch toolbar (Queue, Add to Playlist, Favorite).
+- **Interactive `WALKMAN` Deck Header:** Tap-reactive chromatic glitch animation, haptic feedback, PCB signal rail, and rotating micro-taglines.
+
+### Changed
+- **Background CRT Scanline Pass:** Moved the retro CRT monitor sweep behind album artwork, panels, and buttons, and tuned it for a slower, calmer, less frequent cycle.
+- **Silky Track Skipping & Transitions:** Rebuilt skip button animations with zero-recomposition GPU rendering, 512px Coil artwork loading, adjacent cover prewarming, and deferred waveform/palette extraction.
+
+### Fixed
+- **Theme Color Propagation:** Resolved cached gradient brushes and hardcoded orange tints in the root backdrop, Deck panels, artwork vignette, Settings backdrop, and navigation bar so all 6 themes apply cleanly everywhere.
+- **GitHub Actions Release Signing:** Improved keystore validation and release workflow stability for `v1.2.0`.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added

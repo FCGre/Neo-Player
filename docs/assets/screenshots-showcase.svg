@@ -1,0 +1,442 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="Walkman v1.2.0 App Screenshots Showcase — Deck Ember, Deck Cyberpunk, 32-Bit DSP Console, and StandBy Desk Mode">
+  <defs>
+    <linearGradient id="canvasBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07080D"/>
+      <stop offset="50%" stop-color="#0C0D14"/>
+      <stop offset="100%" stop-color="#07080D"/>
+    </linearGradient>
+    <pattern id="bgGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#FFFFFF" stroke-opacity="0.03" stroke-width="1"/>
+    </pattern>
+
+    <!-- Phone 1: Replaced Ember Gradients -->
+    <linearGradient id="emberBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#29140D"/>
+      <stop offset="35%" stop-color="#140C0A"/>
+      <stop offset="100%" stop-color="#0B0706"/>
+    </linearGradient>
+    <linearGradient id="emberArt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2A1410"/>
+      <stop offset="50%" stop-color="#FF6A00" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#140A08"/>
+    </linearGradient>
+    <linearGradient id="emberCrtBeam" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFB020" stop-opacity="0"/>
+      <stop offset="70%" stop-color="#FF6A00" stop-opacity="0.18"/>
+      <stop offset="92%" stop-color="#FF6A00" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FF6A00" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Phone 2: Cyberpunk Yellow-Cyan Gradients -->
+    <linearGradient id="cyberBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#222008"/>
+      <stop offset="32%" stop-color="#0A1A26"/>
+      <stop offset="100%" stop-color="#070910"/>
+    </linearGradient>
+    <linearGradient id="cyberArt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#102134"/>
+      <stop offset="48%" stop-color="#00F0FF" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#2B2809"/>
+    </linearGradient>
+    <linearGradient id="cyberCrtBeam" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0"/>
+      <stop offset="68%" stop-color="#00F0FF" stop-opacity="0.18"/>
+      <stop offset="92%" stop-color="#FCEE0A" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#FCEE0A" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Phone 3: DSP Core Gradients -->
+    <linearGradient id="dspBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#121A2C"/>
+      <stop offset="45%" stop-color="#0B0F1A"/>
+      <stop offset="100%" stop-color="#06070D"/>
+    </linearGradient>
+    <linearGradient id="eqCurveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00F0FF"/>
+      <stop offset="50%" stop-color="#7B61FF"/>
+      <stop offset="100%" stop-color="#FF2E93"/>
+    </linearGradient>
+
+    <!-- Phone 4: StandBy Desk Mode Gradient -->
+    <linearGradient id="deskBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#061209"/>
+      <stop offset="50%" stop-color="#040A05"/>
+      <stop offset="100%" stop-color="#020603"/>
+    </linearGradient>
+
+    <clipPath id="phoneClip">
+      <rect x="0" y="0" width="268" height="536" rx="26"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer Backdrop -->
+  <rect width="1280" height="640" rx="18" fill="url(#canvasBg)"/>
+  <rect width="1280" height="640" rx="18" fill="url(#bgGrid)"/>
+  <rect x="12" y="12" width="1256" height="616" rx="14" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+
+  <!-- Section Top Caption -->
+  <g font-family="ui-monospace, 'JetBrains Mono', Consolas, monospace" font-size="11.5" letter-spacing="2">
+    <circle cx="38" cy="36" r="4.5" fill="#FCEE0A"/>
+    <text x="52" y="40" fill="#F4F8FF" font-weight="700">WALKMAN v1.2.0 // INTERFACE PREVIEW</text>
+    <text x="1244" y="40" text-anchor="end" fill="#8EA8CC">DECK · CYBERPUNK · 32-BIT DSP · STANDBY DESK</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- PHONE 1: DECK SCREEN (REPLACED EMBER)                                 -->
+  <!-- ===================================================================== -->
+  <g transform="translate(46, 62)">
+    <rect x="-4" y="-4" width="276" height="544" rx="30" fill="#181210" stroke="#4D2B21" stroke-width="1.5"/>
+    <g clip-path="url(#phoneClip)">
+      <rect width="268" height="536" fill="url(#emberBg)"/>
+      <!-- Background CRT scanline beam (BEHIND cover & buttons) -->
+      <rect x="0" y="124" width="268" height="72" fill="url(#emberCrtBeam)"/>
+      <rect x="0" y="186" width="268" height="2" fill="#FF6A00" fill-opacity="0.55"/>
+
+      <!-- Status bar -->
+      <text x="18" y="22" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#B89688">09:41</text>
+      <text x="250" y="22" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#FFB020">24B/96K · 5G</text>
+
+      <!-- Interactive WALKMAN Header -->
+      <text x="19" y="50" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="900" letter-spacing="3" fill="#FFB020" fill-opacity="0.45">WALKMAN</text>
+      <text x="17" y="50" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="900" letter-spacing="3" fill="#FF6A00">WALKMAN</text>
+      <rect x="18" y="56" width="96" height="2" fill="#FF6A00"/>
+      <rect x="118" y="56" width="22" height="2" fill="#FFB020"/>
+      <!-- Header Quick Chips -->
+      <rect x="160" y="36" width="44" height="20" rx="3" fill="#1D120F" stroke="#FF6A00" stroke-width="1"/>
+      <text x="182" y="49" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="700" fill="#FFB020">DESK</text>
+      <rect x="208" y="36" width="44" height="20" rx="3" fill="#1D120F" stroke="#4D2B21" stroke-width="1"/>
+      <text x="230" y="49" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="700" fill="#FFF1E6">LYR</text>
+
+      <!-- Cover Art Frame (Opaque - hides CRT sweep behind it) -->
+      <rect x="26" y="72" width="216" height="196" rx="10" fill="#140C0A" stroke="#FF6A00" stroke-width="1.5"/>
+      <rect x="34" y="80" width="200" height="180" rx="6" fill="url(#emberArt)"/>
+      <!-- Retro Cassette Emblem inside Cover -->
+      <rect x="64" y="114" width="140" height="86" rx="8" fill="#140B09" stroke="#FF6A00" stroke-opacity="0.8" stroke-width="1.5"/>
+      <circle cx="104" cy="154" r="18" fill="none" stroke="#FF6A00" stroke-width="2.5"/>
+      <circle cx="104" cy="154" r="6" fill="#FFB020"/>
+      <circle cx="164" cy="154" r="18" fill="none" stroke="#FFB020" stroke-width="2.5"/>
+      <circle cx="164" cy="154" r="6" fill="#FF6A00"/>
+      <line x1="104" y1="136" x2="164" y2="136" stroke="#FF8800" stroke-width="1.5"/>
+      <rect x="92" y="182" width="84" height="8" rx="3" fill="#FF6A00" fill-opacity="0.7"/>
+      <text x="134" y="238" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" font-weight="700" letter-spacing="2" fill="#FFF1E6">CHROME TYPE II // 90</text>
+      <!-- Format Badge -->
+      <rect x="42" y="88" width="86" height="16" rx="3" fill="#0B0706" fill-opacity="0.88" stroke="#FFB020" stroke-width="0.8"/>
+      <text x="85" y="99" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" font-weight="700" fill="#FFB020">FLAC // 24B-96K</text>
+
+      <!-- Track Title & Artist -->
+      <text x="18" y="290" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="800" fill="#FFF1E6">Midnight Sodium Rain</text>
+      <text x="18" y="305" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#B89688">KURO SYNTH // REPLACED OST</text>
+      <rect x="206" y="280" width="44" height="18" rx="3" fill="#2A1914" stroke="#FF6A00" stroke-width="1"/>
+      <text x="228" y="292" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" font-weight="700" fill="#FF6A00">1.00X</text>
+
+      <!-- Waveform Scrubber + One-Tap A-B Loop -->
+      <rect x="16" y="318" width="236" height="58" rx="6" fill="#1D120F" stroke="#4D2B21" stroke-width="1"/>
+      <!-- Active A-B Loop Band -->
+      <rect x="78" y="324" width="82" height="32" fill="#FFB020" fill-opacity="0.16" stroke="#FFB020" stroke-opacity="0.65" stroke-width="1"/>
+      <!-- Waveform Bars -->
+      <g fill="#FF6A00">
+        <rect x="24" y="338" width="3" height="14"/><rect x="30" y="332" width="3" height="22"/><rect x="36" y="328" width="3" height="26"/>
+        <rect x="42" y="334" width="3" height="18"/><rect x="48" y="326" width="3" height="28"/><rect x="54" y="330" width="3" height="24"/>
+        <rect x="60" y="336" width="3" height="16"/><rect x="66" y="329" width="3" height="25"/><rect x="72" y="335" width="3" height="19"/>
+        <rect x="78" y="325" width="3" height="29"/><rect x="84" y="330" width="3" height="24"/><rect x="90" y="326" width="3" height="28"/>
+        <rect x="96" y="333" width="3" height="21"/><rect x="102" y="328" width="3" height="26"/><rect x="108" y="331" width="3" height="23"/>
+        <rect x="114" y="327" width="3" height="27"/><rect x="120" y="335" width="3" height="18"/>
+      </g>
+      <g fill="#73584E">
+        <rect x="126" y="330" width="3" height="24"/><rect x="132" y="334" width="3" height="19"/><rect x="138" y="328" width="3" height="26"/>
+        <rect x="144" y="332" width="3" height="22"/><rect x="150" y="337" width="3" height="15"/><rect x="156" y="329" width="3" height="25"/>
+        <rect x="162" y="334" width="3" height="18"/><rect x="168" y="331" width="3" height="22"/><rect x="174" y="338" width="3" height="14"/>
+        <rect x="180" y="333" width="3" height="20"/><rect x="186" y="336" width="3" height="16"/><rect x="192" y="330" width="3" height="22"/>
+        <rect x="198" y="335" width="3" height="17"/><rect x="204" y="338" width="3" height="14"/><rect x="210" y="332" width="3" height="20"/>
+        <rect x="216" y="336" width="3" height="15"/><rect x="222" y="339" width="3" height="11"/><rect x="228" y="337" width="3" height="13"/>
+        <rect x="234" y="340" width="3" height="10"/><rect x="240" y="341" width="3" height="8"/>
+      </g>
+      <text x="24" y="369" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#FFF1E6">01:42</text>
+      <rect x="108" y="359" width="52" height="13" rx="2" fill="#FFB020"/>
+      <text x="134" y="368.5" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" font-weight="800" fill="#0B0706">A↔B ON</text>
+      <text x="244" y="369" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#B89688">04:18</text>
+
+      <!-- Transport Controls -->
+      <rect x="20" y="392" width="36" height="36" rx="5" fill="#1D120F" stroke="#4D2B21"/>
+      <text x="38" y="414" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#B89688">SHF</text>
+      <rect x="64" y="388" width="44" height="44" rx="6" fill="#2A1914" stroke="#784231"/>
+      <polygon points="89,402 89,418 77,410" fill="#FFF1E6"/>
+      <rect x="114" y="384" width="52" height="52" rx="8" fill="#FF6A00"/>
+      <rect x="132" y="400" width="5" height="20" rx="1" fill="#0B0706"/>
+      <rect x="143" y="400" width="5" height="20" rx="1" fill="#0B0706"/>
+      <rect x="172" y="388" width="44" height="44" rx="6" fill="#2A1914" stroke="#784231"/>
+      <polygon points="189,402 189,418 201,410" fill="#FFF1E6"/>
+      <rect x="222" y="392" width="30" height="36" rx="5" fill="#1D120F" stroke="#FF6A00"/>
+      <text x="237" y="414" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#FF6A00">RPT</text>
+
+      <!-- Live Mini FFT & VU Strip -->
+      <rect x="16" y="446" width="236" height="24" rx="4" fill="#140C0A" stroke="#4D2B21"/>
+      <g fill="#FF6A00">
+        <rect x="24" y="454" width="7" height="12"/><rect x="34" y="450" width="7" height="16"/><rect x="44" y="453" width="7" height="13"/>
+        <rect x="54" y="449" width="7" height="17"/><rect x="64" y="452" width="7" height="14"/><rect x="74" y="455" width="7" height="11"/>
+        <rect x="84" y="451" width="7" height="15"/><rect x="94" y="456" width="7" height="10"/>
+      </g>
+      <g fill="#FFB020">
+        <rect x="104" y="454" width="7" height="12"/><rect x="114" y="452" width="7" height="14"/><rect x="124" y="456" width="7" height="10"/>
+        <rect x="134" y="453" width="7" height="13"/><rect x="144" y="457" width="7" height="9"/><rect x="154" y="455" width="7" height="11"/>
+      </g>
+      <text x="244" y="462" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#FFB020">-1.4 dB</text>
+
+      <!-- Bottom Tactical Nav Bar -->
+      <rect x="0" y="482" width="268" height="54" fill="#140C0A"/>
+      <line x1="0" y1="482" x2="268" y2="482" stroke="#4D2B21"/>
+      <rect x="10" y="490" width="58" height="34" rx="4" fill="#FF6A00"/>
+      <text x="39" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" font-weight="800" fill="#0B0706">DECK</text>
+      <text x="102" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#B89688">VAULT</text>
+      <text x="166" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#B89688">DSP</text>
+      <text x="230" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#B89688">SCOPE</text>
+    </g>
+    <text x="134" y="562" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#FF6A00">01 // DECK (EMBER)</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- PHONE 2: DECK SCREEN (CYBERPUNK YELLOW-BLUE THEME)                    -->
+  <!-- ===================================================================== -->
+  <g transform="translate(352, 62)">
+    <rect x="-4" y="-4" width="276" height="544" rx="30" fill="#0D121F" stroke="#00F0FF" stroke-opacity="0.65" stroke-width="1.5"/>
+    <g clip-path="url(#phoneClip)">
+      <rect width="268" height="536" fill="url(#cyberBg)"/>
+      <!-- Slow Background CRT Scanline Beam BEHIND Cover & Buttons -->
+      <rect x="0" y="256" width="268" height="76" fill="url(#cyberCrtBeam)"/>
+      <rect x="0" y="322" width="268" height="2" fill="#FCEE0A" fill-opacity="0.65"/>
+
+      <!-- Status bar -->
+      <text x="18" y="22" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8EA8CC">09:42</text>
+      <text x="250" y="22" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#00F0FF">FLAC · CYBER</text>
+
+      <!-- Interactive WALKMAN Header (Cyberpunk Yellow + Cyan Glitch) -->
+      <text x="19.5" y="50" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="900" letter-spacing="3" fill="#00F0FF" fill-opacity="0.7">WALKMAN</text>
+      <text x="17" y="50" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="900" letter-spacing="3" fill="#FCEE0A">WALKMAN</text>
+      <rect x="18" y="56" width="96" height="2" fill="#FCEE0A"/>
+      <rect x="118" y="56" width="26" height="2" fill="#00F0FF"/>
+      <rect x="160" y="36" width="44" height="20" rx="3" fill="#141B2B" stroke="#00F0FF" stroke-width="1"/>
+      <text x="182" y="49" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="700" fill="#00F0FF">DESK</text>
+      <rect x="208" y="36" width="44" height="20" rx="3" fill="#141B2B" stroke="#FCEE0A" stroke-width="1"/>
+      <text x="230" y="49" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="700" fill="#FCEE0A">LYR</text>
+
+      <!-- Cover Art Frame -->
+      <rect x="26" y="72" width="216" height="196" rx="10" fill="#0D111C" stroke="#FCEE0A" stroke-width="1.6"/>
+      <rect x="34" y="80" width="200" height="180" rx="6" fill="url(#cyberArt)"/>
+      <!-- Cyber Horizon Geometric Art -->
+      <polygon points="134,102 186,188 82,188" fill="none" stroke="#FCEE0A" stroke-width="2.5"/>
+      <polygon points="134,118 172,182 96,182" fill="#00F0FF" fill-opacity="0.22" stroke="#00F0FF" stroke-width="1.5"/>
+      <circle cx="134" cy="158" r="14" fill="#FCEE0A"/>
+      <line x1="52" y1="202" x2="216" y2="202" stroke="#00F0FF" stroke-width="1.5"/>
+      <line x1="68" y1="214" x2="200" y2="214" stroke="#FCEE0A" stroke-opacity="0.6" stroke-width="1"/>
+      <text x="134" y="238" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" font-weight="700" letter-spacing="2" fill="#00F0FF">NIGHT CITY // 2077</text>
+      <rect x="42" y="88" width="84" height="16" rx="3" fill="#070910" fill-opacity="0.9" stroke="#00F0FF" stroke-width="0.9"/>
+      <text x="84" y="99" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" font-weight="700" fill="#00F0FF">WAV // 32F-192K</text>
+
+      <!-- Track Title -->
+      <text x="18" y="290" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="800" fill="#F4F8FF">Neon Overdrive Protocol</text>
+      <text x="18" y="305" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#8EA8CC">SAMURAI // CHROME TAPE</text>
+      <rect x="206" y="280" width="44" height="18" rx="3" fill="#1C263B" stroke="#00F0FF" stroke-width="1"/>
+      <text x="228" y="292" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" font-weight="700" fill="#00F0FF">1.00X</text>
+
+      <!-- Waveform Panel -->
+      <rect x="16" y="318" width="236" height="58" rx="6" fill="#141B2B" stroke="#2B3E5E" stroke-width="1"/>
+      <g fill="#FCEE0A">
+        <rect x="24" y="335" width="3" height="18"/><rect x="30" y="328" width="3" height="25"/><rect x="36" y="332" width="3" height="21"/>
+        <rect x="42" y="326" width="3" height="28"/><rect x="48" y="334" width="3" height="19"/><rect x="54" y="329" width="3" height="24"/>
+        <rect x="60" y="325" width="3" height="29"/><rect x="66" y="331" width="3" height="22"/><rect x="72" y="336" width="3" height="17"/>
+        <rect x="78" y="328" width="3" height="26"/><rect x="84" y="333" width="3" height="20"/><rect x="90" y="327" width="3" height="27"/>
+        <rect x="96" y="330" width="3" height="24"/><rect x="102" y="334" width="3" height="19"/><rect x="108" y="329" width="3" height="25"/>
+      </g>
+      <g fill="#00F0FF" fill-opacity="0.48">
+        <rect x="114" y="333" width="3" height="20"/><rect x="120" y="328" width="3" height="25"/><rect x="126" y="336" width="3" height="16"/>
+        <rect x="132" y="331" width="3" height="22"/><rect x="138" y="327" width="3" height="26"/><rect x="144" y="334" width="3" height="19"/>
+        <rect x="150" y="330" width="3" height="23"/><rect x="156" y="335" width="3" height="17"/><rect x="162" y="329" width="3" height="24"/>
+        <rect x="168" y="334" width="3" height="18"/><rect x="174" y="331" width="3" height="21"/><rect x="180" y="337" width="3" height="15"/>
+        <rect x="186" y="332" width="3" height="20"/><rect x="192" y="336" width="3" height="16"/><rect x="198" y="330" width="3" height="22"/>
+        <rect x="204" y="335" width="3" height="17"/><rect x="210" y="338" width="3" height="14"/><rect x="216" y="334" width="3" height="18"/>
+        <rect x="222" y="337" width="3" height="14"/><rect x="228" y="339" width="3" height="12"/><rect x="234" y="340" width="3" height="10"/>
+        <rect x="240" y="341" width="3" height="8"/>
+      </g>
+      <text x="24" y="369" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#F4F8FF">02:08</text>
+      <rect x="112" y="359" width="44" height="13" rx="2" fill="#1C263B" stroke="#00F0FF" stroke-width="0.8"/>
+      <text x="134" y="368.5" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" font-weight="700" fill="#00F0FF">A-B</text>
+      <text x="244" y="369" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#8EA8CC">03:54</text>
+
+      <!-- Transport Controls (Cyberpunk Yellow Play + Cyan Accent) -->
+      <rect x="20" y="392" width="36" height="36" rx="5" fill="#141B2B" stroke="#2B3E5E"/>
+      <text x="38" y="414" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#8EA8CC">SHF</text>
+      <rect x="64" y="388" width="44" height="44" rx="6" fill="#1C263B" stroke="#00F0FF"/>
+      <polygon points="89,402 89,418 77,410" fill="#00F0FF"/>
+      <rect x="114" y="384" width="52" height="52" rx="8" fill="#FCEE0A"/>
+      <polygon points="135,399 135,421 153,410" fill="#070910"/>
+      <rect x="172" y="388" width="44" height="44" rx="6" fill="#1C263B" stroke="#00F0FF"/>
+      <polygon points="189,402 189,418 201,410" fill="#00F0FF"/>
+      <rect x="222" y="392" width="30" height="36" rx="5" fill="#141B2B" stroke="#FCEE0A"/>
+      <text x="237" y="414" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#FCEE0A">RPT</text>
+
+      <!-- Live FFT Bar -->
+      <rect x="16" y="446" width="236" height="24" rx="4" fill="#0D111C" stroke="#2B3E5E"/>
+      <g fill="#FCEE0A">
+        <rect x="24" y="452" width="7" height="14"/><rect x="34" y="449" width="7" height="17"/><rect x="44" y="453" width="7" height="13"/>
+        <rect x="54" y="450" width="7" height="16"/><rect x="64" y="454" width="7" height="12"/><rect x="74" y="451" width="7" height="15"/>
+      </g>
+      <g fill="#00F0FF">
+        <rect x="84" y="453" width="7" height="13"/><rect x="94" y="450" width="7" height="16"/><rect x="104" y="454" width="7" height="12"/>
+        <rect x="114" y="452" width="7" height="14"/><rect x="124" y="456" width="7" height="10"/><rect x="134" y="451" width="7" height="15"/>
+        <rect x="144" y="455" width="7" height="11"/><rect x="154" y="457" width="7" height="9"/>
+      </g>
+      <text x="244" y="462" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#00F0FF">CYBER DSP</text>
+
+      <!-- Bottom Tactical Nav Bar -->
+      <rect x="0" y="482" width="268" height="54" fill="#0D111C"/>
+      <line x1="0" y1="482" x2="268" y2="482" stroke="#2B3E5E"/>
+      <rect x="10" y="490" width="58" height="34" rx="4" fill="#FCEE0A"/>
+      <text x="39" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" font-weight="800" fill="#070910">DECK</text>
+      <text x="102" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8EA8CC">VAULT</text>
+      <text x="166" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8EA8CC">DSP</text>
+      <text x="230" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8EA8CC">SCOPE</text>
+    </g>
+    <text x="134" y="562" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#FCEE0A">02 // CYBERPUNK THEME</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- PHONE 3: 32-BIT DSP & 10-BAND EQ CONSOLE (KATANA CYAN)                -->
+  <!-- ===================================================================== -->
+  <g transform="translate(658, 62)">
+    <rect x="-4" y="-4" width="276" height="544" rx="30" fill="#0C101C" stroke="#2D395C" stroke-width="1.5"/>
+    <g clip-path="url(#phoneClip)">
+      <rect width="268" height="536" fill="url(#dspBg)"/>
+      <text x="18" y="22" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8CA4C4">09:44</text>
+      <text x="250" y="22" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#00F0FF">FLOAT32</text>
+
+      <!-- Header -->
+      <text x="18" y="48" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="800" fill="#00F0FF">DSP CORE // EQ</text>
+      <rect x="174" y="34" width="76" height="20" rx="3" fill="#131829" stroke="#FF2E93"/>
+      <text x="212" y="47" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" font-weight="700" fill="#FF2E93">PURE DIRECT</text>
+
+      <!-- Preset Row -->
+      <rect x="16" y="66" width="56" height="22" rx="3" fill="#00F0FF"/>
+      <text x="44" y="80" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" font-weight="800" fill="#06070D">STANDARD</text>
+      <rect x="78" y="66" width="58" height="22" rx="3" fill="#1C233A" stroke="#2D395C"/>
+      <text x="107" y="80" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#EAF7FF">NIGHT</text>
+      <rect x="142" y="66" width="52" height="22" rx="3" fill="#1C233A" stroke="#2D395C"/>
+      <text x="168" y="80" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#EAF7FF">KATANA</text>
+      <rect x="200" y="66" width="52" height="22" rx="3" fill="#1C233A" stroke="#FF2E93"/>
+      <text x="226" y="80" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#FF2E93">AUTOEQ</text>
+
+      <!-- 10-Band EQ Matrix Panel -->
+      <rect x="16" y="100" width="236" height="196" rx="8" fill="#131829" stroke="#2D395C" stroke-width="1.2"/>
+      <text x="26" y="118" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="700" fill="#00F0FF">10-BAND BIQUAD MATRIX</text>
+      <text x="242" y="118" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#8CA4C4">±12 dB</text>
+      <line x1="24" y1="196" x2="244" y2="196" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="3 4"/>
+
+      <!-- EQ Curve -->
+      <path d="M 32 168 C 52 162, 66 174, 86 184 C 106 196, 128 204, 150 192 C 174 178, 198 164, 236 170"
+            fill="none" stroke="url(#eqCurveGrad)" stroke-width="2.5"/>
+
+      <!-- 10 Vertical Sliders -->
+      <g>
+        <line x1="32" y1="136" x2="32" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="26" y="162" width="12" height="8" rx="2" fill="#00F0FF"/>
+        <line x1="54" y1="136" x2="54" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="48" y="166" width="12" height="8" rx="2" fill="#00F0FF"/>
+        <line x1="76" y1="136" x2="76" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="70" y="176" width="12" height="8" rx="2" fill="#00F0FF"/>
+        <line x1="98" y1="136" x2="98" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="92" y="188" width="12" height="8" rx="2" fill="#00F0FF"/>
+        <line x1="120" y1="136" x2="120" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="114" y="196" width="12" height="8" rx="2" fill="#7B61FF"/>
+        <line x1="142" y1="136" x2="142" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="136" y="194" width="12" height="8" rx="2" fill="#7B61FF"/>
+        <line x1="164" y1="136" x2="164" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="158" y="184" width="12" height="8" rx="2" fill="#FF2E93"/>
+        <line x1="186" y1="136" x2="186" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="180" y="172" width="12" height="8" rx="2" fill="#FF2E93"/>
+        <line x1="208" y1="136" x2="208" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="202" y="166" width="12" height="8" rx="2" fill="#FF2E93"/>
+        <line x1="230" y1="136" x2="230" y2="264" stroke="#2D395C" stroke-width="3"/><rect x="224" y="168" width="12" height="8" rx="2" fill="#FF2E93"/>
+      </g>
+      <text x="32" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7" fill="#8CA4C4">31</text>
+      <text x="76" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7" fill="#8CA4C4">125</text>
+      <text x="120" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7" fill="#8CA4C4">500</text>
+      <text x="164" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7" fill="#8CA4C4">2K</text>
+      <text x="230" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7" fill="#8CA4C4">16K</text>
+
+      <!-- Analog Stage Sliders -->
+      <rect x="16" y="308" width="236" height="156" rx="8" fill="#131829" stroke="#2D395C"/>
+      <text x="26" y="328" font-family="ui-monospace, Consolas, monospace" font-size="8.5" font-weight="700" fill="#FF2E93">ANALOG STAGE &amp; CHRONOS</text>
+
+      <text x="26" y="350" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#EAF7FF">STEREO WIDTH</text>
+      <text x="240" y="350" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#00F0FF">120%</text>
+      <rect x="26" y="356" width="214" height="5" rx="2" fill="#1C233A"/><rect x="26" y="356" width="138" height="5" rx="2" fill="#00F0FF"/>
+
+      <text x="26" y="382" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#EAF7FF">TAPE SATURATION</text>
+      <text x="240" y="382" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#FF2E93">28%</text>
+      <rect x="26" y="388" width="214" height="5" rx="2" fill="#1C233A"/><rect x="26" y="388" width="68" height="5" rx="2" fill="#FF2E93"/>
+
+      <text x="26" y="414" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#EAF7FF">CROSSFEED STAGE</text>
+      <text x="240" y="414" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8" fill="#00FFC6">35%</text>
+      <rect x="26" y="420" width="214" height="5" rx="2" fill="#1C233A"/><rect x="26" y="420" width="84" height="5" rx="2" fill="#00FFC6"/>
+
+      <rect x="26" y="436" width="102" height="18" rx="3" fill="#1C233A" stroke="#00FFC6"/>
+      <text x="77" y="448" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" fill="#00FFC6">LIMITER: ON</text>
+      <rect x="136" y="436" width="104" height="18" rx="3" fill="#1C233A" stroke="#FF2E93"/>
+      <text x="188" y="448" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" fill="#FF2E93">SPEED: 1.00X</text>
+
+      <!-- Bottom Nav -->
+      <rect x="0" y="482" width="268" height="54" fill="#0C0F1A"/>
+      <line x1="0" y1="482" x2="268" y2="482" stroke="#2D395C"/>
+      <text x="39" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8CA4C4">DECK</text>
+      <text x="102" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8CA4C4">VAULT</text>
+      <rect x="137" y="490" width="58" height="34" rx="4" fill="#00F0FF"/>
+      <text x="166" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" font-weight="800" fill="#06070D">DSP</text>
+      <text x="230" y="511" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" fill="#8CA4C4">SCOPE</text>
+    </g>
+    <text x="134" y="562" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#00F0FF">03 // 32-BIT DSP CORE</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- PHONE 4: DESK STANDBY MODE & SYNCED LRCLIB LYRICS (CRT PHOSPHOR)      -->
+  <!-- ===================================================================== -->
+  <g transform="translate(964, 62)">
+    <rect x="-4" y="-4" width="276" height="544" rx="30" fill="#08120A" stroke="#295231" stroke-width="1.5"/>
+    <g clip-path="url(#phoneClip)">
+      <rect width="268" height="536" fill="url(#deskBg)"/>
+      <text x="18" y="22" font-family="ui-monospace, Consolas, monospace" font-size="8.5" fill="#89B890">STANDBY TAPE // AWAKE</text>
+      <text x="250" y="22" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="8.5" fill="#39FF14">✕ EXIT</text>
+
+      <!-- Giant Bedside Digital Clock -->
+      <text x="134" y="92" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="52" font-weight="900" letter-spacing="4" fill="#39FF14">22:45</text>
+      <text x="134" y="112" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9" letter-spacing="2" fill="#B8FF42">MON · DEC 14 // 48KHZ</text>
+
+      <!-- Dual-Reel Retro Cassette Deck -->
+      <rect x="20" y="132" width="228" height="148" rx="10" fill="#09140B" stroke="#39FF14" stroke-opacity="0.7" stroke-width="1.4"/>
+      <rect x="34" y="146" width="200" height="92" rx="6" fill="#040A05" stroke="#295231"/>
+      <!-- Left Reel -->
+      <circle cx="88" cy="192" r="28" fill="none" stroke="#39FF14" stroke-width="2.5"/>
+      <circle cx="88" cy="192" r="14" fill="none" stroke="#B8FF42" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <circle cx="88" cy="192" r="5" fill="#39FF14"/>
+      <!-- Right Reel -->
+      <circle cx="180" cy="192" r="28" fill="none" stroke="#B8FF42" stroke-width="2.5"/>
+      <circle cx="180" cy="192" r="14" fill="none" stroke="#39FF14" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <circle cx="180" cy="192" r="5" fill="#B8FF42"/>
+      <!-- Tape Bridge -->
+      <line x1="88" y1="164" x2="180" y2="164" stroke="#39FF14" stroke-opacity="0.7" stroke-width="1.5"/>
+      <rect x="64" y="250" width="140" height="14" rx="3" fill="#102013" stroke="#295231"/>
+      <rect x="68" y="254" width="96" height="6" rx="2" fill="#39FF14"/>
+
+      <!-- Synced LRCLIB Lyrics Preview Card -->
+      <rect x="20" y="298" width="228" height="146" rx="8" fill="#09140B" stroke="#295231" stroke-width="1.2"/>
+      <text x="30" y="318" font-family="ui-monospace, Consolas, monospace" font-size="8" font-weight="700" fill="#B8FF42">LRCLIB SYNCED // OFFSET +0.2S</text>
+      <line x1="28" y1="326" x2="240" y2="326" stroke="#295231"/>
+      <text x="134" y="352" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" fill="#527357">static humming in the dark</text>
+      <text x="134" y="378" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="800" fill="#39FF14">tape reels spinning through the rain</text>
+      <text x="134" y="404" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="10" fill="#89B890">phosphor echoes stay awake</text>
+      <!-- Timing Offset Pills -->
+      <rect x="34" y="418" width="44" height="16" rx="3" fill="#102013" stroke="#295231"/><text x="56" y="429" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" fill="#E8FFE9">-0.2s</text>
+      <rect x="86" y="418" width="44" height="16" rx="3" fill="#102013" stroke="#39FF14"/><text x="108" y="429" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" fill="#39FF14">ONLINE</text>
+      <rect x="138" y="418" width="44" height="16" rx="3" fill="#102013" stroke="#295231"/><text x="160" y="429" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" fill="#E8FFE9">+0.2s</text>
+      <rect x="190" y="418" width="44" height="16" rx="3" fill="#102013" stroke="#295231"/><text x="212" y="429" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="7.5" fill="#B8FF42">0.0s</text>
+
+      <!-- Minimalist Desk Transport Bar -->
+      <rect x="20" y="462" width="228" height="54" rx="8" fill="#102013" stroke="#39FF14" stroke-opacity="0.6"/>
+      <polygon points="68,481 68,497 54,489" fill="#E8FFE9"/>
+      <rect x="112" y="472" width="44" height="34" rx="6" fill="#39FF14"/>
+      <rect x="128" y="481" width="4" height="16" fill="#040A05"/>
+      <rect x="136" y="481" width="4" height="16" fill="#040A05"/>
+      <polygon points="200,481 200,497 214,489" fill="#E8FFE9"/>
+    </g>
+    <text x="134" y="562" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#39FF14">04 // DESK MODE &amp; LYRICS</text>
+  </g>
+</svg>
