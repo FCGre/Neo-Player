@@ -3,17 +3,17 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Sharp 45-degree angular shuffle tracks (OFF - dimmed) -->
+    <!-- Symmetrical 45-degree crossing cyber shuffle arrows (OFF - dimmed, no underline) -->
     <path
-        android:fillAlpha="0.52"
+        android:fillAlpha="0.38"
         android:fillColor="#FFFFFFFF"
-        android:pathData="M2.5,6L7.4,6L10.8,9.4L9.2,11L6.5,8.3L2.5,8.3Z" />
+        android:pathData="M2.0,15.3L4.8,15.3L13.8,6.3L16.5,6.3L16.5,3.2L22.0,7.5L16.5,11.8L16.5,8.7L14.8,8.7L5.8,17.7L2.0,17.7Z" />
     <path
-        android:fillAlpha="0.52"
+        android:fillAlpha="0.38"
         android:fillColor="#FFFFFFFF"
-        android:pathData="M16.2,3.2L21.5,7.2L16.2,11.2L16.2,8.4L14.2,8.4L7.4,15.2L2.5,15.2L2.5,12.9L6.5,12.9L13.3,6.1L16.2,6.1Z" />
+        android:pathData="M2.0,6.3L5.8,6.3L8.9,9.4L7.2,11.1L4.8,8.7L2.0,8.7Z" />
     <path
-        android:fillAlpha="0.52"
+        android:fillAlpha="0.38"
         android:fillColor="#FFFFFFFF"
-        android:pathData="M16.2,12.8L16.2,15.6L14.2,15.6L12.5,13.9L10.9,15.5L13.3,17.9L16.2,17.9L16.2,20.8L21.5,16.8Z" />
+        android:pathData="M12.4,12.9L14.8,15.3L16.5,15.3L16.5,12.2L22.0,16.5L16.5,20.8L16.5,17.7L13.8,17.7L10.7,14.6Z" />
 </vector>

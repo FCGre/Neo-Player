@@ -1,4 +1,4 @@
-name: Android CI (Tests & Standalone APKs)
+name: Android CI (Tests, Debug & Release APKs)
 
 on:
   push:
@@ -17,9 +17,9 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Unit Tests & Standalone APKs (V8A / V7A)
+    name: Unit Tests & Standalone APKs (Debug + Release V8A / V7A)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -34,7 +34,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.9.3'
+          gradle-version: '9.9.4'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -49,7 +49,11 @@ jobs:
             set -o pipefail
           fi
 
-      - name: Prepare environment and debug keystore
+      - name: Prepare environment and signing keystores (Debug & Release)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -f gradlew ]; then
             chmod +x gradlew
@@ -77,6 +81,27 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            FALLBACK_PW="walkman-release-signing-key"
+            echo "::add-mask::$FALLBACK_PW"
+            keytool -genkeypair -noprompt \
+              -keystore my-upload-key.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias upload \
+              -storepass "$FALLBACK_PW" \
+              -keypass "$FALLBACK_PW" \
+              -dname "CN=Walkman, OU=FCGRE, O=Walkman, L=Unknown, ST=Unknown, C=US"
+            echo "STORE_PASSWORD=$FALLBACK_PW" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$FALLBACK_PW" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run JVM & Robolectric unit tests
         run: |
@@ -88,6 +113,14 @@ jobs:
           mkdir -p ci-apks
           cp "$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -n 1)" ci-apks/Walkman-debug-arm64-v8a.apk
           cp "$(ls app/build/outputs/apk/debug/*armeabi-v7a*.apk | head -n 1)" ci-apks/Walkman-debug-armeabi-v7a.apk
+          ls -lh ci-apks/
+
+      - name: Build Standalone Release APKs (arm64-v8a & armeabi-v7a)
+        run: |
+          gradle :app:assembleRelease -PenableAbiSplits=true --no-daemon --stacktrace
+          mkdir -p ci-apks
+          cp "$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)" ci-apks/Walkman-release-arm64-v8a.apk
+          cp "$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)" ci-apks/Walkman-release-armeabi-v7a.apk
           ls -lh ci-apks/
 
       - name: Upload Standalone V8A Debug APK
@@ -104,6 +137,24 @@ jobs:
         with:
           name: Walkman-debug-armeabi-v7a.apk
           path: ci-apks/Walkman-debug-armeabi-v7a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Standalone V8A Release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Walkman-release-arm64-v8a.apk
+          path: ci-apks/Walkman-release-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Standalone V7A Release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Walkman-release-armeabi-v7a.apk
+          path: ci-apks/Walkman-release-armeabi-v7a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14

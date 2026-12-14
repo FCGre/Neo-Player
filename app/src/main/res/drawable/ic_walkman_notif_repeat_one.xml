@@ -3,15 +3,15 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Heavy beveled angular repeat loop (ONE) -->
+    <!-- Wide-open angular repeat loop (ONE - full bright, NO underline) -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M15.6,2L21.5,6.5L15.6,11L15.6,7.9L6.8,7.9L6.8,11.6L4,11.6L4,6.6L5.6,5.1L15.6,5.1Z" />
+        android:pathData="M16.0,2.4L21.4,6.5L16.0,10.6L16.0,7.7L6.2,7.7L6.2,11.2L3.8,11.2L3.8,6.7L5.2,5.3L16.0,5.3Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M8.4,21.5L2.5,17L8.4,12.5L8.4,15.6L17.2,15.6L17.2,11.9L20,11.9L20,16.9L18.4,18.4L8.4,18.4Z" />
-    <!-- Sharp industrial numeral 1 in center -->
+        android:pathData="M8.0,21.6L2.6,17.5L8.0,13.4L8.0,16.3L17.8,16.3L17.8,12.8L20.2,12.8L20.2,17.3L18.8,18.7L8.0,18.7Z" />
+    <!-- Sharp industrial numeral 1 centered inside loop -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M10.5,9.8L12.2,8.6L13.6,8.6L13.6,14.6L11.7,14.6L11.7,10.7L10.5,11.5Z" />
+        android:pathData="M10.4,10.0L12.0,8.7L13.5,8.7L13.5,15.2L11.5,15.2L11.5,10.8L10.4,11.6Z" />
 </vector>

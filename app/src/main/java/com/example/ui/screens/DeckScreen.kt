@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -412,17 +413,17 @@ private fun DeckHeaderBar(
     compactWidth: Boolean,
     onOpenSettings: () -> Unit
 ) {
-    // Only animate LED when actually playing to save idle battery/GPU cycles
-    val ledAlpha = if (isPlaying) {
+    // Keep LED pulse as State<Float> applied strictly in GPU graphicsLayer (0 recompositions/sec!)
+    val ledAlphaState = if (isPlaying) {
         val infinite = rememberInfiniteTransition(label = "deck_live_led")
         infinite.animateFloat(
             initialValue = 0.35f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
             label = "deck_led_alpha"
-        ).value
+        )
     } else {
-        0.45f
+        null
     }
 
     val counterLabel = if (totalTracks > 0 && trackIndex >= 0) {
@@ -430,7 +431,7 @@ private fun DeckHeaderBar(
     } else {
         "IDLE"
     }
-    val pillShape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
+    val pillShape = remember { CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -468,11 +469,11 @@ private fun DeckHeaderBar(
             Box(
                 modifier = Modifier
                     .size(5.dp)
+                    .graphicsLayer {
+                        alpha = if (isPlaying) (ledAlphaState?.value ?: 1f).coerceIn(0f, 1f) else 0.45f
+                    }
                     .clip(CircleShape)
-                    .background(
-                        if (isPlaying) accentColor.copy(alpha = ledAlpha.coerceIn(0f, 1f))
-                        else MutedSteel.copy(alpha = 0.45f)
-                    )
+                    .background(if (isPlaying) accentColor else MutedSteel)
             )
             Text(
                 text = counterLabel,
@@ -815,7 +816,7 @@ private fun DeckReactiveArtwork(
     track: AudioTrack,
     direction: Int,
     isPlaying: Boolean,
-    telemetryFlow: StateFlow<AudioTelemetry>,
+    @Suppress("UNUSED_PARAMETER") telemetryFlow: StateFlow<AudioTelemetry>,
     chronosActive: Boolean,
     playbackSpeed: Float,
     onSwipeNext: () -> Unit,
@@ -824,12 +825,12 @@ private fun DeckReactiveArtwork(
     onDoubleTapSeek: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    // HoloCassetteArtwork reads AudioEngineBus.liveBassEnergy directly at VSync in GPU DrawScope (0 recompositions!)
     HoloCassetteArtwork(
         track = track,
         direction = direction,
         isPlaying = isPlaying,
-        bassEnergy = telemetry.bassEnergy,
+        bassEnergy = 0f,
         chronosActive = chronosActive,
         playbackSpeed = playbackSpeed,
         onSwipeNext = onSwipeNext,
@@ -1142,8 +1143,8 @@ private fun DeckQuickSwitchesRow(
 ) {
     val haptics = rememberCyberHaptics()
     val btnHeight = if (compactHeight) 38.dp else 43.dp
-    val labelSize = if (compactWidth) 12.5.sp else 14.5.sp
-    val labelSpacing = if (compactWidth) 0.3.sp else 0.85.sp
+    val labelSize = if (compactWidth) 10.sp else 11.5.sp
+    val labelSpacing = if (compactWidth) 0.1.sp else 0.3.sp
     val iconSize = if (compactWidth) 14.dp else 15.dp
     val customSpeedActive = dspConfig.chronosActive || kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
 

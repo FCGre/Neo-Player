@@ -3,15 +3,11 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Heavy beveled angular repeat loop (ALL) -->
+    <!-- Wide-open angular repeat loop (ALL - full bright, NO underline) -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M15.6,2L21.5,6.5L15.6,11L15.6,7.9L6.8,7.9L6.8,11.6L4,11.6L4,6.6L5.6,5.1L15.6,5.1Z" />
+        android:pathData="M16.0,2.4L21.4,6.5L16.0,10.6L16.0,7.7L6.2,7.7L6.2,11.2L3.8,11.2L3.8,6.7L5.2,5.3L16.0,5.3Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M8.4,20.5L2.5,16L8.4,11.5L8.4,14.6L17.2,14.6L17.2,10.9L20,10.9L20,15.9L18.4,17.4L8.4,17.4Z" />
-    <!-- Active lock indicator bar -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M6.5,20.8L17.5,20.8L16.3,22.8L7.7,22.8Z" />
+        android:pathData="M8.0,21.6L2.6,17.5L8.0,13.4L8.0,16.3L17.8,16.3L17.8,12.8L20.2,12.8L20.2,17.3L18.8,18.7L8.0,18.7Z" />
 </vector>

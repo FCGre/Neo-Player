@@ -108,6 +108,7 @@ import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.ReplacedTacticalNavBar
 import com.example.ui.components.TacticalNavItem
 import com.example.ui.components.TagAndCoverEditorDialog
+import com.example.ui.components.WalkmanAmbientBackdrop
 import com.example.ui.components.cyberCutShape
 import com.example.ui.screens.CarHudOverlay
 import com.example.ui.screens.CrtScopeOverlay
@@ -364,17 +365,15 @@ private fun NeoPlayerApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            if (dspConfig.chronosActive) KatanaCrimson.copy(alpha = 0.22f) else KatanaCrimson.copy(alpha = 0.14f),
-                            CyberYellow.copy(alpha = 0.05f),
-                            VoidBlack,
-                            VoidBlack
-                        )
-                    )
-                )
+                .background(VoidBlack)
         ) {
+            // Retro-cyber Walkman cassette deck ambient backdrop rendered purely on GPU DrawScope
+            WalkmanAmbientBackdrop(
+                isPlaying = uiState.isPlaying,
+                chronosActive = dspConfig.chronosActive,
+                playbackSpeed = dspConfig.playbackSpeed
+            )
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1037,16 +1036,17 @@ private fun MiniDeckBar(
     val accent = if (chronosActive) KatanaCrimson else CyberYellow
     val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
     val spinDurationMs = (2400f / safeSpeed).toInt().coerceIn(700, 6500)
-    val reelDeg = if (isPlaying) {
+    // Keep State<Float> read STRICTLY inside CassetteSpindleIcon Canvas DrawScope (0 recompositions/sec!)
+    val reelDegState = if (isPlaying) {
         val infinite = rememberInfiniteTransition(label = "mini_reel")
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(spinDurationMs, easing = LinearEasing), RepeatMode.Restart),
             label = "mini_reel_deg"
-        ).value
+        )
     } else {
-        0f
+        null
     }
 
     CyberPanel(
@@ -1111,7 +1111,8 @@ private fun MiniDeckBar(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         CassetteSpindleIcon(
-                            rotationDeg = reelDeg,
+                            rotationDeg = 0f,
+                            readRotationDeg = { reelDegState?.value ?: 0f },
                             accentColor = accent,
                             modifier = Modifier.size(12.dp)
                         )

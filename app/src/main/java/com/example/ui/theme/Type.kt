@@ -20,17 +20,24 @@ val MichromaFontFamily = FontFamily(
     Font(R.font.michroma, FontWeight.Bold)
 )
 
-// Pixelify Sans — Crisp, modern, super-legible pixel typeface for buttons, menus, chips & HUD
+// Silkscreen — Sharp, industrial square-pixel hardware typeface for buttons, menus, chips & HUD
 val MinecraftPixelFontFamily = FontFamily(
-    Font(R.font.pixelify_sans, FontWeight.Normal),
-    Font(R.font.pixelify_sans, FontWeight.Medium),
-    Font(R.font.pixelify_sans, FontWeight.Bold)
+    Font(R.font.silkscreen, FontWeight.Normal),
+    Font(R.font.silkscreen, FontWeight.Medium),
+    Font(R.font.silkscreen, FontWeight.Bold)
 )
 
-// Pixelify Sans Bold — Sharp micro-pixel HUD badges & slot labels (clean & zero-clipping on 360dp widths)
+// Silkscreen — Razor-crisp micro-pixel HUD badges & slot labels
 val MinecraftHudFontFamily = FontFamily(
-    Font(R.font.pixelify_sans, FontWeight.Normal),
-    Font(R.font.pixelify_sans, FontWeight.Bold)
+    Font(R.font.silkscreen, FontWeight.Normal),
+    Font(R.font.silkscreen, FontWeight.Bold)
+)
+
+// VT323 — Authentic retro CRT terminal pixel font for readable body copy & status lines
+val TerminalPixelFontFamily = FontFamily(
+    Font(R.font.vt323, FontWeight.Normal),
+    Font(R.font.vt323, FontWeight.Medium),
+    Font(R.font.vt323, FontWeight.Bold)
 )
 
 // Press Start 2P — Classic 8-bit arcade pixel accent font
@@ -103,20 +110,20 @@ val KuroDeckTypography = Typography(
         lineHeight = 14.sp,
         letterSpacing = 0.35.sp
     ),
-    // Menus, UI text & body -> Crisp Pixelify Sans
+    // Menus, UI descriptions & terminal body -> Crisp CRT VT323 pixel font
     bodyLarge = TextStyle(
-        fontFamily = MinecraftPixelFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.5.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.5.sp
+        fontFamily = TerminalPixelFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 19.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.45.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = MinecraftPixelFontFamily,
+        fontFamily = TerminalPixelFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.45.sp
+        fontSize = 17.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.4.sp
     ),
     bodySmall = TextStyle(
         fontFamily = RajdhaniFontFamily,
@@ -125,13 +132,13 @@ val KuroDeckTypography = Typography(
         lineHeight = 16.sp,
         letterSpacing = 0.4.sp
     ),
-    // Buttons, tabs, filter chips & nav labels -> Sharp Pixelify Sans Bold
+    // Buttons, tabs, filter chips & nav labels -> Razor-sharp Silkscreen Pixel
     labelLarge = TextStyle(
         fontFamily = MinecraftPixelFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 13.5.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.75.sp
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.5.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.25.sp
     ),
     // Playback timecodes & technical specs -> Share Tech Mono
     labelMedium = TextStyle(
@@ -141,12 +148,12 @@ val KuroDeckTypography = Typography(
         lineHeight = 14.sp,
         letterSpacing = 0.6.sp
     ),
-    // Badges, HUD micro-tags & slot indices -> Crisp Pixelify Sans Bold
+    // Badges, HUD micro-tags & slot indices -> Crisp Silkscreen Pixel
     labelSmall = TextStyle(
         fontFamily = MinecraftHudFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.55.sp
+        fontWeight = FontWeight.Normal,
+        fontSize = 9.sp,
+        lineHeight = 12.sp,
+        letterSpacing = 0.25.sp
     )
 )

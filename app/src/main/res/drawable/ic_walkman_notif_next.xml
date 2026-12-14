@@ -3,15 +3,12 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Razor-edged angular forward blade -->
+    <!-- Solid sharp angular forward blade -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M14.5,12L3.5,3.5L3.5,7.2L8.8,12L3.5,16.8L3.5,20.5Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M9.5,12L3,7L3,17Z" />
+        android:pathData="M15,12L4.5,3.5L3.5,4.5L3.5,19.5L4.5,20.5Z" />
     <!-- Heavy beveled right armor stop-bar -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M16,3L19.5,3L21,4.5L21,18.5L18.5,21L16,21Z" />
+        android:pathData="M16.5,3.5L18.8,3.5L20.5,5.2L20.5,18.2L18.2,20.5L16.5,20.5Z" />
 </vector>

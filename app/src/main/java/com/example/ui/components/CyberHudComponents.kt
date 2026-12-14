@@ -123,6 +123,7 @@ import com.example.ui.theme.VoidBlack
 import com.example.util.HardwareProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -358,8 +359,8 @@ fun ReplacedTacticalNavBar(
         val compact = maxWidth < 390.dp
         val navHeight = if (compact) 52.dp else 56.dp
         val cutDp = if (compact) 7.dp else 9.dp
-        val labelFontSize = if (compact) 12.5.sp else 14.5.sp
-        val labelSpacing = if (compact) 0.4.sp else 0.85.sp
+        val labelFontSize = if (compact) 10.sp else 11.5.sp
+        val labelSpacing = if (compact) 0.1.sp else 0.3.sp
         val switchShape = remember(cutDp) {
             CutCornerShape(
                 topStart = 2.dp,
@@ -575,17 +576,16 @@ fun ReplacedTacticalNavBar(
 @Composable
 fun CrtScanlineOverlay(
     chronosActive: Boolean,
-    bassEnergy: Float = 0f,
+    @Suppress("UNUSED_PARAMETER") bassEnergy: Float = 0f,
     playbackSpeed: Float = 1.0f,
     modifier: Modifier = Modifier
 ) {
-    val safeBass = bassEnergy.coerceIn(0f, 1f)
     val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
     val beamColor = if (chronosActive) KatanaCrimson else CyberYellow
     val vigColor = if (chronosActive) KatanaCrimson.copy(alpha = 0.16f) else VoidBlack.copy(alpha = 0.24f)
 
-    // Only animate CRT sweep when Chronos is active; sweep rate scales with playbackSpeed
-    val sweepY = if (chronosActive) {
+    // Keep sweep State<Float> read STRICTLY inside onDrawBehind (0 Compose recompositions/sec!)
+    val sweepYState = if (chronosActive) {
         val sweepMs = (3600f / safeSpeed).toInt().coerceIn(1300, 7500)
         val infiniteTransition = rememberInfiniteTransition(label = "crt_scan")
         infiniteTransition.animateFloat(
@@ -596,9 +596,9 @@ fun CrtScanlineOverlay(
                 repeatMode = RepeatMode.Restart
             ),
             label = "scan_sweep"
-        ).value
+        )
     } else {
-        -1f
+        null
     }
 
     Box(
@@ -628,9 +628,11 @@ fun CrtScanlineOverlay(
                         color = Color.Black.copy(alpha = lineAlpha),
                         style = Stroke(width = strokeW)
                     )
+                    val sweepY = sweepYState?.value ?: -1f
                     if (sweepY >= 0f) {
+                        val liveBass = AudioEngineBus.liveBassEnergy.coerceIn(0f, 1f)
                         val beamY = sweepY * size.height
-                        val beamAlpha = (0.06f + safeBass * 0.025f).coerceIn(0f, 0.22f)
+                        val beamAlpha = (0.06f + liveBass * 0.03f).coerceIn(0f, 0.22f)
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
@@ -783,7 +785,7 @@ fun HoloCassetteArtwork(
     track: AudioTrack?,
     direction: Int,
     isPlaying: Boolean,
-    bassEnergy: Float,
+    @Suppress("UNUSED_PARAMETER") bassEnergy: Float = 0f,
     chronosActive: Boolean,
     playbackSpeed: Float = 1.0f,
     onSwipeNext: (() -> Unit)? = null,
@@ -793,20 +795,19 @@ fun HoloCassetteArtwork(
     modifier: Modifier = Modifier
 ) {
     val cyberHaptics = rememberCyberHaptics()
-    val safeTargetBass = (if (isPlaying) bassEnergy else 0f).coerceIn(0f, 1f)
     val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    val animatedDragX by animateFloatAsState(
+
+    // Keep ALL continuous animation states read STRICTLY inside graphicsLayer / DrawScope (0 recompositions/sec!)
+    val animatedDragXState = animateFloatAsState(
         targetValue = dragOffsetX,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.72f,
+            stiffness = 520f
         ),
         label = "artwork_swipe_x"
     )
-
-    // Mechanical Play/Pause engagement curve (smooth spin-up & coast-down + subtle zoom breath)
-    val playEngagement by animateFloatAsState(
+    val playEngagementState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = spring(
             dampingRatio = 0.78f,
@@ -814,51 +815,87 @@ fun HoloCassetteArtwork(
         ),
         label = "deck_play_engagement"
     )
-    var reelAngle by remember { mutableFloatStateOf(0f) }
-    var tapeDashOffset by remember { mutableFloatStateOf(0f) }
+
+    val reelAngleState = remember { mutableFloatStateOf(0f) }
+    val tapeDashOffsetState = remember { mutableFloatStateOf(0f) }
+    val liveBassState = remember { mutableFloatStateOf(0f) }
+
     LaunchedEffect(isPlaying, safeSpeed) {
         var lastNanos = 0L
         var velocity = if (isPlaying) 0.45f else 0.95f
-        while (true) {
-            val targetVel = if (isPlaying) safeSpeed else 0f
-            androidx.compose.runtime.withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    velocity += (targetVel - velocity) * (dt * 7.5f).coerceIn(0f, 1f)
-                    if (velocity > 0.008f) {
-                        reelAngle = (reelAngle + dt * 144f * velocity) % 360f
-                        tapeDashOffset = (tapeDashOffset + dt * 1.25f * velocity) % 1f
-                    }
-                }
+        while (isActive) {
+            var keepGoing = isPlaying
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = now
+
+                val targetVel = if (isPlaying) safeSpeed else 0f
+                velocity += (targetVel - velocity) * (1f - exp(-dt * 8.5f))
+                if (velocity > 0.008f) {
+                    reelAngleState.floatValue = (reelAngleState.floatValue + dt * 144f * velocity) % 360f
+                    tapeDashOffsetState.floatValue = (tapeDashOffsetState.floatValue + dt * 1.25f * velocity) % 1f
+                    keepGoing = true
+                }
+
+                val targetBass = if (isPlaying) AudioEngineBus.liveBassEnergy.coerceIn(0f, 1f) else 0f
+                val curBass = liveBassState.floatValue
+                val alpha = if (targetBass > curBass) (1f - exp(-dt * 42f)) else (1f - exp(-dt * 15f))
+                val nextBass = curBass + (targetBass - curBass) * alpha.coerceIn(0.05f, 1f)
+                liveBassState.floatValue = if (nextBass < 0.003f) 0f else nextBass
+                if (liveBassState.floatValue > 0.003f) keepGoing = true
             }
-            if (!isPlaying && velocity <= 0.01f) break
+            if (!keepGoing) break
         }
     }
 
-    val smoothBassRaw by animateFloatAsState(
-        targetValue = safeTargetBass,
-        animationSpec = tween(75, easing = FastOutSlowInEasing),
-        label = "bass_pulse"
-    )
-    val smoothBass = smoothBassRaw.coerceIn(0f, 1f)
+    // GPU-only 3D cassette eject/snap tilt & directional magnetic scan beam on track change
+    var initializedTrackId by remember { mutableStateOf<String?>(track?.id) }
+    val switchTiltDeg = remember { Animatable(0f) }
+    val switchDipScale = remember { Animatable(1f) }
+    val switchWipeProgress = remember { Animatable(1f) }
+    val lastSwitchDir = remember { mutableFloatStateOf(1f) }
 
-    // Brief white-hot cyber scan wipe whenever track changes
-    var switchFlash by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(track?.id) {
-        if (track != null) {
-            switchFlash = 1f
-            delay(80)
-            switchFlash = 0.35f
-            delay(70)
-            switchFlash = 0f
+        val newId = track?.id ?: return@LaunchedEffect
+        if (initializedTrackId == null) {
+            initializedTrackId = newId
+            return@LaunchedEffect
+        }
+        if (newId == initializedTrackId) return@LaunchedEffect
+        initializedTrackId = newId
+        val dir = if (direction >= 0) 1f else -1f
+        lastSwitchDir.floatValue = dir
+
+        kotlinx.coroutines.coroutineScope {
+            launch {
+                switchTiltDeg.snapTo(dir * 8.5f)
+                switchTiltDeg.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.66f,
+                        stiffness = 410f
+                    )
+                )
+            }
+            launch {
+                switchDipScale.snapTo(0.945f)
+                switchDipScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.72f,
+                        stiffness = 460f
+                    )
+                )
+            }
+            launch {
+                switchWipeProgress.snapTo(0f)
+                switchWipeProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                )
+            }
         }
     }
-    val animatedFlash by animateFloatAsState(
-        targetValue = switchFlash,
-        animationSpec = tween(140),
-        label = "switch_flash"
-    )
 
     val frameColor by animateColorAsState(
         targetValue = when {
@@ -869,19 +906,30 @@ fun HoloCassetteArtwork(
         animationSpec = tween(220),
         label = "frame_color"
     )
-    val shape = cyberCutShape(16.dp)
-    val borderAlpha = (0.52f + playEngagement * 0.24f + smoothBass * 0.24f).coerceIn(0f, 1f)
-    val glowAlpha = (0.06f + playEngagement * 0.12f + smoothBass * 0.26f).coerceIn(0f, 1f)
-    val deckScale = 0.975f + playEngagement * 0.025f + smoothBass * 0.012f
+    val shape = remember { cyberCutShape(16.dp) }
+    val vignetteBrush = remember {
+        Brush.verticalGradient(
+            0f to VoidBlack.copy(alpha = 0.50f),
+            0.34f to CyberYellow.copy(alpha = 0.06f),
+            0.68f to KatanaCrimson.copy(alpha = 0.12f),
+            1f to VoidBlack.copy(alpha = 0.78f)
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
             .graphicsLayer {
+                val bass = liveBassState.floatValue
+                val engage = playEngagementState.value
+                val drag = animatedDragXState.value
+                val deckScale = (0.975f + engage * 0.025f + bass * 0.012f) * switchDipScale.value
                 scaleX = deckScale
                 scaleY = deckScale
+                translationX = drag * 0.34f
+                rotationY = (switchTiltDeg.value + (drag * 0.055f)).coerceIn(-14f, 14f)
+                cameraDistance = 16f * density
             }
-            .offset { IntOffset((animatedDragX * 0.32f).roundToInt(), 0) }
             .then(
                 if (onSwipeNext != null || onSwipePrevious != null) {
                     Modifier.pointerInput(onSwipeNext, onSwipePrevious) {
@@ -918,24 +966,44 @@ fun HoloCassetteArtwork(
                     }
                 } else Modifier
             )
-            .drawBehind {
+            .drawWithCache {
                 val r = (size.maxDimension * 0.74f).coerceAtLeast(1f)
-                drawRoundRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(frameColor.copy(alpha = glowAlpha), Color.Transparent),
-                        radius = r
-                    ),
-                    cornerRadius = CornerRadius(24f, 24f)
+                val cachedGlow = Brush.radialGradient(
+                    colors = listOf(frameColor, Color.Transparent),
+                    radius = r
                 )
+                val corner = CornerRadius(24f, 24f)
+                onDrawBehind {
+                    val bass = liveBassState.floatValue
+                    val engage = playEngagementState.value
+                    val wipeBoost = if (switchWipeProgress.value < 0.99f) {
+                        (1f - switchWipeProgress.value) * 0.22f
+                    } else 0f
+                    val glowAlpha = (0.06f + engage * 0.12f + bass * 0.26f + wipeBoost).coerceIn(0f, 0.65f)
+                    drawRoundRect(
+                        brush = cachedGlow,
+                        cornerRadius = corner,
+                        alpha = glowAlpha
+                    )
+                }
             }
             .padding(3.dp)
             .clip(shape)
             .background(ChassisDark)
-            .border(
-                width = (1.5f + smoothBass * 1.2f).dp,
-                color = frameColor.copy(alpha = borderAlpha),
-                shape = shape
-            )
+            .drawWithCache {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                onDrawWithContent {
+                    drawContent()
+                    val bass = liveBassState.floatValue
+                    val engage = playEngagementState.value
+                    val borderAlpha = (0.52f + engage * 0.24f + bass * 0.24f).coerceIn(0f, 1f)
+                    drawOutline(
+                        outline = outline,
+                        color = frameColor.copy(alpha = borderAlpha),
+                        style = Stroke(width = (1.5f + bass * 1.2f).dp.toPx())
+                    )
+                }
+            }
     ) {
         val compactArt = maxWidth < 195.dp
         val spindleSize = if (compactArt) 15.dp else 18.dp
@@ -945,8 +1013,23 @@ fun HoloCassetteArtwork(
             targetState = (track?.id ?: "empty") to track?.artworkUri,
             transitionSpec = {
                 val dir = if (direction >= 0) 1 else -1
-                (slideInHorizontally(tween(240)) { it / 3 * dir } + fadeIn(tween(220)) + scaleIn(tween(240), 0.94f)) togetherWith
-                    (slideOutHorizontally(tween(200)) { -it / 3 * dir } + fadeOut(tween(180)) + scaleOut(tween(200), 0.95f))
+                val enter = slideInHorizontally(
+                    animationSpec = tween(durationMillis = 310, easing = FastOutSlowInEasing)
+                ) { fullWidth -> (fullWidth * 0.48f).roundToInt() * dir } +
+                    fadeIn(animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        animationSpec = tween(durationMillis = 310, easing = FastOutSlowInEasing),
+                        initialScale = 0.89f
+                    )
+                val exit = slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing)
+                ) { fullWidth -> (-fullWidth * 0.44f).roundToInt() * dir } +
+                    fadeOut(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+                    scaleOut(
+                        animationSpec = tween(durationMillis = 270, easing = FastOutSlowInEasing),
+                        targetScale = 0.91f
+                    )
+                enter togetherWith exit
             },
             label = "artwork_kinetic_slide"
         ) { target ->
@@ -981,18 +1064,13 @@ fun HoloCassetteArtwork(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to VoidBlack.copy(alpha = 0.50f),
-                        0.34f to CyberYellow.copy(alpha = 0.06f),
-                        0.68f to KatanaCrimson.copy(alpha = 0.12f),
-                        1f to VoidBlack.copy(alpha = 0.78f)
-                    )
-                )
+                .background(vignetteBrush)
         )
 
-        // Dynamic bass-reactive targeting reticles cleanly framing the artwork viewport ABOVE the reel bar
+        // Dynamic GPU bass-reactive targeting reticles, moving tape ticks & directional track-switch scan beam
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val smoothBass = liveBassState.floatValue
+            val tapeDashOffset = tapeDashOffsetState.floatValue
             val footerPx = footerHeight.toPx()
             val insetShift = (if (isPlaying) 8.dp.toPx() - smoothBass * 2.dp.toPx() else 10.dp.toPx()).coerceAtLeast(5f)
             val len = (if (compactArt) 12.dp else 16.dp).toPx() + smoothBass * 2.5.dp.toPx()
@@ -1033,8 +1111,32 @@ fun HoloCassetteArtwork(
                 }
             }
 
-            if (animatedFlash > 0.02f) {
-                drawRect(color = BoneWhite.copy(alpha = (animatedFlash * 0.28f).coerceIn(0f, 1f)))
+            // Silky directional holographic light sweep on Next/Prev track transition
+            val wipe = switchWipeProgress.value
+            if (wipe in 0.001f..0.995f) {
+                val dir = lastSwitchDir.floatValue
+                val beamW = size.width * 0.38f
+                val beamX = if (dir > 0f) {
+                    size.width + beamW * 0.2f - wipe * (size.width + beamW * 1.4f)
+                } else {
+                    -beamW * 1.2f + wipe * (size.width + beamW * 1.4f)
+                }
+                val fade = (1f - wipe).coerceIn(0f, 1f)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            frameColor.copy(alpha = 0.34f * fade),
+                            BoneWhite.copy(alpha = 0.42f * fade),
+                            frameColor.copy(alpha = 0.22f * fade),
+                            Color.Transparent
+                        ),
+                        startX = beamX,
+                        endX = beamX + beamW
+                    ),
+                    topLeft = Offset(beamX.coerceAtLeast(0f), 0f),
+                    size = Size(beamW.coerceAtMost(size.width), (size.height - footerPx).coerceAtLeast(0f))
+                )
             }
         }
 
@@ -1042,7 +1144,8 @@ fun HoloCassetteArtwork(
             ChronosArtworkWarpOverlay(
                 playbackSpeed = safeSpeed,
                 isPlaying = isPlaying,
-                bassEnergy = smoothBass,
+                bassEnergy = 0f,
+                readBassEnergy = { liveBassState.floatValue },
                 footerHeight = footerHeight
             )
         }
@@ -1080,7 +1183,7 @@ fun HoloCassetteArtwork(
             }
         }
 
-        // Dedicated mechanical cassette reel footer strip (spindles cleanly separated from reticles)
+        // Dedicated mechanical cassette reel footer strip (GPU-driven spindles with 0 recompositions)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1092,7 +1195,8 @@ fun HoloCassetteArtwork(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CassetteSpindleIcon(
-                rotationDeg = reelAngle,
+                rotationDeg = 0f,
+                readRotationDeg = { reelAngleState.floatValue },
                 accentColor = frameColor,
                 modifier = Modifier.size(spindleSize)
             )
@@ -1106,7 +1210,8 @@ fun HoloCassetteArtwork(
                 modifier = Modifier.weight(1f)
             )
             CassetteSpindleIcon(
-                rotationDeg = reelAngle,
+                rotationDeg = 0f,
+                readRotationDeg = { reelAngleState.floatValue },
                 accentColor = frameColor,
                 modifier = Modifier.size(spindleSize)
             )
@@ -1116,11 +1221,13 @@ fun HoloCassetteArtwork(
 
 @Composable
 fun CassetteSpindleIcon(
-    rotationDeg: Float,
+    rotationDeg: Float = 0f,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    readRotationDeg: (() -> Float)? = null
 ) {
     Canvas(modifier = modifier) {
+        val deg = readRotationDeg?.invoke() ?: rotationDeg
         val radius = size.minDimension * 0.45f
         val center = Offset(size.width / 2f, size.height / 2f)
         drawCircle(
@@ -1129,7 +1236,7 @@ fun CassetteSpindleIcon(
             center = center,
             style = Stroke(width = 1.5.dp.toPx())
         )
-        rotate(degrees = rotationDeg, pivot = center) {
+        rotate(degrees = deg, pivot = center) {
             for (i in 0 until 3) {
                 rotate(degrees = i * 120f, pivot = center) {
                     drawLine(
@@ -1148,6 +1255,7 @@ fun CassetteSpindleIcon(
 
 /**
  * Animated signal pipeline diagram showing live neon pulses travelling from Codec -> Biquad -> Analog -> DAC.
+ * Keeps pulse state strictly inside Canvas DrawScope (0 Compose recompositions/sec).
  */
 @Composable
 fun AnimatedSignalFlowBanner(
@@ -1156,13 +1264,17 @@ fun AnimatedSignalFlowBanner(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "signal_flow")
-    val pulsePos by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-        label = "pulse_x"
-    )
+    val pulsePosState = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "signal_flow")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+            label = "pulse_x"
+        )
+    } else {
+        null
+    }
     val accent = if (pureDirectBypass) NeonCyan else CyberYellow
     val nodes = if (pureDirectBypass) {
         listOf(codecLabel, "BIT-PERFECT", "DIRECT DAC")
@@ -1207,7 +1319,8 @@ fun AnimatedSignalFlowBanner(
                 .height(3.dp)
         ) {
             drawRect(color = SteelBorder.copy(alpha = 0.5f))
-            if (isPlaying) {
+            val pulsePos = pulsePosState?.value
+            if (isPlaying && pulsePos != null) {
                 val packetW = size.width * 0.22f
                 val x = pulsePos * (size.width + packetW) - packetW
                 drawRect(
@@ -1771,40 +1884,48 @@ fun AnimatedMiniEqBars(
     accentColor: Color = CyberYellow,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "mini_eq")
-    val b1 by infinite.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(320), RepeatMode.Reverse),
-        label = "b1"
-    )
-    val b2 by infinite.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(240), RepeatMode.Reverse),
-        label = "b2"
-    )
-    val b3 by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(390), RepeatMode.Reverse),
-        label = "b3"
-    )
+    // Kept as State<Float> read STRICTLY inside Canvas DrawScope (0 Compose recompositions/sec!)
+    val b1State = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq")
+        infinite.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(320), RepeatMode.Reverse),
+            label = "b1"
+        )
+    } else null
+    val b2State = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq_2")
+        infinite.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 0.2f,
+            animationSpec = infiniteRepeatable(tween(240), RepeatMode.Reverse),
+            label = "b2"
+        )
+    } else null
+    val b3State = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "mini_eq_3")
+        infinite.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(390), RepeatMode.Reverse),
+            label = "b3"
+        )
+    } else null
 
-    Row(
-        modifier = modifier.height(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom
+    Canvas(
+        modifier = modifier
+            .width(13.dp)
+            .height(16.dp)
     ) {
-        val heights = if (isPlaying) listOf(b1, b2, b3) else listOf(0.35f, 0.55f, 0.35f)
-        heights.forEach { h ->
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight(h.coerceIn(0.1f, 1f))
-                    .background(accentColor)
-            )
-        }
+        val barW = 3.dp.toPx()
+        val gap = 2.dp.toPx()
+        val h1 = (if (isPlaying) b1State?.value ?: 0.35f else 0.35f).coerceIn(0.12f, 1f) * size.height
+        val h2 = (if (isPlaying) b2State?.value ?: 0.55f else 0.55f).coerceIn(0.12f, 1f) * size.height
+        val h3 = (if (isPlaying) b3State?.value ?: 0.35f else 0.35f).coerceIn(0.12f, 1f) * size.height
+        drawRect(color = accentColor, topLeft = Offset(0f, size.height - h1), size = Size(barW, h1))
+        drawRect(color = accentColor, topLeft = Offset(barW + gap, size.height - h2), size = Size(barW, h2))
+        drawRect(color = accentColor, topLeft = Offset((barW + gap) * 2f, size.height - h3), size = Size(barW, h3))
     }
 }
 

@@ -387,43 +387,43 @@ fun CyberTransportSkipButton(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed) 0.89f else 1f,
+        targetValue = if (isPressed) 0.88f else 1f,
         animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = 680f
+            dampingRatio = 0.66f,
+            stiffness = 660f
         ),
         label = "skip_press_scale"
     )
     val pressNudgeState = animateFloatAsState(
-        targetValue = if (isPressed) direction * 2.5f else 0f,
+        targetValue = if (isPressed) direction * 2.8f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 640f
+            dampingRatio = 0.70f,
+            stiffness = 620f
         ),
         label = "skip_press_nudge"
     )
 
     var triggerCount by remember { mutableIntStateOf(0) }
     val kickOffsetDp = remember { Animatable(0f) }
-    val streakAlpha = remember { Animatable(0f) }
+    val sweepProgress = remember { Animatable(1f) }
 
     LaunchedEffect(triggerCount) {
         if (triggerCount == 0) return@LaunchedEffect
         launch {
-            kickOffsetDp.snapTo(direction * 6.5f)
+            kickOffsetDp.snapTo(direction * 7.5f)
             kickOffsetDp.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
-                    dampingRatio = 0.56f,
-                    stiffness = 520f
+                    dampingRatio = 0.58f,
+                    stiffness = 470f
                 )
             )
         }
         launch {
-            streakAlpha.snapTo(1f)
-            streakAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            sweepProgress.snapTo(0f)
+            sweepProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -436,7 +436,9 @@ fun CyberTransportSkipButton(
                 val s = pressScaleState.value
                 scaleX = s
                 scaleY = s
-                translationX = (pressNudgeState.value + kickOffsetDp.value * 0.35f).dp.toPx()
+                translationX = (pressNudgeState.value + kickOffsetDp.value * 0.38f).dp.toPx()
+                rotationY = (kickOffsetDp.value * 1.15f).coerceIn(-10f, 10f)
+                cameraDistance = 14f * density
             }
             .clip(shape)
             .background(PanelElevated)
@@ -455,22 +457,37 @@ fun CyberTransportSkipButton(
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        // Directional kinetic flash streak rendered strictly in DrawScope
+        // Silky directional kinetic ember sweep + dual micro-chevron wake strictly in DrawScope
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val a = streakAlpha.value
-            if (a > 0.02f) {
-                val colors = if (direction > 0) {
-                    listOf(Color.Transparent, accentColor.copy(alpha = a * 0.45f), BoneWhite.copy(alpha = a * 0.55f))
+            val p = sweepProgress.value
+            if (p in 0.001f..0.995f) {
+                val fade = (1f - p).coerceIn(0f, 1f)
+                val bandW = size.width * 0.65f
+                val bandX = if (direction > 0) {
+                    -bandW + p * (size.width + bandW * 1.4f)
                 } else {
-                    listOf(BoneWhite.copy(alpha = a * 0.55f), accentColor.copy(alpha = a * 0.45f), Color.Transparent)
+                    size.width + bandW * 0.4f - p * (size.width + bandW * 1.4f)
                 }
-                drawRect(brush = Brush.horizontalGradient(colors = colors))
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            accentColor.copy(alpha = fade * 0.48f),
+                            BoneWhite.copy(alpha = fade * 0.52f),
+                            Color.Transparent
+                        ),
+                        startX = bandX,
+                        endX = bandX + bandW
+                    ),
+                    topLeft = Offset(0f, 0f),
+                    size = size
+                )
                 val edgeX = if (direction > 0) size.width - 2.dp.toPx() else 2.dp.toPx()
                 drawLine(
-                    color = accentColor.copy(alpha = a.coerceIn(0f, 1f)),
-                    start = Offset(edgeX, size.height * 0.18f),
-                    end = Offset(edgeX, size.height * 0.82f),
-                    strokeWidth = 2.5.dp.toPx(),
+                    color = accentColor.copy(alpha = fade),
+                    start = Offset(edgeX, size.height * 0.14f),
+                    end = Offset(edgeX, size.height * 0.86f),
+                    strokeWidth = 2.6.dp.toPx(),
                     cap = StrokeCap.Square
                 )
             }
@@ -483,7 +500,7 @@ fun CyberTransportSkipButton(
             modifier = Modifier
                 .size(25.dp)
                 .graphicsLayer {
-                    // Inner icon leads the chassis slightly for crisp mechanical inertia
+                    // Inner icon leads the chassis for tactile Walkman inertia
                     translationX = kickOffsetDp.value.dp.toPx()
                 }
         )
@@ -650,14 +667,15 @@ fun PlayPauseStatusFlashOverlay(
 fun ChronosArtworkWarpOverlay(
     playbackSpeed: Float,
     isPlaying: Boolean,
-    bassEnergy: Float,
+    bassEnergy: Float = 0f,
     footerHeight: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    readBassEnergy: (() -> Float)? = null
 ) {
-    var phaseDeg by remember { mutableFloatStateOf(0f) }
-    var wavePhase by remember { mutableFloatStateOf(0f) }
+    // Kept as MutableFloatState read STRICTLY inside Canvas DrawScope (0 recompositions/sec!)
+    val phaseDegState = remember { mutableFloatStateOf(0f) }
+    val wavePhaseState = remember { mutableFloatStateOf(0f) }
     val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
-    val safeBass = bassEnergy.coerceIn(0f, 1f)
 
     LaunchedEffect(isPlaying, safeSpeed) {
         var lastNanos = 0L
@@ -666,8 +684,8 @@ fun ChronosArtworkWarpOverlay(
                 if (lastNanos != 0L) {
                     val dtSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                     val motionScale = if (isPlaying) safeSpeed else safeSpeed * 0.25f
-                    phaseDeg = (phaseDeg + dtSec * 44f * motionScale) % 360f
-                    wavePhase = (wavePhase + dtSec * 3.8f * motionScale) % (2f * PI.toFloat())
+                    phaseDegState.floatValue = (phaseDegState.floatValue + dtSec * 44f * motionScale) % 360f
+                    wavePhaseState.floatValue = (wavePhaseState.floatValue + dtSec * 3.8f * motionScale) % (2f * PI.toFloat())
                 }
                 lastNanos = frameNanos
             }
@@ -675,6 +693,9 @@ fun ChronosArtworkWarpOverlay(
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        val phaseDeg = phaseDegState.floatValue
+        val wavePhase = wavePhaseState.floatValue
+        val safeBass = (readBassEnergy?.invoke() ?: bassEnergy).coerceIn(0f, 1f)
         val footerPx = footerHeight.toPx()
         val usableH = (size.height - footerPx).coerceAtLeast(24f)
         val cx = size.width * 0.5f
@@ -764,6 +785,7 @@ fun ChronosArtworkWarpOverlay(
 /**
  * Live animated Chronos time-dilation oscilloscope & dial banner embedded inside
  * [PlaybackSpeedDialog]. Visually speeds up or slows down as the user adjusts speed/pitch.
+ * Runs purely inside Canvas DrawScope with reused Paths (0 recompositions, 0 per-frame allocations).
  */
 @Composable
 fun ChronosWarpHeaderCanvas(
@@ -780,8 +802,10 @@ fun ChronosWarpHeaderCanvas(
         label = "chronos_header_accent"
     )
 
-    var phase by remember { mutableFloatStateOf(0f) }
-    var dialDeg by remember { mutableFloatStateOf(0f) }
+    val phaseState = remember { mutableFloatStateOf(0f) }
+    val dialDegState = remember { mutableFloatStateOf(0f) }
+    val primaryPath = remember { Path() }
+    val ghostPath = remember { Path() }
 
     LaunchedEffect(safeSpeed, safePitch) {
         var lastNanos = 0L
@@ -789,15 +813,15 @@ fun ChronosWarpHeaderCanvas(
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    phase = (phase + dt * 5.2f * safeSpeed) % (2f * PI.toFloat())
-                    dialDeg = (dialDeg + dt * 75f * safeSpeed) % 360f
+                    phaseState.floatValue = (phaseState.floatValue + dt * 5.2f * safeSpeed) % (2f * PI.toFloat())
+                    dialDegState.floatValue = (dialDegState.floatValue + dt * 75f * safeSpeed) % 360f
                 }
                 lastNanos = now
             }
         }
     }
 
-    val shape = CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp)
+    val shape = remember { CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -807,6 +831,8 @@ fun ChronosWarpHeaderCanvas(
             .border(1.dp, accent.copy(alpha = 0.7f), shape)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val phase = phaseState.floatValue
+            val dialDeg = dialDegState.floatValue
             val w = size.width
             val h = size.height
             val midY = h * 0.5f
@@ -819,12 +845,12 @@ fun ChronosWarpHeaderCanvas(
                 strokeWidth = 1.dp.toPx()
             )
 
-            // Dual Chronos carrier waves (Cyan pitch harmonic + Crimson/Yellow speed carrier)
+            // Dual Chronos carrier waves (reused Path objects — zero allocations per frame)
             val freq = 2.6f * safePitch
             val amp = h * (if (isWarped) 0.30f else 0.18f)
             val steps = 56
-            val primaryPath = Path()
-            val ghostPath = Path()
+            primaryPath.reset()
+            ghostPath.reset()
 
             for (i in 0..steps) {
                 val frac = i / steps.toFloat()
@@ -896,7 +922,7 @@ fun ChronosWarpHeaderCanvas(
         }
         Text(
             text = "$modeText  (${String.format(Locale.US, "%.2fX", safeSpeed)})",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
             color = if (isWarped) BoneWhite else CyberYellow,
             modifier = Modifier
                 .align(Alignment.TopStart)
