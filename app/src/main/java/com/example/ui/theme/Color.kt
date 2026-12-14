@@ -48,7 +48,28 @@ object NeoPalettes {
         dimSteel = Color(0xFF73584E)
     )
 
-    // 2. KATANA CYAN (Katana Zero Neon Magenta & Electric Cyan Rain)
+    // 2. CYBERPUNK (Iconic Night City Yellow #FCEE0A & Electric Cyan-Blue #00F0FF)
+    val Cyberpunk = NeoThemeSpec(
+        voidBlack = Color(0xFF070910),
+        chassisDark = Color(0xFF0D111C),
+        panelSlate = Color(0xFF141B2B),
+        panelElevated = Color(0xFF1C263B),
+        steelBorder = Color(0xFF2B3E5E),
+        steelBorderBright = Color(0xFF3E618F),
+        cyberYellow = Color(0xFFFCEE0A),
+        cyberYellowDim = Color(0xFF7D7505),
+        neonCyan = Color(0xFF00F0FF),
+        neonCyanDim = Color(0xFF005C6B),
+        katanaCrimson = Color(0xFFFF003C),
+        katanaCrimsonDim = Color(0xFF6E001A),
+        phosphorAmber = Color(0xFF2EA8FF),
+        signalGreen = Color(0xFF00F0FF),
+        boneWhite = Color(0xFFF4F8FF),
+        mutedSteel = Color(0xFF8EA8CC),
+        dimSteel = Color(0xFF536988)
+    )
+
+    // 3. KATANA CYAN (Katana Zero Neon Magenta & Electric Cyan Rain)
     val KatanaCyan = NeoThemeSpec(
         voidBlack = Color(0xFF06070D),
         chassisDark = Color(0xFF0C0F1A),
@@ -69,7 +90,7 @@ object NeoPalettes {
         dimSteel = Color(0xFF546885)
     )
 
-    // 3. CRT PHOSPHOR (Vintage Oscilloscope Green & Military Tactical Terminal)
+    // 4. CRT PHOSPHOR (Vintage Oscilloscope Green & Military Tactical Terminal)
     val CrtPhosphor = NeoThemeSpec(
         voidBlack = Color(0xFF040A05),
         chassisDark = Color(0xFF09140B),
@@ -90,7 +111,7 @@ object NeoPalettes {
         dimSteel = Color(0xFF527357)
     )
 
-    // 4. AMOLED VOID (True #000000 OLED Black for Samsung Galaxy Note 10 Power Saving + High-Contrast Neon)
+    // 5. AMOLED VOID (True #000000 OLED Black for Samsung Galaxy Note 10 Power Saving + High-Contrast Neon)
     val AmoledVoid = NeoThemeSpec(
         voidBlack = Color(0xFF000000),
         chassisDark = Color(0xFF050507),
@@ -114,6 +135,7 @@ object NeoPalettes {
     fun resolve(mode: NeoThemeMode, extracted: ExtractedNeonColors?): NeoThemeSpec {
         return when (mode) {
             NeoThemeMode.REPLACED_EMBER -> ReplacedEmber
+            NeoThemeMode.CYBERPUNK -> Cyberpunk
             NeoThemeMode.KATANA_CYAN -> KatanaCyan
             NeoThemeMode.CRT_PHOSPHOR -> CrtPhosphor
             NeoThemeMode.AMOLED_VOID -> AmoledVoid

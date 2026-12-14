@@ -101,6 +101,7 @@ data class TrackPlayStat(
 
 enum class NeoThemeMode(val id: String, val label: String, val shortTag: String) {
     REPLACED_EMBER("replaced_ember", "REPLACED EMBER", "EMBER"),
+    CYBERPUNK("cyberpunk", "CYBERPUNK", "CYBER"),
     KATANA_CYAN("katana_cyan", "KATANA CYAN", "KATANA"),
     CRT_PHOSPHOR("crt_phosphor", "CRT PHOSPHOR", "CRT"),
     AMOLED_VOID("amoled_void", "AMOLED BLACK", "AMOLED"),

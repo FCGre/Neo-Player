@@ -330,7 +330,7 @@ fun SettingsScreen(
 
                             SettingsToggleRow(
                                 title = "CRT SCANLINES FILTER",
-                                subtitle = "Subtle retro phosphor scanline overlay across HUD",
+                                subtitle = "Slow retro phosphor scanline sweep behind deck & buttons",
                                 checked = crtScanlinesEnabled,
                                 onToggle = onToggleCrtScanlines,
                                 accentColor = NeonCyan,

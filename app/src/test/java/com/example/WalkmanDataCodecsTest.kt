@@ -138,4 +138,12 @@ class WalkmanDataCodecsTest {
         assertFalse(plain!!.isSynced)
         assertEquals("Pure plain lyrics", plain.rawLrc)
     }
+
+    @Test
+    fun cyberpunkTheme_resolvesYellowCyanPaletteAndIdRoundTrip() {
+        assertEquals(NeoThemeMode.CYBERPUNK, NeoThemeMode.fromId("cyberpunk"))
+        val spec = com.example.ui.theme.NeoPalettes.resolve(NeoThemeMode.CYBERPUNK, null)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFCEE0A), spec.cyberYellow)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF00F0FF), spec.neonCyan)
+    }
 }

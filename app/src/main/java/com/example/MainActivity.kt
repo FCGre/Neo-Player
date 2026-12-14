@@ -429,14 +429,17 @@ private fun NeoPlayerApp(
             VoidBlack
         ) {
             val isAmoled = uiState.themeMode == com.example.model.NeoThemeMode.AMOLED_VOID
+            val isCyberpunk = uiState.themeMode == com.example.model.NeoThemeMode.CYBERPUNK
             val topGlow = when {
                 dspConfig.chronosActive -> KatanaCrimson.copy(alpha = if (isAmoled) 0.14f else 0.24f)
                 isAmoled -> CyberYellow.copy(alpha = 0.08f)
+                isCyberpunk -> CyberYellow.copy(alpha = 0.16f)
                 else -> CyberYellow.copy(alpha = 0.18f)
             }
             val midGlow = when {
                 dspConfig.chronosActive -> CyberYellow.copy(alpha = 0.06f)
                 isAmoled -> VoidBlack
+                isCyberpunk -> NeonCyan.copy(alpha = 0.13f)
                 else -> NeonCyan.copy(alpha = 0.07f)
             }
             Brush.verticalGradient(
@@ -454,6 +457,15 @@ private fun NeoPlayerApp(
                 .fillMaxSize()
                 .background(rootBackdropBrush)
         ) {
+            // Background CRT scanline & slow phosphor sweep sits BEHIND cover art, panels, and buttons
+            if (uiState.crtScanlinesEnabled) {
+                CrtScanlineOverlay(
+                    chronosActive = dspConfig.chronosActive,
+                    playbackSpeed = dspConfig.playbackSpeed,
+                    isBackgroundLayer = true
+                )
+            }
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -635,13 +647,6 @@ private fun NeoPlayerApp(
                         }
                     }
                 }
-            }
-
-            if (uiState.crtScanlinesEnabled) {
-                CrtScanlineOverlay(
-                    chronosActive = dspConfig.chronosActive,
-                    playbackSpeed = dspConfig.playbackSpeed
-                )
             }
 
             // Full-Screen CRT Oscilloscope & Vectorscope Overlay
