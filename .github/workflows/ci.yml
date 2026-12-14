@@ -84,11 +84,43 @@ jobs:
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
             CLEAN_STORE_PW=$(printf '%s' "$SECRET_STORE_PASSWORD" | tr -d '\r\n')
             CLEAN_KEY_PW=$(printf '%s' "$SECRET_KEY_PASSWORD" | tr -d '\r\n')
-            printf '%s' "$RELEASE_KEYSTORE_BASE64" | grep -v '^-----' | tr -d '[:space:]' | base64 -d > my-upload-key.jks
-            if ! keytool -list -keystore my-upload-key.jks -alias upload -storepass "$CLEAN_STORE_PW" >/dev/null 2>&1; then
-              echo "::error::Failed to open RELEASE_KEYSTORE_BASE64 with alias 'upload' and STORE_PASSWORD. Verify the Base64 string, password, and that the keystore alias is 'upload'."
+            echo "::add-mask::$CLEAN_STORE_PW"
+            echo "::add-mask::$CLEAN_KEY_PW"
+
+            if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" | grep -v '^-----' | tr -d '[:space:]' | base64 -d > my-upload-key.jks 2>/tmp/b64.err || [ ! -s my-upload-key.jks ]; then
+              B64_ERR=$(tr '\n' ' ' < /tmp/b64.err)
+              echo "::error::RELEASE_KEYSTORE_BASE64 is not valid Base64 ($B64_ERR). Re-encode my-upload-key.jks cleanly (base64 -w 0 my-upload-key.jks) and update the secret."
               exit 1
             fi
+
+            if ! KEYTOOL_OUT=$(keytool -list -keystore my-upload-key.jks -storepass "$CLEAN_STORE_PW" 2>&1); then
+              TRIM_STORE_PW=$(printf '%s' "$CLEAN_STORE_PW" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+              if [ -n "$TRIM_STORE_PW" ] && [ "$TRIM_STORE_PW" != "$CLEAN_STORE_PW" ] && KEYTOOL_OUT=$(keytool -list -keystore my-upload-key.jks -storepass "$TRIM_STORE_PW" 2>&1); then
+                CLEAN_STORE_PW="$TRIM_STORE_PW"
+                CLEAN_KEY_PW=$(printf '%s' "$CLEAN_KEY_PW" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                echo "::add-mask::$CLEAN_STORE_PW"
+                echo "::add-mask::$CLEAN_KEY_PW"
+              else
+                FIRST_LINE=$(printf '%s\n' "$KEYTOOL_OUT" | grep -m1 -E 'keytool error|Exception|password|format' || printf '%s\n' "$KEYTOOL_OUT" | head -n 1)
+                echo "::error::Cannot open my-upload-key.jks: $FIRST_LINE (Check STORE_PASSWORD or re-encode RELEASE_KEYSTORE_BASE64)."
+                exit 1
+              fi
+            fi
+
+            if ! keytool -list -keystore my-upload-key.jks -alias upload -storepass "$CLEAN_STORE_PW" >/dev/null 2>&1; then
+              DETECTED_ALIAS=$(printf '%s\n' "$KEYTOOL_OUT" | awk -F',' '/PrivateKeyEntry/ {print $1; exit}' | xargs)
+              if [ -n "$DETECTED_ALIAS" ]; then
+                echo "Detected keystore alias '$DETECTED_ALIAS'; normalizing temporary CI copy to alias 'upload'..."
+                if ! ALIAS_ERR=$(keytool -changealias -keystore my-upload-key.jks -alias "$DETECTED_ALIAS" -destalias upload -storepass "$CLEAN_STORE_PW" -keypass "$CLEAN_KEY_PW" 2>&1); then
+                  echo "::error::Found alias '$DETECTED_ALIAS' in keystore, but KEY_PASSWORD failed to unlock it: $(printf '%s\n' "$ALIAS_ERR" | head -n 1)"
+                  exit 1
+                fi
+              else
+                echo "::error::Keystore opened, but no PrivateKeyEntry alias was found inside RELEASE_KEYSTORE_BASE64."
+                exit 1
+              fi
+            fi
+
             echo "STORE_PASSWORD=$CLEAN_STORE_PW" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$CLEAN_KEY_PW" >> "$GITHUB_ENV"
           else
