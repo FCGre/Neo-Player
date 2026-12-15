@@ -4,9 +4,13 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
-## [1.3.0] - 2026-12-14
+## [1.3.0] - 2026-12-15
 
 ### Added
+- **Dolby Atmos & Android Spatial Audio Support (Bluetooth & Built-in Speakers):**
+  - Automatic zero-permission hardware detection for OEM Dolby Atmos / DAX / DAP engines (Samsung One UI, Xiaomi HyperOS/MIUI, and other supported devices) plus Android 12L+ (`API 32+`) `Spatializer` with live state monitoring.
+  - Dynamically binds ExoPlayer's active `audioSessionId` and `SPATIALIZATION_BEHAVIOR_AUTO` so system Dolby Atmos engages seamlessly on both Bluetooth headphones/earbuds and built-in stereo speakers (and cleanly bypasses in Pure Direct mode).
+  - Includes a persistent **Dolby Atmos / Spatial** toggle and live route badge in Settings, a direct **Open Dolby Atmos / System FX** button on supported devices, live `ATMOS` / `SPATIAL` status badges in Deck & DSP Core, and a `-0.5 dB` Atmos headroom guard to prevent system virtualization clipping.
 - **QCY TWS Audio Optimization (QCY T13 Pro First-Class Support):**
   - Added calibrated 5-band 64-bit Parametric AutoEQ profiles for **QCY T13 PRO**, **QCY T13 / ANC**, and **QCY MELOBUDS / HT05** (taming mid-bass boom, lifting recessed vocal clarity, smoothing 6 kHz sibilance, and opening top-end air).
   - Zero-permission automatic Bluetooth headset detection via `AudioDeviceInfo.productName` — surfaces connected QCY earbuds in the Deck HUD & DSP Core, applies a dedicated `-0.8 dB` Bluetooth AAC inter-sample headroom guard, and auto-engages matching QCY AutoEQ + subtle TWS stage crossfeed when Auto Device Profiles are enabled.
@@ -18,10 +22,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Persistent Room SQLite cache for tracks & lyrics, persistent Shuffle/Repeat state across sessions, multi-format ReplayGain tag parsing (ID3v2, Ogg/Opus R128, MP4/M4A), Float32 / USB DAC direct-rate toggles, and exportable `.txt` Engine Diagnostics.
 
 ### Changed
+- **Creative Cyber-Tape Deck Music Timeline Redesign:** Rebuilt the Deck waveform scrubber into a recessed cyber-tape rail featuring a live floating scrub HUD bubble (`MM:SS.d · %`), theme-reactive played waveform gradient, magnetic playhead magnification wave, bottom studio micro-ruler calibration ticks, luminous laser playhead reticle, and live telemetry footer (`TAPE // %`, `SEEK // %`, `A⇄B LOOP // %`).
+- **Cleaner Visualizer Panel:** Removed the redundant `SCOPE` button from inside the Deck visualizer header for an uncluttered spectrum view (CRT Oscilloscope remains accessible from the Deck tools bar), and added a subtle live `ATMOS` / `SPATIAL` pill when spatial audio is active.
 - **Subtle Non-Intrusive CRT Scanline Redesign:** Refined `CrtScanlineOverlay` with ultra-fine hairline scanlines, softer opacity, and a whisper-soft ambient phosphor glide (~24 s cadence) that adds retro depth without distracting from artwork or typography.
 - **Header-Integrated A-B Loop Control:** Removed the A-B button from beside the Deck timeline for a cleaner full-width waveform scrubber, and moved one-tap A-B Loop (`A-B -> SET B -> A↔B` + quick clear `×`) directly into its dedicated `A-B | BM` module in the Deck header utility strip.
 
 ### Fixed
+- **Live Spectrum Visualizer & CRT Oscilloscope Signal Pipeline:**
+  - Introduced `WalkmanAudioProcessorChain` so all Media3 audio streams (MP3, AAC, Opus, OGG, 16-bit & 24-bit Hi-Res FLAC) feed `CyberDspAudioProcessor` reliably, restoring responsive 32-band FFT spectrum animation (LED, Bars, Wave, Mirror) and real-time CRT Oscilloscope / Lissajous vectorscope traces.
+- **Eliminated Audio Crackling & Static on Affected Tracks:**
+  - Fixed unaligned partial-frame byte carryover in 24-bit and mono/multi-channel PCM decoding paths, tightened headroom protection against stacked EQ + AutoEQ + OEM mixer overload, and switched default output to clean 16-bit TPDF-dithered PCM (with 32-bit Float remaining available as an opt-in setting).
+- **Desk StandBy Clock Seconds Display:** Fixed the `:ss` seconds indicator wrapping onto two vertical lines by redesigning `DeskClockBlock` with responsive width-scaled `HH:MM`, a crisp single-line recessed neon seconds badge, and exact second-boundary ticker alignment.
 - **Zero-Lag Deck Prev/Next Skip Button & Track Transition:**
   - Rebuilt `CyberTransportSkipButton` into a zero-recomposition, single-coroutine GPU kinetic spring with zero per-frame `Path` tessellation.
   - Added optimistic Frame-0 track switching via Media3's live `Timeline` (accurate even with Shuffle enabled), matched `memoryCacheKey` prewarming for instant Coil RAM blitting, deferred heavy asset extraction by 240 ms, and removed per-frame color/flash recompositions during artwork slides.
