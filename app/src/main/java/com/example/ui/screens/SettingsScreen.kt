@@ -99,9 +99,11 @@ fun SettingsScreen(
     hapticStrength: HapticStrength,
     mechanicalSfxEnabled: Boolean,
     crtScanlinesEnabled: Boolean,
+    oledPureBlack: Boolean = false,
     keepScreenOn: Boolean,
     pauseOnHeadsetDisconnect: Boolean,
     autoResumeOnHeadsetConnect: Boolean,
+    volumeLongPressSkip: Boolean = false,
     resumeLastPosition: Boolean,
     hardwareOffloadEnabled: Boolean,
     lossyHeadroomGuard: Boolean,
@@ -123,10 +125,12 @@ fun SettingsScreen(
     hasStoragePermission: Boolean,
     sleepTimerRemainingMsFlow: StateFlow<Long?>,
     sleepTimerTotalMinFlow: StateFlow<Int?>,
+    sleepTimerEndOfTrackFlow: StateFlow<Boolean>? = null,
     onSelectThemeMode: (NeoThemeMode) -> Unit,
     onSelectHapticStrength: (HapticStrength) -> Unit,
     onToggleMechanicalSfx: () -> Unit,
     onToggleCrtScanlines: () -> Unit,
+    onToggleOledPureBlack: () -> Unit = {},
     onToggleKeepScreenOn: () -> Unit,
     onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onOpenBatterySettings: () -> Unit,
@@ -137,6 +141,7 @@ fun SettingsScreen(
     onToggleResumeLastPosition: () -> Unit,
     onTogglePauseOnDisconnect: () -> Unit,
     onToggleAutoResumeHeadset: () -> Unit,
+    onToggleVolumeLongPressSkip: () -> Unit = {},
     onSelectSeekStepSeconds: (Int) -> Unit,
     onToggleAutoDeviceProfiles: () -> Unit,
     onToggleReplayGain: () -> Unit,
@@ -149,6 +154,7 @@ fun SettingsScreen(
     onToggleVisualizerPeakHold: () -> Unit,
     onSelectVisualizerSensitivity: (Float) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
+    onSetSleepEndOfTrack: () -> Unit = {},
     onToggleHideShortClips: () -> Unit,
     onSelectMinTrackDurationSec: (Int) -> Unit = {},
     onToggleExcludedFolder: (String) -> Unit = {},
@@ -337,6 +343,15 @@ fun SettingsScreen(
                             }
 
                             SettingsToggleRow(
+                                title = "OLED PURE BLACK MODE",
+                                subtitle = "Force #000000 void background across every theme for AMOLED power saving",
+                                checked = oledPureBlack,
+                                onToggle = onToggleOledPureBlack,
+                                accentColor = BoneWhite,
+                                testTag = "settings_oled_pure_black_switch"
+                            )
+
+                            SettingsToggleRow(
                                 title = "CRT SCANLINES FILTER",
                                 subtitle = "Slow retro phosphor scanline sweep behind deck & buttons",
                                 checked = crtScanlinesEnabled,
@@ -389,10 +404,12 @@ fun SettingsScreen(
                         resumeLastPosition = resumeLastPosition,
                         pauseOnHeadsetDisconnect = pauseOnHeadsetDisconnect,
                         autoResumeOnHeadsetConnect = autoResumeOnHeadsetConnect,
+                        volumeLongPressSkip = volumeLongPressSkip,
                         seekStepSeconds = seekStepSeconds,
                         onToggleResumeLastPosition = onToggleResumeLastPosition,
                         onTogglePauseOnDisconnect = onTogglePauseOnDisconnect,
                         onToggleAutoResumeHeadset = onToggleAutoResumeHeadset,
+                        onToggleVolumeLongPressSkip = onToggleVolumeLongPressSkip,
                         onSelectSeekStepSeconds = onSelectSeekStepSeconds
                     )
 
@@ -424,11 +441,13 @@ fun SettingsScreen(
                         onSelectVisualizerSensitivity = onSelectVisualizerSensitivity
                     )
 
-                    // 8. Sleep Timer with 15s Smooth Gain Fade-Out
+                    // 8. Sleep Timer with 15s Smooth Gain Fade-Out & End-of-Track Mode
                     SettingsSleepTimerCard(
                         sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
                         sleepTimerTotalMinFlow = sleepTimerTotalMinFlow,
-                        onSetSleepTimer = onSetSleepTimer
+                        sleepTimerEndOfTrackFlow = sleepTimerEndOfTrackFlow,
+                        onSetSleepTimer = onSetSleepTimer,
+                        onSetSleepEndOfTrack = onSetSleepEndOfTrack
                     )
 
                     // 9. Library Storage, Short-Clip Filter, Cache Maintenance & Factory Reset

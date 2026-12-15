@@ -42,7 +42,10 @@ data class AppSettings(
     val mechanicalSfxEnabled: Boolean = true,
     val floatOutputEnabled: Boolean = false,
     val usbDacDirectRateEnabled: Boolean = true,
-    val dolbyAtmosEnabled: Boolean = true
+    val dolbyAtmosEnabled: Boolean = true,
+    val oledPureBlack: Boolean = false,
+    val deckCassetteView: Boolean = false,
+    val volumeLongPressSkip: Boolean = false
 )
 
 private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
@@ -84,6 +87,11 @@ class KuroDeckPreferences(private val context: Context) {
         val FLOAT_OUTPUT_ENABLED = booleanPreferencesKey("aud_float_output")
         val USB_DAC_DIRECT_RATE = booleanPreferencesKey("aud_usb_dac_direct_rate")
         val DOLBY_ATMOS_ENABLED = booleanPreferencesKey("aud_dolby_atmos_enabled")
+        val OLED_PURE_BLACK = booleanPreferencesKey("ui_oled_pure_black")
+        val DECK_CASSETTE_VIEW = booleanPreferencesKey("ui_deck_cassette_view")
+        val VOLUME_LONG_PRESS_SKIP = booleanPreferencesKey("pb_volume_long_press_skip")
+        val NIGHT_MODE_DRC = booleanPreferencesKey("dsp_night_mode_drc")
+        val CUSTOM_EQ_PRESETS = stringSetPreferencesKey("dsp_custom_eq_presets_v1")
         val VISUALIZER_PEAK_HOLD = booleanPreferencesKey("viz_peak_hold")
         val VISUALIZER_SENSITIVITY = floatPreferencesKey("viz_sensitivity")
         val HIDE_SHORT_CLIPS = booleanPreferencesKey("lib_hide_short_clips")
@@ -153,7 +161,8 @@ class KuroDeckPreferences(private val context: Context) {
             fineVolumeGain = prefs[Keys.FINE_VOLUME] ?: 1.0f,
             parametricEnabled = prefs[Keys.PARAMETRIC_ENABLED] ?: false,
             autoEqProfileId = prefs[Keys.AUTO_EQ_PROFILE_ID] ?: "none",
-            parametricBands = parametricBands
+            parametricBands = parametricBands,
+            nightModeDrc = prefs[Keys.NIGHT_MODE_DRC] ?: false
         )
     }
 
@@ -181,8 +190,16 @@ class KuroDeckPreferences(private val context: Context) {
             mechanicalSfxEnabled = prefs[Keys.MECHANICAL_SFX_ENABLED] ?: true,
             floatOutputEnabled = prefs[Keys.FLOAT_OUTPUT_ENABLED] ?: false,
             usbDacDirectRateEnabled = prefs[Keys.USB_DAC_DIRECT_RATE] ?: true,
-            dolbyAtmosEnabled = prefs[Keys.DOLBY_ATMOS_ENABLED] ?: true
+            dolbyAtmosEnabled = prefs[Keys.DOLBY_ATMOS_ENABLED] ?: true,
+            oledPureBlack = prefs[Keys.OLED_PURE_BLACK] ?: false,
+            deckCassetteView = prefs[Keys.DECK_CASSETTE_VIEW] ?: false,
+            volumeLongPressSkip = prefs[Keys.VOLUME_LONG_PRESS_SKIP] ?: false
         )
+    }
+
+    val customEqPresetsFlow: Flow<List<com.example.model.EqPreset>> = context.kuroDeckDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.CUSTOM_EQ_PRESETS] ?: emptySet()
+        rawSet.mapNotNull { deserializeCustomEqPreset(it) }.sortedBy { it.name.lowercase() }
     }
 
     val shuffleEnabledFlow: Flow<Boolean> = context.kuroDeckDataStore.data.map { prefs ->
@@ -282,6 +299,13 @@ class KuroDeckPreferences(private val context: Context) {
             prefs[Keys.PARAMETRIC_BANDS_RAW] = serializeParametricBands(config.parametricBands)
             prefs[Keys.PLAYBACK_SPEED] = config.playbackSpeed
             prefs[Keys.PLAYBACK_PITCH] = config.playbackPitch
+            prefs[Keys.NIGHT_MODE_DRC] = config.nightModeDrc
+        }
+    }
+
+    suspend fun saveCustomEqPresets(presets: List<com.example.model.EqPreset>) {
+        context.kuroDeckDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_EQ_PRESETS] = presets.map { serializeCustomEqPreset(it) }.toSet()
         }
     }
 
@@ -310,6 +334,9 @@ class KuroDeckPreferences(private val context: Context) {
             prefs[Keys.FLOAT_OUTPUT_ENABLED] = settings.floatOutputEnabled
             prefs[Keys.USB_DAC_DIRECT_RATE] = settings.usbDacDirectRateEnabled
             prefs[Keys.DOLBY_ATMOS_ENABLED] = settings.dolbyAtmosEnabled
+            prefs[Keys.OLED_PURE_BLACK] = settings.oledPureBlack
+            prefs[Keys.DECK_CASSETTE_VIEW] = settings.deckCassetteView
+            prefs[Keys.VOLUME_LONG_PRESS_SKIP] = settings.volumeLongPressSkip
         }
     }
 
@@ -634,6 +661,33 @@ class KuroDeckPreferences(private val context: Context) {
             playCount = parts[1].toIntOrNull() ?: 0,
             totalListenedMs = parts[2].toLongOrNull() ?: 0L,
             lastPlayedEpochMs = parts[3].toLongOrNull() ?: 0L
+        )
+    }
+
+    private fun serializeCustomEqPreset(preset: com.example.model.EqPreset): String {
+        val safeName = preset.name.replace("||", " ").trim().ifBlank { "CUSTOM" }
+        val bands = preset.bandsDb.joinToString(",")
+        return "${preset.id}||$safeName||$bands||${preset.preampDb}||${preset.stereoWidth}||${preset.tapeWarmth}"
+    }
+
+    private fun deserializeCustomEqPreset(raw: String): com.example.model.EqPreset? {
+        val parts = raw.split("||")
+        if (parts.size < 4) return null
+        val id = parts[0].ifBlank { return null }
+        val name = parts[1].ifBlank { return null }
+        val bands = parts[2].split(",").mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 10 } ?: return null
+        val preamp = parts.getOrNull(3)?.toFloatOrNull()?.coerceIn(-12f, 12f) ?: 0f
+        val width = parts.getOrNull(4)?.toFloatOrNull()?.coerceIn(0f, 2f) ?: 1.0f
+        val warmth = parts.getOrNull(5)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
+        return com.example.model.EqPreset(
+            id = id,
+            name = name,
+            tag = "USER",
+            bandsDb = bands,
+            preampDb = preamp,
+            stereoWidth = width,
+            tapeWarmth = warmth,
+            isCustom = true
         )
     }
 }

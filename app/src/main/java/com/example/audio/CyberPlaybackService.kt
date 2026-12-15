@@ -42,6 +42,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.util.HardwareProfile
 import com.example.widget.NeoPlayerWidgetProvider
+import com.example.widget.WalkmanCompactWidgetProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -51,6 +52,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -66,6 +68,7 @@ class CyberPlaybackService : MediaSessionService() {
         const val ACTION_WIDGET_PLAY_PAUSE = "com.example.neoplayer.action.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "com.example.neoplayer.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.example.neoplayer.action.WIDGET_PREV"
+        const val ACTION_WIDGET_FAVORITE = "com.example.neoplayer.action.WIDGET_FAVORITE"
         const val EXTRA_MEDIA_URI = "com.example.walkman.extra.MEDIA_URI"
 
         private const val TAG = "WalkmanPlayback"
@@ -309,6 +312,7 @@ class CyberPlaybackService : MediaSessionService() {
                     p.setHandleAudioBecomingNoisy(AudioEngineBus.pauseOnHeadsetDisconnect)
                     applyAudioOffloadPreference(p, canUseHardwareOffload(AudioEngineBus.currentConfigSnapshot))
                     syncDolbySpatialRouting(p, AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+                    refreshNotificationMediaButtons(p)
                 }
             }
         }
@@ -344,12 +348,14 @@ class CyberPlaybackService : MediaSessionService() {
             ): ListenableFuture<SessionResult> {
                 when (customCommand.customAction) {
                     ACTION_NOTIF_TOGGLE_SHUFFLE -> {
-                        val nextShuffle = !player.shuffleModeEnabled
-                        player.shuffleModeEnabled = nextShuffle
+                        val nextShuffle = !AudioEngineBus.shuffleEnabled
+                        AudioEngineBus.shuffleEnabled = nextShuffle
+                        player.shuffleModeEnabled = false
+                        AudioEngineBus.notificationShuffleToggleEvents.tryEmit(Unit)
                         serviceScope.launch {
                             com.example.data.KuroDeckPreferences(applicationContext).saveShuffleEnabled(nextShuffle)
                         }
-                        com.example.util.WalkmanDiagnostics.log("NOTIF", "Shuffle toggled -> $nextShuffle")
+                        com.example.util.WalkmanDiagnostics.log("NOTIF", "Balanced shuffle toggled -> $nextShuffle")
                         refreshNotificationMediaButtons(player)
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
@@ -454,13 +460,14 @@ class CyberPlaybackService : MediaSessionService() {
     }
 
     private fun buildNotificationMediaButtons(player: Player): List<CommandButton> {
-        val shuffleIconRes = if (player.shuffleModeEnabled) {
+        val isShuffled = AudioEngineBus.shuffleEnabled
+        val shuffleIconRes = if (isShuffled) {
             R.drawable.ic_walkman_notif_shuffle_on
         } else {
             R.drawable.ic_walkman_notif_shuffle_off
         }
         val shuffleLabel = getString(
-            if (player.shuffleModeEnabled) R.string.notif_shuffle_on else R.string.notif_shuffle_off
+            if (isShuffled) R.string.notif_shuffle_on else R.string.notif_shuffle_off
         )
         val shuffleButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setCustomIconResId(shuffleIconRes)
@@ -628,6 +635,24 @@ class CyberPlaybackService : MediaSessionService() {
                     launchMainActivity()
                 }
             }
+            ACTION_WIDGET_FAVORITE -> {
+                val trackId = player?.currentMediaItem?.mediaId
+                    ?.takeIf { it.isNotBlank() }
+                    ?: AudioEngineBus.lastWidgetTrackId
+                if (!trackId.isNullOrBlank()) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val prefs = com.example.data.KuroDeckPreferences(applicationContext)
+                        prefs.toggleFavorite(trackId)
+                        val nowFav = prefs.favoriteIdsFlow.first().contains(trackId)
+                        AudioEngineBus.widgetFavoriteToggleEvents.tryEmit(trackId)
+                        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                            exoPlayer?.let { syncHomeWidget(it, forcedFavorite = nowFav) }
+                        }
+                    }
+                } else {
+                    launchMainActivity()
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -641,19 +666,59 @@ class CyberPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun syncHomeWidget(player: ExoPlayer) {
-        val meta = player.currentMediaItem?.mediaMetadata
+    private fun syncHomeWidget(player: ExoPlayer, forcedFavorite: Boolean? = null) {
+        val mediaItem = player.currentMediaItem
+        val trackId = mediaItem?.mediaId?.takeIf { it.isNotBlank() }
+        val meta = mediaItem?.mediaMetadata
         val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "WALKMAN"
         val artist = meta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "TAP DECK TO LOAD"
+        val artworkUri = meta?.artworkUri?.toString()
+        val isPlaying = player.isPlaying
         val t = AudioEngineBus.telemetry.value
         val spec = "${t.activeCodec} // ${t.activeSampleRateHz / 1000}KHZ"
+
+        AudioEngineBus.lastWidgetTrackId = trackId
+        AudioEngineBus.lastWidgetTitle = title
+        AudioEngineBus.lastWidgetArtist = artist
+        AudioEngineBus.lastWidgetIsPlaying = isPlaying
+
         NeoPlayerWidgetProvider.updateAllWidgets(
             context = this,
             title = title,
             artist = artist,
             spec = spec,
-            isPlaying = player.isPlaying
+            isPlaying = isPlaying
         )
+        WalkmanQuickTileService.requestTileUpdate(this)
+
+        if (forcedFavorite != null) {
+            WalkmanCompactWidgetProvider.updateAllWidgets(
+                context = this,
+                title = title,
+                artist = artist,
+                artworkUri = artworkUri,
+                isPlaying = isPlaying,
+                isFavorite = forcedFavorite
+            )
+        } else {
+            serviceScope.launch(Dispatchers.IO) {
+                val fav = if (trackId != null) {
+                    runCatching {
+                        com.example.data.KuroDeckPreferences(applicationContext).favoriteIdsFlow.first().contains(trackId)
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+                WalkmanCompactWidgetProvider.updateAllWidgets(
+                    context = this@CyberPlaybackService,
+                    title = title,
+                    artist = artist,
+                    artworkUri = artworkUri,
+                    isPlaying = isPlaying,
+                    isFavorite = fav
+                )
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

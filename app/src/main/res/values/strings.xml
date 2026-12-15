@@ -76,4 +76,6 @@
     <string name="cd_vault_actions">Library import and scan actions</string>
     <string name="settings_mechanical_sfx_title">WALKMAN MECHANICAL SFX</string>
     <string name="settings_mechanical_sfx_subtitle">Cassette deck Play latch, Stop release &amp; transport clicks</string>
+    <string name="widget_compact_description">Walkman compact 4x1 cover art &amp; favorite playback bar</string>
+    <string name="quick_tile_label">Walkman</string>
 </resources>

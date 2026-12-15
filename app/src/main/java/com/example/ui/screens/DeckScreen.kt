@@ -142,6 +142,8 @@ fun DeckScreen(
     loopPointBMs: Long? = null,
     trackBookmarkPositionsMs: List<Long> = emptyList(),
     sleepTimerRemainingMsFlow: StateFlow<Long?>,
+    sleepTimerEndOfTrack: Boolean = false,
+    deckCassetteView: Boolean = false,
     dspConfig: DspConfig,
     telemetryFlow: StateFlow<AudioTelemetry>,
     onPlayPause: () -> Unit,
@@ -151,6 +153,8 @@ fun DeckScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onToggleCassetteView: () -> Unit = {},
+    onStepFineVolume: (Float) -> Unit = {},
     onOpenSpeedPicker: () -> Unit,
     onEditCurrentTrackTags: (AudioTrack) -> Unit,
     onTogglePureDirect: () -> Unit,
@@ -220,6 +224,7 @@ fun DeckScreen(
                         loopPointBMs = loopPointBMs,
                         hasBookmarks = trackBookmarkPositionsMs.isNotEmpty(),
                         sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
+                        sleepTimerEndOfTrack = sleepTimerEndOfTrack,
                         compactHeight = true,
                         onOpenScope = onOpenScope,
                         onOpenLyrics = onOpenLyrics,
@@ -239,6 +244,9 @@ fun DeckScreen(
                         telemetryFlow = telemetryFlow,
                         chronosActive = dspConfig.chronosActive,
                         playbackSpeed = dspConfig.playbackSpeed,
+                        deckCassetteView = deckCassetteView,
+                        onToggleCassetteView = onToggleCassetteView,
+                        onStepFineVolume = onStepFineVolume,
                         hasStoragePermission = hasStoragePermission,
                         onNext = onNext,
                         onPrevious = onPrevious,
@@ -338,6 +346,7 @@ fun DeckScreen(
                     loopPointBMs = loopPointBMs,
                     hasBookmarks = trackBookmarkPositionsMs.isNotEmpty(),
                     sleepTimerRemainingMsFlow = sleepTimerRemainingMsFlow,
+                    sleepTimerEndOfTrack = sleepTimerEndOfTrack,
                     compactHeight = isCompactHeight,
                     onOpenScope = onOpenScope,
                     onOpenLyrics = onOpenLyrics,
@@ -359,6 +368,9 @@ fun DeckScreen(
                     telemetryFlow = telemetryFlow,
                     chronosActive = dspConfig.chronosActive,
                     playbackSpeed = dspConfig.playbackSpeed,
+                    deckCassetteView = deckCassetteView,
+                    onToggleCassetteView = onToggleCassetteView,
+                    onStepFineVolume = onStepFineVolume,
                     hasStoragePermission = hasStoragePermission,
                     onNext = onNext,
                     onPrevious = onPrevious,
@@ -696,6 +708,7 @@ private fun DeckHudUtilityStrip(
     loopPointBMs: Long?,
     hasBookmarks: Boolean,
     sleepTimerRemainingMsFlow: StateFlow<Long?>,
+    sleepTimerEndOfTrack: Boolean = false,
     compactHeight: Boolean,
     onOpenScope: () -> Unit,
     onOpenLyrics: () -> Unit,
@@ -709,11 +722,15 @@ private fun DeckHudUtilityStrip(
     onOpenSleepTimer: () -> Unit
 ) {
     val sleepTimerRemainingMs by sleepTimerRemainingMsFlow.collectAsStateWithLifecycle()
-    val sleepActive = sleepTimerRemainingMs != null
-    val sleepLabel = sleepTimerRemainingMs?.let { rem ->
-        val totalSec = (rem / 1000L).coerceAtLeast(0L)
-        String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L)
-    } ?: "SLEEP"
+    val sleepActive = sleepTimerRemainingMs != null || sleepTimerEndOfTrack
+    val sleepLabel = when {
+        sleepTimerEndOfTrack -> "END TRK"
+        sleepTimerRemainingMs != null -> {
+            val totalSec = ((sleepTimerRemainingMs ?: 0L) / 1000L).coerceAtLeast(0L)
+            String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L)
+        }
+        else -> "SLEEP"
+    }
     val stripHeight = if (compactHeight) 28.dp else 31.dp
 
     Row(
@@ -956,6 +973,9 @@ private fun DeckArtworkArea(
     telemetryFlow: StateFlow<AudioTelemetry>,
     chronosActive: Boolean,
     playbackSpeed: Float,
+    deckCassetteView: Boolean,
+    onToggleCassetteView: () -> Unit,
+    onStepFineVolume: (Float) -> Unit,
     hasStoragePermission: Boolean,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -978,6 +998,9 @@ private fun DeckArtworkArea(
                 telemetryFlow = telemetryFlow,
                 chronosActive = chronosActive,
                 playbackSpeed = playbackSpeed,
+                deckCassetteView = deckCassetteView,
+                onToggleCassetteView = onToggleCassetteView,
+                onStepFineVolume = onStepFineVolume,
                 onSwipeNext = onNext,
                 onSwipePrevious = onPrevious,
                 seekStepSeconds = seekStepSeconds,
@@ -1095,6 +1118,9 @@ private fun DeckReactiveArtwork(
     @Suppress("UNUSED_PARAMETER") telemetryFlow: StateFlow<AudioTelemetry>,
     chronosActive: Boolean,
     playbackSpeed: Float,
+    deckCassetteView: Boolean,
+    onToggleCassetteView: () -> Unit,
+    onStepFineVolume: (Float) -> Unit,
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
     seekStepSeconds: Int,
@@ -1109,10 +1135,13 @@ private fun DeckReactiveArtwork(
         bassEnergy = 0f,
         chronosActive = chronosActive,
         playbackSpeed = playbackSpeed,
+        showCassetteView = deckCassetteView,
+        onToggleCassetteView = onToggleCassetteView,
         onSwipeNext = onSwipeNext,
         onSwipePrevious = onSwipePrevious,
         seekStepSeconds = seekStepSeconds,
         onDoubleTapSeek = onDoubleTapSeek,
+        onStepFineVolume = onStepFineVolume,
         modifier = modifier
     )
 }

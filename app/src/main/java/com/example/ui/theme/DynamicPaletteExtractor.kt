@@ -16,13 +16,18 @@ data class ExtractedNeonColors(
     val primary: Color,
     val secondary: Color,
     val accent: Color,
-    val darkTint: Color
+    val darkTint: Color,
+    val isMonochrome: Boolean = false
 )
 
 /**
- * Pure-Kotlin high-speed album cover neon color extractor.
- * Downscales artwork to ~48x48 and scores HSV buckets to pick vibrant cyberpunk
- * primary/secondary neon highlights + a deep tinted chassis base.
+ * Pure-Kotlin high-speed album cover palette extractor.
+ * Supports every kind of cover art cleanly:
+ * - **Black & White / Monochrome / Grayscale Noir covers**: automatically switches AUTO theme
+ *   into crisp silver-white & obsidian Monochrome Noir rather than falling back to orange.
+ * - **Dark / Moody / Low-key covers**: lifts luminance safely while preserving authentic hue.
+ * - **Vibrant / Duotone / Pastel covers**: scores 24 hue buckets (15° resolution) with
+ *   center-weighted importance and picks a legible complementary/analogous secondary highlight.
  */
 object DynamicPaletteExtractor {
 
@@ -56,7 +61,7 @@ object DynamicPaletteExtractor {
                     BitmapFactory.decodeStream(it, null, boundsOpts)
                 }
                 if (boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
-                    decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 48)
+                    decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 56)
                     context.contentResolver.openInputStream(uri)?.use {
                         val bmp = BitmapFactory.decodeStream(it, null, decodeOpts)
                         if (bmp != null) return bmp
@@ -69,7 +74,7 @@ object DynamicPaletteExtractor {
 
         return try {
             BitmapFactory.decodeResource(context.resources, fallbackResId, boundsOpts)
-            decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 48)
+            decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 56)
             BitmapFactory.decodeResource(context.resources, fallbackResId, decodeOpts)
         } catch (_: Exception) {
             null
@@ -85,30 +90,56 @@ object DynamicPaletteExtractor {
         return sample.coerceAtLeast(1)
     }
 
-    private fun extractFromBitmap(bitmap: Bitmap): ExtractedNeonColors {
-        val bucketWeight = FloatArray(18) // 20-degree hue buckets
-        val bucketHueSum = FloatArray(18)
-        val bucketSatSum = FloatArray(18)
-        val bucketValSum = FloatArray(18)
+    /**
+     * Exposed internally for deterministic JVM / unit testing as well as runtime extraction.
+     */
+    internal fun extractFromPixels(pixels: IntArray, width: Int, height: Int): ExtractedNeonColors {
+        val bucketCount = 24 // 15-degree hue buckets for richer color accuracy
+        val bucketWeight = FloatArray(bucketCount)
+        val bucketHueSum = FloatArray(bucketCount)
+        val bucketSatSum = FloatArray(bucketCount)
+        val bucketValSum = FloatArray(bucketCount)
         val hsv = FloatArray(3)
 
-        val stepX = (bitmap.width / 24).coerceAtLeast(1)
-        val stepY = (bitmap.height / 24).coerceAtLeast(1)
+        val stepX = (width / 28).coerceAtLeast(1)
+        val stepY = (height / 28).coerceAtLeast(1)
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val maxDist = (cx + cy).coerceAtLeast(1f)
+
+        var totalOpaque = 0
+        var chromaticPixels = 0
+        var totalSat = 0f
+        var totalVal = 0f
+        var warmGrayCount = 0
 
         var y = 0
-        while (y < bitmap.height) {
+        while (y < height) {
             var x = 0
-            while (x < bitmap.width) {
-                val px = bitmap[x, y]
-                if (AndroidColor.alpha(px) >= 180) {
-                    AndroidColor.colorToHSV(px, hsv)
+            while (x < width) {
+                val px = pixels[y * width + x]
+                val alpha = (px ushr 24) and 0xFF
+                if (alpha >= 180) {
+                    totalOpaque++
+                    argbToHsv(px, hsv)
+                    val h = hsv[0]
                     val s = hsv[1]
                     val v = hsv[2]
-                    if (s > 0.22f && v > 0.18f) {
-                        val bIdx = ((hsv[0] / 20f).toInt()).coerceIn(0, 17)
-                        val score = (s * s * 1.5f) * (0.4f + v)
+                    totalSat += s
+                    totalVal += v
+
+                    // Center-weighted importance (album subjects sit nearer the center)
+                    val distFrac = (abs(x - cx) + abs(y - cy)) / maxDist
+                    val spatialWeight = 1.25f - distFrac * 0.45f
+
+                    if (s > 0.14f && v > 0.12f) {
+                        chromaticPixels++
+                        if (s < 0.24f && h in 20f..50f) warmGrayCount++
+                        val bIdx = ((h / 15f).toInt()).coerceIn(0, bucketCount - 1)
+                        // Reward rich saturation AND moderate-to-high brightness without ignoring dark moods
+                        val score = (s * s * 1.4f + s * 0.35f) * (0.35f + v * 0.85f) * spatialWeight
                         bucketWeight[bIdx] += score
-                        bucketHueSum[bIdx] += hsv[0] * score
+                        bucketHueSum[bIdx] += h * score
                         bucketSatSum[bIdx] += s * score
                         bucketValSum[bIdx] += v * score
                     }
@@ -118,9 +149,26 @@ object DynamicPaletteExtractor {
             y += stepY
         }
 
+        if (totalOpaque == 0) {
+            return monochromeNoirPalette(highKey = false)
+        }
+
+        val avgSat = totalSat / totalOpaque
+        val avgVal = totalVal / totalOpaque
+        val chromaticRatio = chromaticPixels.toFloat() / totalOpaque.toFloat()
+
+        // Detect Black & White / Grayscale / Silver-Noir / Minimalist Monochrome album covers
+        val isMonochromeCover = avgSat < 0.105f ||
+            chromaticRatio < 0.08f ||
+            (avgSat < 0.14f && warmGrayCount.toFloat() / chromaticPixels.coerceAtLeast(1) > 0.85f)
+
+        if (isMonochromeCover) {
+            return monochromeNoirPalette(highKey = avgVal > 0.62f)
+        }
+
         var primaryIdx = -1
         var bestPrimary = 0f
-        for (i in 0 until 18) {
+        for (i in 0 until bucketCount) {
             if (bucketWeight[i] > bestPrimary) {
                 bestPrimary = bucketWeight[i]
                 primaryIdx = i
@@ -128,45 +176,138 @@ object DynamicPaletteExtractor {
         }
 
         if (primaryIdx < 0 || bestPrimary <= 0.01f) {
-            return ExtractedNeonColors(
-                primary = Color(0xFFFF6A00),
-                secondary = Color(0xFFFFB020),
-                accent = Color(0xFFFF2424),
-                darkTint = Color(0xFF140C0A)
-            )
+            return monochromeNoirPalette(highKey = avgVal > 0.62f)
         }
 
         val primaryHue = (bucketHueSum[primaryIdx] / bestPrimary).coerceIn(0f, 360f)
-        val primarySat = (bucketSatSum[primaryIdx] / bestPrimary).coerceIn(0.75f, 1f)
+        val rawPrimarySat = bucketSatSum[primaryIdx] / bestPrimary
+        val rawPrimaryVal = bucketValSum[primaryIdx] / bestPrimary
 
-        // Pick a contrasting secondary bucket at least 40 degrees away
+        // Preserve pastel / soft covers gently while keeping crisp legibility on dark surfaces
+        val primarySat = when {
+            rawPrimarySat < 0.35f -> rawPrimarySat.coerceIn(0.28f, 0.52f)
+            else -> rawPrimarySat.coerceIn(0.62f, 0.96f)
+        }
+        val primaryVal = if (rawPrimaryVal < 0.55f) 0.94f else 1.0f
+
+        // Pick a genuinely contrasting secondary color at least 45° away from primary
         var secondaryIdx = -1
         var bestSecondary = 0f
-        for (i in 0 until 18) {
-            val dist = minOf(abs(i - primaryIdx), 18 - abs(i - primaryIdx))
-            if (dist >= 2 && bucketWeight[i] > bestSecondary) {
+        for (i in 0 until bucketCount) {
+            val dist = minOf(abs(i - primaryIdx), bucketCount - abs(i - primaryIdx))
+            if (dist >= 3 && bucketWeight[i] > bestSecondary) {
                 bestSecondary = bucketWeight[i]
                 secondaryIdx = i
             }
         }
 
-        val secondaryHue = if (secondaryIdx >= 0 && bestSecondary > bestPrimary * 0.12f) {
+        val hasStrongSecondary = secondaryIdx >= 0 && bestSecondary > bestPrimary * 0.10f
+        val secondaryHue = if (hasStrongSecondary) {
             (bucketHueSum[secondaryIdx] / bestSecondary).coerceIn(0f, 360f)
         } else {
-            (primaryHue + 38f) % 360f
+            // Analogous bright shift (warm covers shift golden/amber; cool covers shift ice/cyan)
+            (primaryHue + 34f) % 360f
         }
-        val accentHue = (primaryHue + 330f) % 360f
+        val secondarySat = if (hasStrongSecondary) {
+            (bucketSatSum[secondaryIdx] / bestSecondary).coerceIn(0.45f, 0.92f)
+        } else {
+            (primarySat * 0.85f).coerceIn(0.35f, 0.88f)
+        }
 
-        val primaryColor = Color(AndroidColor.HSVToColor(floatArrayOf(primaryHue, primarySat, 1.0f)))
-        val secondaryColor = Color(AndroidColor.HSVToColor(floatArrayOf(secondaryHue, 0.85f, 1.0f)))
-        val accentColor = Color(AndroidColor.HSVToColor(floatArrayOf(accentHue, 0.92f, 0.96f)))
-        val darkTint = Color(AndroidColor.HSVToColor(floatArrayOf(primaryHue, 0.45f, 0.09f)))
+        // Accent hue: crisp third harmonic for VU peaks & active markers
+        val accentHue = if (hasStrongSecondary) {
+            (primaryHue + 180f) % 360f
+        } else {
+            (primaryHue + 325f) % 360f
+        }
+
+        // Keep dark deep-blue/purple primary readable on black chassis by boosting lightness slightly
+        val safePrimarySat = if (primaryHue in 215f..275f) primarySat.coerceAtMost(0.76f) else primarySat
+        val safeSecondarySat = if (secondaryHue in 215f..275f) secondarySat.coerceAtMost(0.74f) else secondarySat
+
+        val primaryColor = hsvToComposeColor(primaryHue, safePrimarySat, primaryVal)
+        val secondaryColor = hsvToComposeColor(secondaryHue, safeSecondarySat, 1.0f)
+        val accentColor = hsvToComposeColor(accentHue, 0.86f, 0.98f)
+        val tintSat = (primarySat * 0.42f).coerceIn(0.14f, 0.42f)
+        val darkTint = hsvToComposeColor(primaryHue, tintSat, 0.085f)
 
         return ExtractedNeonColors(
             primary = primaryColor,
             secondary = secondaryColor,
             accent = accentColor,
-            darkTint = darkTint
+            darkTint = darkTint,
+            isMonochrome = false
         )
+    }
+
+    private fun argbToHsv(argb: Int, out: FloatArray) {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val maxC = maxOf(r, maxOf(g, b))
+        val minC = minOf(r, minOf(g, b))
+        val delta = maxC - minC
+        val hue = when {
+            delta <= 1e-6f -> 0f
+            maxC == r -> 60f * (((g - b) / delta) % 6f)
+            maxC == g -> 60f * (((b - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }
+        out[0] = if (hue < 0f) hue + 360f else hue
+        out[1] = if (maxC <= 1e-6f) 0f else delta / maxC
+        out[2] = maxC
+    }
+
+    private fun hsvToComposeColor(hueDeg: Float, sat: Float, value: Float): Color {
+        val h = ((hueDeg % 360f) + 360f) % 360f
+        val s = sat.coerceIn(0f, 1f)
+        val v = value.coerceIn(0f, 1f)
+        val c = v * s
+        val x = c * (1f - abs(((h / 60f) % 2f) - 1f))
+        val m = v - c
+        val (r1, g1, b1) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        return Color(
+            red = (r1 + m).coerceIn(0f, 1f),
+            green = (g1 + m).coerceIn(0f, 1f),
+            blue = (b1 + m).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+
+    private fun extractFromBitmap(bitmap: Bitmap): ExtractedNeonColors {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        return extractFromPixels(pixels, w, h)
+    }
+
+    private fun monochromeNoirPalette(highKey: Boolean): ExtractedNeonColors {
+        return if (highKey) {
+            // Crisp high-key B&W cover (white-dominant artwork): bright chalk-white & silver titanium
+            ExtractedNeonColors(
+                primary = Color(0xFFFFFFFF),
+                secondary = Color(0xFFC8D0D8),
+                accent = Color(0xFFE2E6EC),
+                darkTint = Color(0xFF0E0F12),
+                isMonochrome = true
+            )
+        } else {
+            // Classic Dark Noir B&W cover: luminous platinum-white & brushed steel silver
+            ExtractedNeonColors(
+                primary = Color(0xFFF2F4F7),
+                secondary = Color(0xFFB4BDC8),
+                accent = Color(0xFFD6DCE4),
+                darkTint = Color(0xFF0A0B0D),
+                isMonochrome = true
+            )
+        }
     }
 }

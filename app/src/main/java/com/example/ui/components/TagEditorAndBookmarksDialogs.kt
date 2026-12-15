@@ -22,9 +22,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,11 +38,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,8 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.OnlineMetadataFetcher
+import com.example.data.OnlineTrackMetadataMatch
 import com.example.model.AudioTrack
 import com.example.model.TrackBookmark
+import kotlinx.coroutines.launch
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
@@ -320,6 +327,8 @@ fun TagAndCoverEditorDialog(
     onResetOriginal: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptics = rememberCyberHaptics()
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
@@ -331,9 +340,19 @@ fun TagAndCoverEditorDialog(
     var composer by remember(track.id) { mutableStateOf(track.composer) }
     var comment by remember(track.id) { mutableStateOf(track.comment) }
     var clearCoverRequested by remember(track.id) { mutableStateOf(false) }
+    var downloadedCoverUri by remember(track.id) { mutableStateOf<String?>(null) }
+    var isSearchingOnline by remember(track.id) { mutableStateOf(false) }
+    var isDownloadingCover by remember(track.id) { mutableStateOf(false) }
+    var onlineMatches by remember(track.id) { mutableStateOf<List<OnlineTrackMetadataMatch>>(emptyList()) }
+    var onlineStatus by remember(track.id) { mutableStateOf<String?>(null) }
 
+    val resolvedNewCoverUri = when {
+        clearCoverRequested -> null
+        downloadedCoverUri != null -> downloadedCoverUri
+        else -> pickedCoverUri
+    }
     val effectiveArtwork = when {
-        pickedCoverUri != null && !clearCoverRequested -> pickedCoverUri
+        resolvedNewCoverUri != null -> resolvedNewCoverUri
         clearCoverRequested -> null
         else -> track.artworkUri
     }
@@ -413,11 +432,12 @@ fun TagAndCoverEditorDialog(
                         CyberTacticalButton(
                             onClick = {
                                 clearCoverRequested = false
+                                downloadedCoverUri = null
                                 onPickCoverArt()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(40.dp),
+                                .height(36.dp),
                             borderColor = NeonCyan,
                             testTag = "tag_pick_cover_button"
                         ) {
@@ -428,19 +448,178 @@ fun TagAndCoverEditorDialog(
                             )
                         }
                         CyberTacticalButton(
-                            onClick = { clearCoverRequested = true },
+                            onClick = {
+                                if (!isSearchingOnline && !isDownloadingCover) {
+                                    haptics.confirm()
+                                    isSearchingOnline = true
+                                    onlineStatus = "SEARCHING ITUNES / MUSICBRAINZ..."
+                                    scope.launch {
+                                        val results = OnlineMetadataFetcher.searchTrack(title, artist, album)
+                                        onlineMatches = results
+                                        isSearchingOnline = false
+                                        onlineStatus = if (results.isEmpty()) {
+                                            "NO ONLINE MATCHES FOUND — TRY EDITING TITLE/ARTIST"
+                                        } else {
+                                            "TAP A MATCH TO APPLY INFO & DOWNLOAD COVER"
+                                        }
+                                    }
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(36.dp),
+                            containerColor = CyberYellow.copy(alpha = 0.14f),
+                            borderColor = CyberYellow.copy(alpha = 0.8f),
+                            testTag = "tag_fetch_online_button"
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isSearchingOnline || isDownloadingCover) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        color = CyberYellow,
+                                        strokeWidth = 1.6.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.CloudDownload,
+                                        contentDescription = "Fetch Online Info & Cover",
+                                        tint = CyberYellow,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (isSearchingOnline) "SEARCHING..." else if (isDownloadingCover) "DOWNLOADING..." else "AUTO-FETCH ONLINE",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    color = CyberYellow
+                                )
+                            }
+                        }
+                        CyberTacticalButton(
+                            onClick = {
+                                clearCoverRequested = true
+                                downloadedCoverUri = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(32.dp),
                             containerColor = if (clearCoverRequested) KatanaCrimson.copy(alpha = 0.22f) else PanelElevated,
                             borderColor = if (clearCoverRequested) KatanaCrimson else SteelBorder,
                             testTag = "tag_clear_cover_button"
                         ) {
                             Text(
                                 text = if (clearCoverRequested) "DEFAULT COVER ACTIVE" else "USE WALKMAN COVER",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = if (clearCoverRequested) KatanaCrimson else MutedSteel
                             )
+                        }
+                    }
+                }
+
+                // Online Metadata & Cover Match Picker
+                if (onlineStatus != null) {
+                    Text(
+                        text = onlineStatus!!,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = if (onlineMatches.isNotEmpty()) SignalGreen else PhosphorAmber
+                    )
+                }
+                if (onlineMatches.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CutCornerShape(6.dp))
+                            .background(PanelSlate)
+                            .border(1.dp, CyberYellow.copy(alpha = 0.55f), CutCornerShape(6.dp))
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        onlineMatches.take(4).forEachIndexed { idx, match ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(CutCornerShape(4.dp))
+                                    .background(PanelElevated)
+                                    .border(0.8.dp, SteelBorder, CutCornerShape(4.dp))
+                                    .clickable(enabled = !isDownloadingCover) {
+                                        haptics.confirm()
+                                        title = match.title
+                                        artist = match.artist
+                                        if (match.album.isNotBlank()) album = match.album
+                                        if (match.genre.isNotBlank()) genre = match.genre.uppercase()
+                                        if (match.year.isNotBlank()) year = match.year
+                                        if (match.trackNumber.isNotBlank()) trackNumber = match.trackNumber
+                                        clearCoverRequested = false
+                                        val artUrl = match.artworkUrl
+                                        if (!artUrl.isNullOrBlank()) {
+                                            isDownloadingCover = true
+                                            onlineStatus = "DOWNLOADING HIGH-RES COVER..."
+                                            scope.launch {
+                                                val savedUri = OnlineMetadataFetcher.downloadCoverToLocal(
+                                                    context = context,
+                                                    imageUrl = artUrl,
+                                                    trackId = track.id
+                                                )
+                                                isDownloadingCover = false
+                                                if (savedUri != null) {
+                                                    downloadedCoverUri = savedUri
+                                                    onlineStatus = "INFO & COVER READY — TAP SAVE TO APPLY"
+                                                    onlineMatches = emptyList()
+                                                } else {
+                                                    onlineStatus = "INFO APPLIED (COVER UNAVAILABLE) — TAP SAVE"
+                                                    onlineMatches = emptyList()
+                                                }
+                                            }
+                                        } else {
+                                            onlineStatus = "INFO APPLIED — TAP SAVE"
+                                            onlineMatches = emptyList()
+                                        }
+                                    }
+                                    .padding(6.dp)
+                                    .testTag("online_match_$idx"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val fallback = painterResource(R.drawable.img_walkman_cover_thumb)
+                                AsyncImage(
+                                    model = match.artworkUrl,
+                                    contentDescription = match.title,
+                                    contentScale = ContentScale.Crop,
+                                    placeholder = fallback,
+                                    error = fallback,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CutCornerShape(4.dp))
+                                        .border(0.8.dp, NeonCyan.copy(alpha = 0.5f), CutCornerShape(4.dp))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = match.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = BoneWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            match.artist.takeIf { it.isNotBlank() },
+                                            match.album.takeIf { it.isNotBlank() },
+                                            match.year.takeIf { it.isNotBlank() }
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        color = MutedSteel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = match.source,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                    color = NeonCyan
+                                )
+                            }
                         }
                     }
                 }
@@ -597,7 +776,7 @@ fun TagAndCoverEditorDialog(
                         title,
                         artist,
                         album,
-                        if (clearCoverRequested) null else pickedCoverUri,
+                        resolvedNewCoverUri,
                         clearCoverRequested,
                         albumArtist,
                         genre,
@@ -626,6 +805,158 @@ fun TagAndCoverEditorDialog(
                 TextButton(onClick = onDismiss) {
                     Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
+            }
+        }
+    )
+}
+
+/**
+ * Multi-track Batch Tag & Album Cover Editor Dialog launched from Vault multi-select toolbar.
+ * Empty fields are left untouched per track; non-empty fields + optional cover apply to all selected tracks.
+ */
+@Composable
+fun BatchTagEditorDialog(
+    selectedCount: Int,
+    pickedCoverUri: String?,
+    onPickCoverArt: () -> Unit,
+    onApplyBatch: (
+        artist: String?,
+        album: String?,
+        genre: String?,
+        year: String?,
+        artworkUri: String?
+    ) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = rememberCyberHaptics()
+    var artist by remember { mutableStateOf("") }
+    var album by remember { mutableStateOf("") }
+    var genre by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = CyberYellow,
+        unfocusedBorderColor = SteelBorder,
+        focusedTextColor = BoneWhite,
+        unfocusedTextColor = BoneWhite,
+        focusedLabelColor = CyberYellow,
+        unfocusedLabelColor = MutedSteel
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChassisDark,
+        titleContentColor = CyberYellow,
+        textContentColor = BoneWhite,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("BATCH TAG EDITOR", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = "APPLYING TO $selectedCount SELECTED TRACKS (LEAVE BLANK TO KEEP)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = NeonCyan
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (pickedCoverUri != null) {
+                        AsyncImage(
+                            model = pickedCoverUri,
+                            contentDescription = "Batch Cover",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CutCornerShape(6.dp))
+                                .border(1.dp, CyberYellow, CutCornerShape(6.dp))
+                        )
+                    }
+                    CyberTacticalButton(
+                        onClick = onPickCoverArt,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
+                        borderColor = NeonCyan,
+                        testTag = "batch_tag_pick_cover"
+                    ) {
+                        Text(
+                            text = if (pickedCoverUri != null) "CHANGE SHARED COVER" else "SET SHARED ALBUM COVER",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NeonCyan
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("ARTIST (OPTIONAL)") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().testTag("batch_tag_artist")
+                )
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    label = { Text("ALBUM (OPTIONAL)") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth().testTag("batch_tag_album")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = genre,
+                        onValueChange = { genre = it },
+                        label = { Text("GENRE") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1.3f).testTag("batch_tag_genre")
+                    )
+                    OutlinedTextField(
+                        value = year,
+                        onValueChange = { raw -> year = raw.filter(Char::isDigit).take(4) },
+                        label = { Text("YEAR") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(0.7f).testTag("batch_tag_year")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    haptics.confirm()
+                    onApplyBatch(
+                        artist.trim().ifBlank { null },
+                        album.trim().ifBlank { null },
+                        genre.trim().ifBlank { null },
+                        year.trim().ifBlank { null },
+                        pickedCoverUri
+                    )
+                },
+                modifier = Modifier.testTag("batch_tag_apply_button")
+            ) {
+                Text("APPLY ALL", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
             }
         }
     )

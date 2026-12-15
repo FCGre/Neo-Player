@@ -133,6 +133,29 @@ object AudioEngineBus {
     @Volatile
     var connectedAccessoryName: String? = null
 
+    /**
+     * Authoritative Walkman fixed-shuffle flag read by CyberPlaybackService notification controls
+     * while Media3's native shuffleModeEnabled stays false (preventing random reshuffles).
+     */
+    @Volatile
+    var shuffleEnabled: Boolean = false
+
+    @Volatile
+    var lastWidgetTrackId: String? = null
+
+    @Volatile
+    var lastWidgetTitle: String = "WALKMAN"
+
+    @Volatile
+    var lastWidgetArtist: String = "TAP DECK TO LOAD"
+
+    @Volatile
+    var lastWidgetIsPlaying: Boolean = false
+
+    val notificationShuffleToggleEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+    val widgetFavoriteToggleEvents = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+
     private val _detectedAutoEqProfileId = MutableStateFlow<String?>(null)
     val detectedAutoEqProfileId: StateFlow<String?> = _detectedAutoEqProfileId.asStateFlow()
 

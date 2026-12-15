@@ -44,7 +44,9 @@ import com.example.model.TrackTagOverride
 import com.example.model.UserPlaylist
 import com.example.ui.theme.DynamicPaletteExtractor
 import com.example.ui.theme.ExtractedNeonColors
+import com.example.audio.WalkmanQuickTileService
 import com.example.widget.NeoPlayerWidgetProvider
+import com.example.widget.WalkmanCompactWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -110,6 +112,10 @@ data class KuroDeckUiState(
     val seekStepSeconds: Int = 10,
     val loopPointAMs: Long? = null,
     val loopPointBMs: Long? = null,
+    val oledPureBlack: Boolean = false,
+    val deckCassetteView: Boolean = false,
+    val volumeLongPressSkip: Boolean = false,
+    val customEqPresets: List<EqPreset> = emptyList(),
     val bookmarks: List<TrackBookmark> = emptyList(),
     val playStats: Map<String, TrackPlayStat> = emptyMap(),
     val tagOverrides: Map<String, TrackTagOverride> = emptyMap()
@@ -143,6 +149,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     val sleepTimerRemainingMs: StateFlow<Long?> = sleepTimer.remainingMs
     val sleepTimerTotalMin: StateFlow<Int?> = sleepTimer.selectedMinutes
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = sleepTimer.endOfTrackArmed
     val dspConfig: StateFlow<DspConfig> = AudioEngineBus.dspConfig
     val telemetry: StateFlow<AudioTelemetry> = AudioEngineBus.telemetry
     val hardwareProfile: StateFlow<com.example.util.HardwareProfileState> = com.example.util.HardwareProfile.state
@@ -160,6 +167,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private var pendingPlayOnConnect: Boolean = false
     private var pendingPlayTrackId: String? = null
     private var pendingSkipDelta: Int = 0
+    private var unshuffledQueueTrackIds: List<String> = emptyList()
     private val idleDecayFft = RealTimeFft()
     private var lastPersistedPositionMs: Long = 0L
     private var lastPositionSaveMs: Long = 0L
@@ -207,6 +215,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                sleepTimer.consumeEndOfTrackTrigger(
+                    onPausePlayback = { mediaController?.pause() },
+                    onStatusMessage = { msg -> _uiState.update { it.copy(statusBanner = msg) } }
+                )
+            }
             val id = mediaItem?.mediaId ?: return
             currentTrackPlayCountedId = null
             accumulatedListenMs = 0L
@@ -239,10 +253,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            val changed = _uiState.value.shuffleEnabled != shuffleModeEnabled
-            _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
-            if (playbackModesLoadedFromPrefs && changed) {
-                viewModelScope.launch { prefs.saveShuffleEnabled(shuffleModeEnabled) }
+            // Walkman owns fixed balanced shuffle order in queueTracks; keep Media3 native shuffle OFF.
+            if (shuffleModeEnabled) {
+                activeControllerOrNull()?.shuffleModeEnabled = false
             }
         }
 
@@ -255,6 +268,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                sleepTimer.consumeEndOfTrackTrigger(
+                    onPausePlayback = { mediaController?.pause() },
+                    onStatusMessage = { msg -> _uiState.update { it.copy(statusBanner = msg) } }
+                )
+            }
             val dur = mediaController?.duration?.takeIf { it > 0L }
             if (dur != null && dur != _uiState.value.durationMs) {
                 _uiState.update { it.copy(durationMs = dur) }
@@ -275,9 +294,34 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         com.example.audio.DolbySpatialManager(application)
             .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
         observeOutputDeviceChanges()
+        observeExternalServiceEvents()
         connectMediaSession()
         bootstrapLibraryAndPreferences()
         startEventDrivenPositionLoop()
+    }
+
+    private fun observeExternalServiceEvents() {
+        viewModelScope.launch {
+            AudioEngineBus.notificationShuffleToggleEvents.collect {
+                applyBalancedShuffleState(enabled = AudioEngineBus.shuffleEnabled, persistToPrefs = false)
+            }
+        }
+        viewModelScope.launch {
+            AudioEngineBus.widgetFavoriteToggleEvents.collect { trackId ->
+                val savedFavs = prefs.favoriteIdsFlow.first()
+                _uiState.update { state ->
+                    val updatedTracks = state.tracks.map { t ->
+                        if (t.id == trackId) t.copy(isFavorite = t.id in savedFavs) else t
+                    }
+                    state.copy(
+                        tracks = updatedTracks,
+                        queueTracks = resolveQueueTracks(updatedTracks, state.queueTrackIds),
+                        currentTrack = updatedTracks.firstOrNull { it.id == state.currentTrackId }
+                            ?: updatedTracks.firstOrNull()
+                    )
+                }
+            }
+        }
     }
 
     private fun observeOutputDeviceChanges() {
@@ -331,7 +375,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     controller.addListener(playerListener)
                     if (playbackModesLoadedFromPrefs) {
                         controller.repeatMode = _uiState.value.repeatMode
-                        controller.shuffleModeEnabled = _uiState.value.shuffleEnabled
+                        controller.shuffleModeEnabled = false
                     }
                     applyPlaybackParameters(AudioEngineBus.currentConfigSnapshot)
                     com.example.util.WalkmanDiagnostics.log("SESSION", "MediaController connected (items=${controller.mediaItemCount})")
@@ -378,7 +422,6 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                                 currentTrack = track ?: it.tracks.firstOrNull(),
                                 isPlaying = controller.isPlaying,
                                 durationMs = controller.duration.coerceAtLeast(0L),
-                                shuffleEnabled = controller.shuffleModeEnabled,
                                 repeatMode = controller.repeatMode
                             )
                         }
@@ -422,6 +465,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val savedPerfMode = prefs.performanceModeFlow.first()
             val savedShuffle = prefs.shuffleEnabledFlow.first()
             val savedRepeat = prefs.repeatModeFlow.first()
+            val savedCustomPresets = prefs.customEqPresetsFlow.first()
             val savedExcludedFolders = prefs.excludedFoldersFlow.first()
             val savedMinDurationSec = prefs.minTrackDurationSecFlow.first()
             val savedPlaylists = withContext(Dispatchers.IO) { libraryRepository.getAllPlaylists() }
@@ -436,12 +480,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             com.example.util.HardwareProfile.setUserMode(savedPerfMode)
+            AudioEngineBus.shuffleEnabled = savedShuffle
             syncAppSettingsToBus(savedAppSettings)
             AudioEngineBus.setDspConfig(effectiveDsp)
             applyPlaybackParameters(effectiveDsp)
             playbackModesLoadedFromPrefs = true
             activeControllerOrNull()?.let { ctrl ->
-                ctrl.shuffleModeEnabled = savedShuffle
+                ctrl.shuffleModeEnabled = false
                 ctrl.repeatMode = savedRepeat
             }
             _uiState.update {
@@ -469,6 +514,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     minTrackDurationSec = savedMinDurationSec,
                     excludedFolders = savedExcludedFolders,
                     seekStepSeconds = savedAppSettings.seekStepSeconds,
+                    oledPureBlack = savedAppSettings.oledPureBlack,
+                    deckCassetteView = savedAppSettings.deckCassetteView,
+                    volumeLongPressSkip = savedAppSettings.volumeLongPressSkip,
+                    customEqPresets = savedCustomPresets,
                     bookmarks = savedBookmarks,
                     playStats = savedPlayStats,
                     tagOverrides = savedTagOverrides
@@ -507,11 +556,17 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                         lastPos.coerceIn(0L, (active.durationMs - 1500L).coerceAtLeast(0L))
                     } else 0L
                     _playbackPositionMs.value = pos
+                    unshuffledQueueTrackIds = patched.map { tr -> tr.id }
+                    val initialQueue = if (savedShuffle) {
+                        WalkmanShuffleEngine.generateBalancedShuffle(patched, anchorTrackId = active?.id)
+                    } else {
+                        patched
+                    }
                     _uiState.update {
                         it.copy(
                             tracks = patched,
-                            queueTrackIds = patched.map { tr -> tr.id },
-                            queueTracks = patched,
+                            queueTrackIds = initialQueue.map { tr -> tr.id },
+                            queueTracks = initialQueue,
                             currentTrackId = active?.id,
                             currentTrack = active,
                             durationMs = active?.durationMs ?: 0L,
@@ -526,19 +581,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                             replayGainDb = active.replayGainDb
                         )
                         refreshActiveTrackAssets(active)
-                        NeoPlayerWidgetProvider.updateAllWidgets(
-                            context = context,
-                            title = active.title,
-                            artist = active.artist,
-                            spec = active.techSpecSummary,
-                            isPlaying = _uiState.value.isPlaying
-                        )
+                        syncAllWidgetsAndTile(context, active, _uiState.value.isPlaying)
                     }
                     val ctrl = activeControllerOrNull()
                     if (ctrl != null && ctrl.mediaItemCount == 0) {
                         queueWindow.syncWindow(
                             controller = ctrl,
-                            tracks = patched,
+                            tracks = initialQueue,
                             startTrackId = active?.id,
                             autoPlay = pendingPlayOnConnect,
                             startPositionMs = pos
@@ -616,6 +665,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 visualizerSensitivity = defaults.visualizerSensitivity,
                 hideShortClips = defaults.hideShortClips,
                 seekStepSeconds = defaults.seekStepSeconds,
+                oledPureBlack = defaults.oledPureBlack,
+                deckCassetteView = defaults.deckCassetteView,
+                volumeLongPressSkip = defaults.volumeLongPressSkip,
                 themeMode = com.example.model.NeoThemeMode.REPLACED_EMBER,
                 statusBanner = "ALL SETTINGS RESTORED TO DEFAULT"
             )
@@ -624,6 +676,36 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             prefs.saveAppSettings(defaults)
             prefs.saveThemeMode(com.example.model.NeoThemeMode.REPLACED_EMBER)
         }
+    }
+
+    private fun syncAllWidgetsAndTile(
+        context: android.content.Context,
+        track: AudioTrack?,
+        isPlaying: Boolean
+    ) {
+        val title = track?.title ?: "WALKMAN"
+        val artist = track?.artist ?: "TAP DECK TO LOAD"
+        val spec = track?.techSpecSummary ?: "FLOAT32 DSP"
+        AudioEngineBus.lastWidgetTrackId = track?.id
+        AudioEngineBus.lastWidgetTitle = title
+        AudioEngineBus.lastWidgetArtist = artist
+        AudioEngineBus.lastWidgetIsPlaying = isPlaying
+        NeoPlayerWidgetProvider.updateAllWidgets(
+            context = context,
+            title = title,
+            artist = artist,
+            spec = spec,
+            isPlaying = isPlaying
+        )
+        WalkmanCompactWidgetProvider.updateAllWidgets(
+            context = context,
+            title = title,
+            artist = artist,
+            artworkUri = track?.artworkUri,
+            isPlaying = isPlaying,
+            isFavorite = track?.isFavorite == true
+        )
+        WalkmanQuickTileService.requestTileUpdate(context)
     }
 
     private fun syncAppSettingsToBus(settings: com.example.data.AppSettings) {
@@ -663,7 +745,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             mechanicalSfxEnabled = s.mechanicalSfxEnabled,
             floatOutputEnabled = s.floatOutputEnabled,
             usbDacDirectRateEnabled = s.usbDacDirectRateEnabled,
-            dolbyAtmosEnabled = s.dolbyAtmosEnabled
+            dolbyAtmosEnabled = s.dolbyAtmosEnabled,
+            oledPureBlack = s.oledPureBlack,
+            deckCassetteView = s.deckCassetteView,
+            volumeLongPressSkip = s.volumeLongPressSkip
         )
     }
 
@@ -691,7 +776,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 visualizerPeakHold = next.visualizerPeakHold,
                 visualizerSensitivity = next.visualizerSensitivity,
                 hideShortClips = next.hideShortClips,
-                seekStepSeconds = next.seekStepSeconds
+                seekStepSeconds = next.seekStepSeconds,
+                oledPureBlack = next.oledPureBlack,
+                deckCassetteView = next.deckCassetteView,
+                volumeLongPressSkip = next.volumeLongPressSkip
             )
         }
         viewModelScope.launch { prefs.saveAppSettings(next) }
@@ -714,6 +802,27 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleCrtScanlines() {
         updateAppSettings { it.copy(crtScanlinesEnabled = !it.crtScanlinesEnabled) }
+    }
+
+    fun toggleOledPureBlack() {
+        val next = !_uiState.value.oledPureBlack
+        updateAppSettings { it.copy(oledPureBlack = next) }
+        _uiState.update {
+            it.copy(statusBanner = if (next) "OLED PURE BLACK // #000000" else "OLED PURE BLACK // OFF")
+        }
+    }
+
+    fun toggleDeckCassetteView() {
+        WalkmanSfxEngine.switchClick()
+        updateAppSettings { it.copy(deckCassetteView = !it.deckCassetteView) }
+    }
+
+    fun toggleVolumeLongPressSkip() {
+        val next = !_uiState.value.volumeLongPressSkip
+        updateAppSettings { it.copy(volumeLongPressSkip = next) }
+        _uiState.update {
+            it.copy(statusBanner = if (next) "VOL LONG-PRESS SKIP // ENABLED" else "VOL LONG-PRESS SKIP // OFF")
+        }
     }
 
     fun toggleKeepScreenOn() {
@@ -957,16 +1066,34 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             val validExistingQueue = stateNow.queueTrackIds.filter { id -> id in newTrackIds }
-            val nextQueueIds = when {
-                validExistingQueue.isEmpty() -> merged.map { it.id }
+            if (unshuffledQueueTrackIds.isEmpty() || validExistingQueue.isEmpty()) {
+                unshuffledQueueTrackIds = merged.map { it.id }
+            } else {
+                val filteredUnshuffled = unshuffledQueueTrackIds.filter { it in newTrackIds }
+                val existingSet = filteredUnshuffled.toHashSet()
+                unshuffledQueueTrackIds = if (addedCount > 0 && filteredUnshuffled.size == previousTrackIds.size) {
+                    filteredUnshuffled + merged.map { it.id }.filter { it !in existingSet }
+                } else {
+                    filteredUnshuffled.ifEmpty { merged.map { it.id } }
+                }
+            }
+
+            val resolvedQueue = when {
+                validExistingQueue.isEmpty() -> {
+                    if (stateNow.shuffleEnabled) {
+                        WalkmanShuffleEngine.generateBalancedShuffle(merged, anchorTrackId = activeTrack?.id)
+                    } else {
+                        merged
+                    }
+                }
                 addedCount > 0 && validExistingQueue.size == previousTrackIds.size -> {
                     // Append newly discovered tracks automatically when user is playing the full library queue
-                    val appended = merged.map { it.id }.filter { it !in validExistingQueue.toSet() }
-                    validExistingQueue + appended
+                    val appendedIds = merged.map { it.id }.filter { it !in validExistingQueue.toSet() }
+                    resolveQueueTracks(merged, validExistingQueue + appendedIds)
                 }
-                else -> validExistingQueue
+                else -> resolveQueueTracks(merged, validExistingQueue)
             }
-            val resolvedQueue = resolveQueueTracks(merged, nextQueueIds)
+            val nextQueueIds = resolvedQueue.map { it.id }
 
             if (!isActivelyPlaying) {
                 _playbackPositionMs.value = restoredPos
@@ -996,13 +1123,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             if (ctrl == null || ctrl.mediaItemCount == 0) {
-                NeoPlayerWidgetProvider.updateAllWidgets(
-                    context = context,
-                    title = activeTrack?.title ?: "WALKMAN",
-                    artist = activeTrack?.artist ?: "TAP DECK TO LOAD",
-                    spec = activeTrack?.techSpecSummary ?: "FLOAT32 DSP",
-                    isPlaying = _uiState.value.isPlaying
-                )
+                syncAllWidgetsAndTile(context, activeTrack, _uiState.value.isPlaying)
             }
 
             // CRITICAL: Never reset or pause an actively playing controller during background auto-rescan!
@@ -1317,14 +1438,20 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun playTrackList(subset: List<AudioTrack>, startTrack: AudioTrack) {
         if (subset.isEmpty()) return
-        val newQueueIds = subset.map { it.id }
+        unshuffledQueueTrackIds = subset.map { it.id }
+        val activeList = if (_uiState.value.shuffleEnabled) {
+            WalkmanShuffleEngine.generateBalancedShuffle(subset, anchorTrackId = startTrack.id)
+        } else {
+            subset
+        }
+        val newQueueIds = activeList.map { it.id }
         _uiState.update {
             it.copy(
                 queueTrackIds = newQueueIds,
-                queueTracks = subset
+                queueTracks = activeList
             )
         }
-        playWithinActiveQueue(subset, startTrack, forceResync = true)
+        playWithinActiveQueue(activeList, startTrack, forceResync = true)
     }
 
     private fun playWithinActiveQueue(
@@ -1784,11 +1911,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
             prefs.restoreFromBackup(payload)
             withContext(Dispatchers.IO) { libraryRepository.restoreFromBackup(payload) }
+            AudioEngineBus.shuffleEnabled = payload.shuffleEnabled
             syncAppSettingsToBus(payload.appSettings)
             AudioEngineBus.setDspConfig(payload.dspConfig)
             applyPlaybackParameters(payload.dspConfig)
             activeControllerOrNull()?.let { ctrl ->
-                ctrl.shuffleModeEnabled = payload.shuffleEnabled
+                ctrl.shuffleModeEnabled = false
                 ctrl.repeatMode = payload.repeatMode
             }
             com.example.util.WalkmanDiagnostics.log("BACKUP", "Restored JSON (${payload.playlists.size} playlists, shuffle=${payload.shuffleEnabled}, repeat=${payload.repeatMode})")
@@ -1820,6 +1948,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     visualizerPeakHold = payload.appSettings.visualizerPeakHold,
                     visualizerSensitivity = payload.appSettings.visualizerSensitivity,
                     seekStepSeconds = payload.appSettings.seekStepSeconds,
+                    oledPureBlack = payload.appSettings.oledPureBlack,
+                    deckCassetteView = payload.appSettings.deckCassetteView,
+                    volumeLongPressSkip = payload.appSettings.volumeLongPressSkip,
                     statusBanner = "BACKUP RESTORED // ${payload.playlists.size} PLAYLISTS & DSP"
                 )
             }
@@ -1848,6 +1979,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         sleepTimer.setMinutes(
             minutes = minutes,
             onPausePlayback = { mediaController?.pause() },
+            onStatusMessage = { msg -> _uiState.update { it.copy(statusBanner = msg) } }
+        )
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimer.setEndOfTrack(
             onStatusMessage = { msg -> _uiState.update { it.copy(statusBanner = msg) } }
         )
     }
@@ -2076,10 +2213,68 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleShuffle() {
         WalkmanSfxEngine.switchClick()
-        val next = !_uiState.value.shuffleEnabled
-        _uiState.update { it.copy(shuffleEnabled = next) }
-        activeControllerOrNull()?.shuffleModeEnabled = next
-        viewModelScope.launch { prefs.saveShuffleEnabled(next) }
+        applyBalancedShuffleState(enabled = !_uiState.value.shuffleEnabled, persistToPrefs = true)
+    }
+
+    /**
+     * Applies Walkman's fixed, non-repeating balanced shuffle (Fisher-Yates + Martin Fiedler
+     * artist-spread) to the active queue while keeping Media3's native random shuffle OFF.
+     * Turning shuffle OFF restores the exact original linear queue order seamlessly.
+     */
+    private fun applyBalancedShuffleState(enabled: Boolean, persistToPrefs: Boolean) {
+        val state = _uiState.value
+        val activeId = state.currentTrackId
+        val ctrl = activeControllerOrNull()
+        val wasPlaying = ctrl?.isPlaying == true
+        val currentPosMs = ctrl?.currentPosition?.coerceAtLeast(0L) ?: _playbackPositionMs.value
+
+        AudioEngineBus.shuffleEnabled = enabled
+        ctrl?.shuffleModeEnabled = false
+
+        val nextQueue: List<AudioTrack> = if (enabled) {
+            val baseQueue = state.queueTracks.ifEmpty { state.tracks }
+            if (unshuffledQueueTrackIds.isEmpty()) {
+                unshuffledQueueTrackIds = baseQueue.map { it.id }
+            }
+            WalkmanShuffleEngine.generateBalancedShuffle(
+                tracks = baseQueue,
+                anchorTrackId = activeId
+            )
+        } else {
+            val linearIds = unshuffledQueueTrackIds.ifEmpty { state.tracks.map { it.id } }
+            val restored = resolveQueueTracks(state.tracks, linearIds)
+            if (restored.isNotEmpty()) restored else state.tracks
+        }
+
+        val nextIds = nextQueue.map { it.id }
+        _uiState.update {
+            it.copy(
+                shuffleEnabled = enabled,
+                queueTrackIds = nextIds,
+                queueTracks = nextQueue,
+                statusBanner = if (enabled) {
+                    "BALANCED SHUFFLE // ${nextQueue.size} TRACKS LOCKED"
+                } else {
+                    "LINEAR QUEUE RESTORED"
+                }
+            )
+        }
+
+        if (ctrl != null && nextQueue.isNotEmpty()) {
+            queueWindow.syncWindow(
+                controller = ctrl,
+                tracks = nextQueue,
+                startTrackId = activeId ?: nextQueue.first().id,
+                autoPlay = wasPlaying,
+                startPositionMs = currentPosMs,
+                forceReset = true
+            )
+        }
+
+        AudioEngineBus.notifyServiceSettingsChanged()
+        if (persistToPrefs) {
+            viewModelScope.launch { prefs.saveShuffleEnabled(enabled) }
+        }
     }
 
     fun cycleRepeatMode() {
@@ -2098,16 +2293,22 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     fun toggleFavorite(trackId: String) {
         viewModelScope.launch {
             prefs.toggleFavorite(trackId)
+            var updatedCurrentTrack: AudioTrack? = null
             _uiState.update { state ->
                 val updatedTracks = state.tracks.map { t ->
                     if (t.id == trackId) t.copy(isFavorite = !t.isFavorite) else t
                 }
+                val cur = updatedTracks.firstOrNull { it.id == state.currentTrackId }
+                    ?: updatedTracks.firstOrNull()
+                updatedCurrentTrack = cur
                 state.copy(
                     tracks = updatedTracks,
                     queueTracks = resolveQueueTracks(updatedTracks, state.queueTrackIds),
-                    currentTrack = updatedTracks.firstOrNull { it.id == state.currentTrackId }
-                        ?: updatedTracks.firstOrNull()
+                    currentTrack = cur
                 )
+            }
+            if (updatedCurrentTrack?.id == trackId) {
+                syncAllWidgetsAndTile(getApplication(), updatedCurrentTrack, _uiState.value.isPlaying)
             }
         }
     }
@@ -2330,6 +2531,65 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
             it.copy(softClipLimiter = !it.softClipLimiter)
         }
+    }
+
+    fun toggleNightModeDrc() {
+        WalkmanSfxEngine.switchClick()
+        val updated = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
+            it.copy(nightModeDrc = !it.nightModeDrc)
+        }
+        _uiState.update {
+            it.copy(
+                statusBanner = if (updated.nightModeDrc) {
+                    "NIGHT MODE DRC // QUIET DETAIL BOOSTED"
+                } else {
+                    "NIGHT MODE DRC // OFF"
+                }
+            )
+        }
+    }
+
+    fun saveCustomEqPreset(rawName: String) {
+        val cleanName = rawName.trim().uppercase().take(22)
+        if (cleanName.isBlank()) return
+        val cfg = AudioEngineBus.currentConfigSnapshot
+        val id = "user_${UUID.randomUUID().toString().take(8)}"
+        val newPreset = EqPreset(
+            id = id,
+            name = cleanName,
+            tag = "USR",
+            bandsDb = cfg.bandGainsDb.toList(),
+            preampDb = cfg.preampDb,
+            stereoWidth = cfg.stereoWidth,
+            tapeWarmth = cfg.tapeWarmth,
+            isCustom = true
+        )
+        val nextList = (_uiState.value.customEqPresets.filterNot { it.name.equals(cleanName, ignoreCase = true) } + newPreset).takeLast(16)
+        _uiState.update {
+            it.copy(
+                customEqPresets = nextList,
+                statusBanner = "PRESET SAVED // $cleanName"
+            )
+        }
+        dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
+            it.copy(eqPresetId = id)
+        }
+        viewModelScope.launch { prefs.saveCustomEqPresets(nextList) }
+    }
+
+    fun deleteCustomEqPreset(presetId: String) {
+        val nextList = _uiState.value.customEqPresets.filterNot { it.id == presetId }
+        _uiState.update {
+            it.copy(
+                customEqPresets = nextList,
+                statusBanner = "CUSTOM PRESET REMOVED"
+            )
+        }
+        viewModelScope.launch { prefs.saveCustomEqPresets(nextList) }
+    }
+
+    fun buildAutoEqExportText(): String {
+        return DspConfig.exportAutoEqText(AudioEngineBus.currentConfigSnapshot)
     }
 
     fun updateSpeed(speed: Float) {
@@ -2663,14 +2923,92 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 queueWindow.updateTrackMetadataInWindow(activeControllerOrNull(), finalTrack)
                 if (_uiState.value.currentTrackId == trackId) {
                     refreshActiveTrackAssets(finalTrack)
-                    NeoPlayerWidgetProvider.updateAllWidgets(
-                        context = context,
-                        title = finalTrack.title,
-                        artist = finalTrack.artist,
-                        spec = finalTrack.techSpecSummary,
-                        isPlaying = _uiState.value.isPlaying
-                    )
+                    syncAllWidgetsAndTile(context, finalTrack, _uiState.value.isPlaying)
                 }
+            }
+
+            val tracksSnapshot = _uiState.value.tracks
+            if (tracksSnapshot.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    com.example.data.TrackIndexCache.saveCachedTracks(context, tracksSnapshot)
+                }
+            }
+        }
+    }
+
+    fun applyBatchTagOverride(
+        tracks: List<AudioTrack>,
+        artist: String?,
+        album: String?,
+        genre: String?,
+        year: String?,
+        customArtworkUri: String?
+    ) {
+        if (tracks.isEmpty()) return
+        val cleanArtist = artist?.trim()?.takeIf { it.isNotBlank() }
+        val cleanAlbum = album?.trim()?.takeIf { it.isNotBlank() }
+        val cleanGenre = genre?.trim()?.takeIf { it.isNotBlank() }
+        val cleanYear = year?.filter { it.isDigit() }?.take(4)?.takeIf { it.isNotBlank() }
+        val context = getApplication<Application>()
+
+        viewModelScope.launch {
+            val sharedCoverUri: String? = if (!customArtworkUri.isNullOrBlank()) {
+                if (customArtworkUri.startsWith("file://")) {
+                    customArtworkUri
+                } else {
+                    com.example.data.TrackTagOverrideHelper.persistCustomCoverLocally(
+                        context = context,
+                        trackId = "batch_${UUID.randomUUID().toString().take(8)}",
+                        sourceUriString = customArtworkUri
+                    ) ?: customArtworkUri
+                }
+            } else null
+
+            val existingOverrides = _uiState.value.tagOverrides
+            val newOverrides = existingOverrides.toMutableMap()
+            val targetIds = tracks.mapTo(HashSet(tracks.size)) { it.id }
+
+            withContext(Dispatchers.IO) {
+                tracks.forEach { t ->
+                    val prev = existingOverrides[t.id]
+                    val merged = TrackTagOverride(
+                        trackId = t.id,
+                        title = prev?.title ?: t.title,
+                        artist = cleanArtist ?: prev?.artist ?: t.artist,
+                        album = cleanAlbum ?: prev?.album ?: t.album,
+                        customArtworkUri = sharedCoverUri ?: prev?.customArtworkUri,
+                        albumArtist = prev?.albumArtist ?: t.albumArtist,
+                        genre = cleanGenre ?: prev?.genre ?: t.genre,
+                        year = cleanYear ?: prev?.year ?: t.year,
+                        trackNumber = prev?.trackNumber ?: t.trackNumber,
+                        composer = prev?.composer ?: t.composer,
+                        comment = prev?.comment ?: t.comment
+                    )
+                    libraryRepository.saveTagOverride(merged)
+                    newOverrides[t.id] = merged
+                }
+            }
+
+            _uiState.update { state ->
+                val updatedTracks = state.tracks.map { t ->
+                    if (t.id in targetIds) applyTagOverride(t, newOverrides[t.id]) else t
+                }
+                val updatedQueue = resolveQueueTracks(updatedTracks, state.queueTrackIds)
+                val updatedCurrent = updatedTracks.firstOrNull { it.id == state.currentTrackId }
+                state.copy(
+                    tracks = updatedTracks,
+                    queueTracks = updatedQueue,
+                    currentTrack = updatedCurrent,
+                    tagOverrides = newOverrides,
+                    statusBanner = "BATCH TAGS APPLIED // ${tracks.size} TRACKS"
+                )
+            }
+
+            val updatedCurrent = _uiState.value.currentTrack
+            if (updatedCurrent != null && updatedCurrent.id in targetIds) {
+                queueWindow.updateTrackMetadataInWindow(activeControllerOrNull(), updatedCurrent)
+                refreshActiveTrackAssets(updatedCurrent)
+                syncAllWidgetsAndTile(context, updatedCurrent, _uiState.value.isPlaying)
             }
 
             val tracksSnapshot = _uiState.value.tracks

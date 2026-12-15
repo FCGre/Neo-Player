@@ -398,10 +398,12 @@ internal fun SettingsHeadsetAndSeekCard(
     resumeLastPosition: Boolean,
     pauseOnHeadsetDisconnect: Boolean,
     autoResumeOnHeadsetConnect: Boolean,
+    volumeLongPressSkip: Boolean = false,
     seekStepSeconds: Int,
     onToggleResumeLastPosition: () -> Unit,
     onTogglePauseOnDisconnect: () -> Unit,
     onToggleAutoResumeHeadset: () -> Unit,
+    onToggleVolumeLongPressSkip: () -> Unit = {},
     onSelectSeekStepSeconds: (Int) -> Unit
 ) {
     val haptics = rememberCyberHaptics()
@@ -461,6 +463,15 @@ internal fun SettingsHeadsetAndSeekCard(
                 onToggle = onToggleAutoResumeHeadset,
                 accentColor = SignalGreen,
                 testTag = "settings_auto_resume_headset_switch"
+            )
+
+            SettingsToggleRow(
+                title = "VOLUME LONG-PRESS SKIP",
+                subtitle = "Hold Vol+ / Vol- (450ms) in app to skip Next / Prev",
+                checked = volumeLongPressSkip,
+                onToggle = onToggleVolumeLongPressSkip,
+                accentColor = CyberYellow,
+                testTag = "settings_volume_long_press_skip_switch"
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -943,15 +954,19 @@ internal fun SettingsVisualizerCard(
 internal fun SettingsSleepTimerCard(
     sleepTimerRemainingMsFlow: StateFlow<Long?>,
     sleepTimerTotalMinFlow: StateFlow<Int?>,
-    onSetSleepTimer: (Int?) -> Unit
+    sleepTimerEndOfTrackFlow: StateFlow<Boolean>? = null,
+    onSetSleepTimer: (Int?) -> Unit,
+    onSetSleepEndOfTrack: () -> Unit = {}
 ) {
     val haptics = rememberCyberHaptics()
     val sleepTimerRemainingMs by sleepTimerRemainingMsFlow.collectAsStateWithLifecycle()
     val sleepTimerTotalMin by sleepTimerTotalMinFlow.collectAsStateWithLifecycle()
+    val endOfTrackArmed = sleepTimerEndOfTrackFlow?.collectAsStateWithLifecycle()?.value ?: false
+    val isActive = sleepTimerRemainingMs != null || endOfTrackArmed
 
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = if (sleepTimerRemainingMs != null) KatanaCrimson else SteelBorder
+        borderColor = if (isActive) KatanaCrimson else SteelBorder
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -966,26 +981,34 @@ internal fun SettingsSleepTimerCard(
                     Text(
                         text = "SLEEP TIMER",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (sleepTimerRemainingMs != null) KatanaCrimson else BoneWhite,
+                        color = if (isActive) KatanaCrimson else BoneWhite,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Smooth 15s gain fade-out before pause",
+                        text = if (endOfTrackArmed) {
+                            "Will pause cleanly when the active track finishes"
+                        } else {
+                            "Smooth 15s gain fade-out or End-of-Track pause"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedSteel,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                val badgeText = sleepTimerRemainingMs?.let { rem ->
-                    val s = (rem / 1000L).coerceAtLeast(0L)
-                    String.format(Locale.US, "%02d:%02d", s / 60L, s % 60L)
-                } ?: "OFF"
+                val badgeText = when {
+                    endOfTrackArmed -> "END TRK"
+                    sleepTimerRemainingMs != null -> {
+                        val s = ((sleepTimerRemainingMs ?: 0L) / 1000L).coerceAtLeast(0L)
+                        String.format(Locale.US, "%02d:%02d", s / 60L, s % 60L)
+                    }
+                    else -> "OFF"
+                }
                 CyberBadge(
                     label = badgeText,
-                    accentColor = if (sleepTimerRemainingMs != null) KatanaCrimson else MutedSteel,
-                    filled = sleepTimerRemainingMs != null
+                    accentColor = if (isActive) KatanaCrimson else MutedSteel,
+                    filled = isActive
                 )
             }
 
@@ -995,8 +1018,8 @@ internal fun SettingsSleepTimerCard(
             ) {
                 val options = listOf(null to "OFF", 15 to "15M", 30 to "30M", 45 to "45M", 60 to "60M", 90 to "90M")
                 options.forEach { (mins, label) ->
-                    val selected = (mins == null && sleepTimerRemainingMs == null) ||
-                        (mins != null && sleepTimerTotalMin == mins && sleepTimerRemainingMs != null)
+                    val selected = (mins == null && !isActive) ||
+                        (mins != null && !endOfTrackArmed && sleepTimerTotalMin == mins && sleepTimerRemainingMs != null)
                     val shape = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
                     Box(
                         modifier = Modifier
@@ -1021,6 +1044,30 @@ internal fun SettingsSleepTimerCard(
                         )
                     }
                 }
+            }
+
+            val endShape = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(endShape)
+                    .background(if (endOfTrackArmed) KatanaCrimson else PanelElevated)
+                    .border(1.dp, if (endOfTrackArmed) BoneWhite else KatanaCrimson.copy(alpha = 0.55f), endShape)
+                    .clickable {
+                        haptics.confirm()
+                        if (endOfTrackArmed) onSetSleepTimer(null) else onSetSleepEndOfTrack()
+                    }
+                    .testTag("sleep_opt_end_of_track"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (endOfTrackArmed) "✓ PAUSE AT END OF CURRENT TRACK (ARMED)" else "END OF CURRENT TRACK",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = if (endOfTrackArmed) VoidBlack else KatanaCrimson,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/compact_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_cassette_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp">
+
+    <!-- Compact Album Cover Art -->
+    <ImageView
+        android:id="@+id/compact_widget_art"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:contentDescription="@string/cd_album_art"
+        android:scaleType="centerCrop"
+        android:src="@drawable/img_walkman_cover_thumb" />
+
+    <!-- Track Title & Artist -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/compact_widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="@string/widget_default_title"
+            android:textColor="#FFF1E6"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/compact_widget_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="@string/widget_default_artist"
+            android:textColor="#B89688"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- Favorite Toggle -->
+    <ImageButton
+        android:id="@+id/compact_widget_btn_fav"
+        android:layout_width="32dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="@string/cd_favorite"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_widget_fav_off" />
+
+    <!-- Prev / Play-Pause / Next -->
+    <ImageButton
+        android:id="@+id/compact_widget_btn_prev"
+        android:layout_width="32dp"
+        android:layout_height="34dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="@string/cd_previous"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_widget_prev" />
+
+    <ImageButton
+        android:id="@+id/compact_widget_btn_play_pause"
+        android:layout_width="38dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/widget_play_btn_bg"
+        android:contentDescription="@string/cd_play"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_widget_play" />
+
+    <ImageButton
+        android:id="@+id/compact_widget_btn_next"
+        android:layout_width="32dp"
+        android:layout_height="34dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="@string/cd_next"
+        android:padding="6dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_widget_next" />
+</LinearLayout>

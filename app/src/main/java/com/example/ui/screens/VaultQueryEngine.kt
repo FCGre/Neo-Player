@@ -154,23 +154,32 @@ internal object VaultQueryEngine {
                     val stat = playStats[t.id]
                     stat == null || stat.playCount == 0
                 }
+                val recentlyAddedList = allTracks.take(40)
                 val favList = allTracks.filter { it.isFavorite }
 
                 val smartGroups = listOf(
-                    VaultGroupItem(
-                        id = "smart_hires",
-                        title = "HI-RES & LOSSLESS VAULT",
-                        subtitle = "SMART // ${hiResList.size} LOSSLESS TRACKS",
-                        tracks = hiResList,
-                        artworkUri = hiResList.firstNotNullOfOrNull { it.artworkUri },
-                        isSmart = true
-                    ),
                     VaultGroupItem(
                         id = "smart_most_played",
                         title = "MOST PLAYED ROTATION",
                         subtitle = "SMART // ${mostPlayedList.size} TOP TRACKS",
                         tracks = mostPlayedList,
                         artworkUri = mostPlayedList.firstNotNullOfOrNull { it.artworkUri },
+                        isSmart = true
+                    ),
+                    VaultGroupItem(
+                        id = "smart_recently_added",
+                        title = "RECENTLY ADDED",
+                        subtitle = "SMART // ${recentlyAddedList.size} NEWEST TRACKS",
+                        tracks = recentlyAddedList,
+                        artworkUri = recentlyAddedList.firstNotNullOfOrNull { it.artworkUri },
+                        isSmart = true
+                    ),
+                    VaultGroupItem(
+                        id = "smart_hires",
+                        title = "HI-RES & LOSSLESS VAULT",
+                        subtitle = "SMART // ${hiResList.size} LOSSLESS TRACKS",
+                        tracks = hiResList,
+                        artworkUri = hiResList.firstNotNullOfOrNull { it.artworkUri },
                         isSmart = true
                     ),
                     VaultGroupItem(
@@ -216,5 +225,98 @@ internal object VaultQueryEngine {
 
             VaultBrowseMode.TRACKS -> emptyList()
         }
+    }
+
+    @Immutable
+    data class FolderTreeLevel(
+        val currentSegments: List<String>,
+        val childFolders: List<FolderBranch>,
+        val directTracks: List<AudioTrack>,
+        val recursiveTracks: List<AudioTrack>
+    )
+
+    @Immutable
+    data class FolderBranch(
+        val name: String,
+        val fullSegments: List<String>,
+        val subfolderCount: Int,
+        val trackCount: Int,
+        val losslessCount: Int,
+        val recursiveTracks: List<AudioTrack>
+    )
+
+    /**
+     * Parses folder hierarchy segments from each track's folderName / URI path
+     * (e.g. "Music/Albums/Pink Floyd" -> ["Music", "Albums", "Pink Floyd"]).
+     */
+    fun extractFolderSegments(track: AudioTrack): List<String> {
+        val raw = track.folderName
+            .replace('\\', '/')
+            .trim()
+            .trim('/')
+        if (raw.contains('/')) {
+            val parts = raw.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.isNotEmpty()) return parts
+        }
+        val decodedUri = runCatching { android.net.Uri.decode(track.uri) }.getOrDefault(track.uri)
+        val storageIdx = decodedUri.indexOf("primary:", ignoreCase = true)
+        if (storageIdx >= 0) {
+            val rel = decodedUri.substring(storageIdx + 8).trim('/')
+            val parts = rel.split('/').filter { it.isNotBlank() }
+            if (parts.size > 1) return parts.dropLast(1)
+        }
+        return listOf(raw.ifBlank { "INTERNAL STORAGE" })
+    }
+
+    fun buildFolderTreeLevel(
+        tracks: List<AudioTrack>,
+        currentPath: List<String>
+    ): FolderTreeLevel {
+        val childBucket = LinkedHashMap<String, MutableList<Pair<AudioTrack, List<String>>>>()
+        val direct = ArrayList<AudioTrack>()
+        val recursive = ArrayList<AudioTrack>()
+
+        for (track in tracks) {
+            val segs = extractFolderSegments(track)
+            if (segs.size < currentPath.size) continue
+            var prefixMatch = true
+            for (i in currentPath.indices) {
+                if (!segs[i].equals(currentPath[i], ignoreCase = true)) {
+                    prefixMatch = false
+                    break
+                }
+            }
+            if (!prefixMatch) continue
+
+            recursive.add(track)
+            if (segs.size == currentPath.size) {
+                direct.add(track)
+            } else {
+                val childName = segs[currentPath.size]
+                childBucket.getOrPut(childName) { ArrayList() }.add(track to segs)
+            }
+        }
+
+        val branches = childBucket.entries
+            .sortedBy { it.key.lowercase() }
+            .map { (name, items) ->
+                val childTracks = items.map { it.first }
+                val subNames = items.mapNotNull { (_, s) -> s.getOrNull(currentPath.size + 1) }.distinct().size
+                FolderBranch(
+                    name = name,
+                    fullSegments = currentPath + name,
+                    subfolderCount = subNames,
+                    trackCount = childTracks.size,
+                    losslessCount = childTracks.count { it.isLossless },
+                    recursiveTracks = childTracks
+                )
+            }
+
+        return FolderTreeLevel(
+            currentSegments = currentPath,
+            childFolders = branches,
+            directTracks = direct,
+            recursiveTracks = recursive
+        )
     }
 }

@@ -45,6 +45,9 @@ class WalkmanOverlayState(
     var editingTagsTrack by mutableStateOf<AudioTrack?>(null)
         private set
 
+    var batchEditingTracks by mutableStateOf<List<AudioTrack>>(emptyList())
+        private set
+
     var pickedTagCoverUri by mutableStateOf<String?>(null)
         private set
 
@@ -75,7 +78,15 @@ class WalkmanOverlayState(
 
     fun openTagEditor(track: AudioTrack) {
         pickedTagCoverUri = null
+        batchEditingTracks = emptyList()
         editingTagsTrack = track
+    }
+
+    fun openBatchTagEditor(tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        pickedTagCoverUri = null
+        editingTagsTrack = null
+        batchEditingTracks = tracks
     }
 
     fun setPickedCoverUri(uri: String?) {
@@ -84,6 +95,11 @@ class WalkmanOverlayState(
 
     fun dismissTagEditor() {
         editingTagsTrack = null
+        pickedTagCoverUri = null
+    }
+
+    fun dismissBatchTagEditor() {
+        batchEditingTracks = emptyList()
         pickedTagCoverUri = null
     }
 

@@ -3,11 +3,15 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.app.Activity
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -17,6 +21,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -107,6 +112,7 @@ import com.example.ui.components.LyricsTerminalSheet
 import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.ReplacedTacticalNavBar
 import com.example.ui.components.TacticalNavItem
+import com.example.ui.components.BatchTagEditorDialog
 import com.example.ui.components.TagAndCoverEditorDialog
 import com.example.ui.components.cyberCutShape
 import com.example.ui.navigation.WalkmanDialog
@@ -150,6 +156,12 @@ private enum class KuroTab(
 }
 
 class MainActivity : ComponentActivity() {
+
+    private val deckViewModel: KuroDeckViewModel by viewModels()
+    private val keyHandler = Handler(Looper.getMainLooper())
+    private var pendingVolumeLongPress: Runnable? = null
+    private var volumeLongPressConsumed: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -157,7 +169,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         setContent {
-            NeoPlayerApp()
+            NeoPlayerApp(viewModel = deckViewModel)
         }
     }
 
@@ -168,8 +180,69 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        cancelPendingVolumeSkip()
         AudioEngineBus.onUiBackgrounded()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        cancelPendingVolumeSkip()
+        super.onDestroy()
+    }
+
+    private fun cancelPendingVolumeSkip() {
+        pendingVolumeLongPress?.let { keyHandler.removeCallbacks(it) }
+        pendingVolumeLongPress = null
+    }
+
+    /**
+     * Google Play-compliant hardware volume long-press track skipping (no AccessibilityService).
+     * When enabled in Settings: hold Vol+ (~450ms) to skip Next, hold Vol- to skip Previous;
+     * short presses behave normally and adjust media volume with system HUD.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val isVolKey = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+        if (isVolKey && deckViewModel.uiState.value.volumeLongPressSkip) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        cancelPendingVolumeSkip()
+                        volumeLongPressConsumed = false
+                        val runnable = Runnable {
+                            volumeLongPressConsumed = true
+                            if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                                deckViewModel.skipNext()
+                            } else {
+                                deckViewModel.skipPrevious()
+                            }
+                        }
+                        pendingVolumeLongPress = runnable
+                        keyHandler.postDelayed(runnable, 450L)
+                    }
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    cancelPendingVolumeSkip()
+                    if (!volumeLongPressConsumed) {
+                        val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+                        val dir = if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                            AudioManager.ADJUST_RAISE
+                        } else {
+                            AudioManager.ADJUST_LOWER
+                        }
+                        audioManager?.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            dir,
+                            AudioManager.FLAG_SHOW_UI
+                        )
+                    }
+                    volumeLongPressConsumed = false
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
 
@@ -385,7 +458,7 @@ private fun NeoPlayerApp(
     }
 
     val launchBackupExport = {
-        backupExportLauncher.launch("walkman_backup_v130.json")
+        backupExportLauncher.launch("walkman_backup_v140.json")
     }
 
     val launchBackupRestore = {
@@ -396,9 +469,26 @@ private fun NeoPlayerApp(
         diagnosticsExportLauncher.launch("walkman_diagnostics.txt")
     }
 
+    val shareAutoEqExport: () -> Unit = remember(appContext, viewModel) {
+        {
+            val exportText = viewModel.buildAutoEqExportText()
+            runCatching {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Walkman AutoEQ Profile")
+                    putExtra(Intent.EXTRA_TEXT, exportText)
+                }
+                appContext.startActivity(
+                    Intent.createChooser(shareIntent, "Export AutoEQ Text").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+
     KuroDeckTheme(
         themeMode = uiState.themeMode,
-        dynamicColors = uiState.dynamicPalette
+        dynamicColors = uiState.dynamicPalette,
+        oledPureBlack = uiState.oledPureBlack
     ) {
         val navLabels = KuroTab.entries.map { stringResource(it.labelRes) }
         val navItems = remember(navLabels) {
@@ -421,34 +511,39 @@ private fun NeoPlayerApp(
         val rootBackdropBrush = remember(
             dspConfig.chronosActive,
             uiState.themeMode,
+            uiState.oledPureBlack,
             KatanaCrimson,
             CyberYellow,
             NeonCyan,
             ChassisDark,
             VoidBlack
         ) {
-            val isAmoled = uiState.themeMode == com.example.model.NeoThemeMode.AMOLED_VOID
-            val isCyberpunk = uiState.themeMode == com.example.model.NeoThemeMode.CYBERPUNK
-            val topGlow = when {
-                dspConfig.chronosActive -> KatanaCrimson.copy(alpha = if (isAmoled) 0.14f else 0.24f)
-                isAmoled -> CyberYellow.copy(alpha = 0.08f)
-                isCyberpunk -> CyberYellow.copy(alpha = 0.16f)
-                else -> CyberYellow.copy(alpha = 0.18f)
-            }
-            val midGlow = when {
-                dspConfig.chronosActive -> CyberYellow.copy(alpha = 0.06f)
-                isAmoled -> VoidBlack
-                isCyberpunk -> NeonCyan.copy(alpha = 0.13f)
-                else -> NeonCyan.copy(alpha = 0.07f)
-            }
-            Brush.verticalGradient(
-                colors = listOf(
-                    topGlow,
-                    midGlow,
-                    if (isAmoled) VoidBlack else ChassisDark.copy(alpha = 0.48f),
-                    VoidBlack
+            if (uiState.oledPureBlack) {
+                Brush.verticalGradient(colors = listOf(VoidBlack, VoidBlack))
+            } else {
+                val isAmoled = uiState.themeMode == com.example.model.NeoThemeMode.AMOLED_VOID
+                val isCyberpunk = uiState.themeMode == com.example.model.NeoThemeMode.CYBERPUNK
+                val topGlow = when {
+                    dspConfig.chronosActive -> KatanaCrimson.copy(alpha = if (isAmoled) 0.14f else 0.24f)
+                    isAmoled -> CyberYellow.copy(alpha = 0.08f)
+                    isCyberpunk -> CyberYellow.copy(alpha = 0.16f)
+                    else -> CyberYellow.copy(alpha = 0.18f)
+                }
+                val midGlow = when {
+                    dspConfig.chronosActive -> CyberYellow.copy(alpha = 0.06f)
+                    isAmoled -> VoidBlack
+                    isCyberpunk -> NeonCyan.copy(alpha = 0.13f)
+                    else -> NeonCyan.copy(alpha = 0.07f)
+                }
+                Brush.verticalGradient(
+                    colors = listOf(
+                        topGlow,
+                        midGlow,
+                        if (isAmoled) VoidBlack else ChassisDark.copy(alpha = 0.48f),
+                        VoidBlack
+                    )
                 )
-            )
+            }
         }
 
         Box(
@@ -535,7 +630,9 @@ private fun NeoPlayerApp(
                                 onOpenSpeedPicker = { overlayState.openDialog(WalkmanDialog.SPEED_PITCH) },
                                 onOpenSettings = { overlayState.openOverlay(WalkmanOverlay.SETTINGS) },
                                 onEditTrackTags = { track -> overlayState.openTagEditor(track) },
+                                onBatchEditTags = { tracks -> overlayState.openBatchTagEditor(tracks) },
                                 onImportAutoEq = launchAutoEqPicker,
+                                onExportAutoEqText = shareAutoEqExport,
                                 onImportM3u8 = launchM3u8Import,
                                 onExportPlaylistM3u8 = launchM3u8Export,
                                 onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
@@ -608,7 +705,9 @@ private fun NeoPlayerApp(
                                 onOpenSpeedPicker = { overlayState.openDialog(WalkmanDialog.SPEED_PITCH) },
                                 onOpenSettings = { overlayState.openOverlay(WalkmanOverlay.SETTINGS) },
                                 onEditTrackTags = { track -> overlayState.openTagEditor(track) },
+                                onBatchEditTags = { tracks -> overlayState.openBatchTagEditor(tracks) },
                                 onImportAutoEq = launchAutoEqPicker,
+                                onExportAutoEqText = shareAutoEqExport,
                                 onImportM3u8 = launchM3u8Import,
                                 onExportPlaylistM3u8 = launchM3u8Export,
                                 onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
@@ -755,9 +854,11 @@ private fun NeoPlayerApp(
                     hapticStrength = uiState.hapticStrength,
                     mechanicalSfxEnabled = uiState.mechanicalSfxEnabled,
                     crtScanlinesEnabled = uiState.crtScanlinesEnabled,
+                    oledPureBlack = uiState.oledPureBlack,
                     keepScreenOn = uiState.keepScreenOn,
                     pauseOnHeadsetDisconnect = uiState.pauseOnHeadsetDisconnect,
                     autoResumeOnHeadsetConnect = uiState.autoResumeOnHeadsetConnect,
+                    volumeLongPressSkip = uiState.volumeLongPressSkip,
                     resumeLastPosition = uiState.resumeLastPosition,
                     hardwareOffloadEnabled = uiState.hardwareOffloadEnabled,
                     lossyHeadroomGuard = uiState.lossyHeadroomGuard,
@@ -779,10 +880,12 @@ private fun NeoPlayerApp(
                     hasStoragePermission = uiState.hasStoragePermission,
                     sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
                     sleepTimerTotalMinFlow = viewModel.sleepTimerTotalMin,
+                    sleepTimerEndOfTrackFlow = viewModel.sleepTimerEndOfTrack,
                     onSelectThemeMode = viewModel::setThemeMode,
                     onSelectHapticStrength = viewModel::setHapticStrength,
                     onToggleMechanicalSfx = viewModel::toggleMechanicalSfx,
                     onToggleCrtScanlines = viewModel::toggleCrtScanlines,
+                    onToggleOledPureBlack = viewModel::toggleOledPureBlack,
                     onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
                     onSelectPerformanceMode = viewModel::setPerformanceMode,
                     onOpenBatterySettings = openBatterySettings,
@@ -793,6 +896,7 @@ private fun NeoPlayerApp(
                     onToggleResumeLastPosition = viewModel::toggleResumeLastPosition,
                     onTogglePauseOnDisconnect = viewModel::togglePauseOnHeadsetDisconnect,
                     onToggleAutoResumeHeadset = viewModel::toggleAutoResumeOnHeadsetConnect,
+                    onToggleVolumeLongPressSkip = viewModel::toggleVolumeLongPressSkip,
                     onSelectSeekStepSeconds = viewModel::setSeekStepSeconds,
                     onToggleAutoDeviceProfiles = viewModel::toggleAutoDeviceProfiles,
                     onToggleReplayGain = viewModel::toggleReplayGain,
@@ -805,6 +909,7 @@ private fun NeoPlayerApp(
                     onToggleVisualizerPeakHold = viewModel::toggleVisualizerPeakHold,
                     onSelectVisualizerSensitivity = viewModel::setVisualizerSensitivity,
                     onSetSleepTimer = viewModel::setSleepTimerMinutes,
+                    onSetSleepEndOfTrack = viewModel::setSleepTimerEndOfTrack,
                     onToggleHideShortClips = viewModel::toggleHideShortClips,
                     onSelectMinTrackDurationSec = viewModel::setMinTrackDurationSec,
                     onToggleExcludedFolder = viewModel::toggleExcludedFolder,
@@ -874,6 +979,32 @@ private fun NeoPlayerApp(
                 )
             }
 
+            // Batch Tag & Shared Cover Art Editor Dialog (Vault Multi-Select)
+            if (overlayState.batchEditingTracks.isNotEmpty()) {
+                val batchTargets = overlayState.batchEditingTracks
+                BatchTagEditorDialog(
+                    selectedCount = batchTargets.size,
+                    pickedCoverUri = overlayState.pickedTagCoverUri,
+                    onPickCoverArt = {
+                        coverArtPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onApplyBatch = { artist, album, genre, year, artworkUri ->
+                        viewModel.applyBatchTagOverride(
+                            tracks = batchTargets,
+                            artist = artist,
+                            album = album,
+                            genre = genre,
+                            year = year,
+                            customArtworkUri = artworkUri
+                        )
+                        overlayState.dismissBatchTagEditor()
+                    },
+                    onDismiss = overlayState::dismissBatchTagEditor
+                )
+            }
+
             // Precision User-Selectable Playback Speed & Pitch Dialog
             if (overlayState.activeDialog == WalkmanDialog.SPEED_PITCH) {
                 PlaybackSpeedDialog(
@@ -891,8 +1022,13 @@ private fun NeoPlayerApp(
                 SleepTimerQuickDialog(
                     remainingMsFlow = viewModel.sleepTimerRemainingMs,
                     selectedMinFlow = viewModel.sleepTimerTotalMin,
+                    endOfTrackFlow = viewModel.sleepTimerEndOfTrack,
                     onSelectMinutes = { mins ->
                         viewModel.setSleepTimerMinutes(mins)
+                        overlayState.dismissDialog()
+                    },
+                    onSelectEndOfTrack = {
+                        viewModel.setSleepTimerEndOfTrack()
                         overlayState.dismissDialog()
                     },
                     onDismiss = overlayState::dismissDialog
@@ -906,15 +1042,22 @@ private fun NeoPlayerApp(
 private fun SleepTimerQuickDialog(
     remainingMsFlow: StateFlow<Long?>,
     selectedMinFlow: StateFlow<Int?>,
+    endOfTrackFlow: StateFlow<Boolean>,
     onSelectMinutes: (Int?) -> Unit,
+    onSelectEndOfTrack: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val remainingMs by remainingMsFlow.collectAsStateWithLifecycle()
     val selectedMin by selectedMinFlow.collectAsStateWithLifecycle()
-    val activeLabel = remainingMs?.let { rem ->
-        val s = (rem / 1000L).coerceAtLeast(0L)
-        String.format(Locale.US, "ACTIVE // %02d:%02d REMAINING", s / 60L, s % 60L)
-    } ?: "AUTO-PAUSE WITH SMOOTH 15S GAIN FADE-OUT"
+    val endOfTrack by endOfTrackFlow.collectAsStateWithLifecycle()
+    val activeLabel = when {
+        endOfTrack -> "ARMED // WILL PAUSE AFTER CURRENT TRACK"
+        remainingMs != null -> {
+            val s = ((remainingMs ?: 0L) / 1000L).coerceAtLeast(0L)
+            String.format(Locale.US, "ACTIVE // %02d:%02d REMAINING", s / 60L, s % 60L)
+        }
+        else -> "AUTO-PAUSE WITH SMOOTH 15S GAIN FADE-OUT"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -929,7 +1072,7 @@ private fun SleepTimerQuickDialog(
                 Text(
                     text = activeLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (remainingMs != null) KatanaCrimson else MutedSteel
+                    color = if (remainingMs != null || endOfTrack) KatanaCrimson else MutedSteel
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -937,7 +1080,7 @@ private fun SleepTimerQuickDialog(
                 ) {
                     val options = listOf(null to "OFF", 15 to "15M", 30 to "30M", 45 to "45M", 60 to "60M")
                     options.forEach { (mins, label) ->
-                        val active = (mins == null && remainingMs == null) ||
+                        val active = (mins == null && remainingMs == null && !endOfTrack) ||
                             (mins != null && selectedMin == mins && remainingMs != null)
                         val shape = CutCornerShape(4.dp)
                         Box(
@@ -960,6 +1103,26 @@ private fun SleepTimerQuickDialog(
                             )
                         }
                     }
+                }
+                val eotShape = CutCornerShape(4.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(eotShape)
+                        .background(if (endOfTrack) KatanaCrimson else PanelElevated)
+                        .border(1.dp, if (endOfTrack) BoneWhite else SteelBorder, eotShape)
+                        .clickable(onClick = onSelectEndOfTrack)
+                        .testTag("dialog_sleep_end_of_track"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (endOfTrack) "END OF TRACK // ARMED" else "PAUSE AT END OF CURRENT TRACK",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        color = if (endOfTrack) VoidBlack else BoneWhite,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         },
@@ -991,7 +1154,9 @@ private fun NeoTabContent(
     onOpenSpeedPicker: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditTrackTags: (AudioTrack) -> Unit,
+    onBatchEditTags: (List<AudioTrack>) -> Unit,
     onImportAutoEq: () -> Unit,
+    onExportAutoEqText: () -> Unit,
     onImportM3u8: () -> Unit,
     onExportPlaylistM3u8: (com.example.model.UserPlaylist) -> Unit,
     onAttachLrcForTrack: (AudioTrack) -> Unit,
@@ -1015,6 +1180,7 @@ private fun NeoTabContent(
                     val id = uiState.currentTrackId ?: return@remember emptyList<Long>()
                     uiState.bookmarks.filter { it.trackId == id }.map { it.positionMs }
                 }
+                val sleepEndOfTrack by viewModel.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
                 DeckScreen(
                     currentTrack = uiState.currentTrack,
                     trackIndex = activeIndex,
@@ -1031,6 +1197,8 @@ private fun NeoTabContent(
                     loopPointBMs = uiState.loopPointBMs,
                     trackBookmarkPositionsMs = activeBookmarks,
                     sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
+                    sleepTimerEndOfTrack = sleepEndOfTrack,
+                    deckCassetteView = uiState.deckCassetteView,
                     dspConfig = dspConfig,
                     telemetryFlow = telemetryFlow,
                     onPlayPause = viewModel::togglePlayPause,
@@ -1040,6 +1208,8 @@ private fun NeoTabContent(
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleCassetteView = viewModel::toggleDeckCassetteView,
+                    onStepFineVolume = viewModel::stepFineVolume,
                     onOpenSpeedPicker = onOpenSpeedPicker,
                     onEditCurrentTrackTags = onEditTrackTags,
                     onTogglePureDirect = viewModel::togglePureDirect,
@@ -1090,6 +1260,7 @@ private fun NeoTabContent(
                 onAddTracksToQueue = viewModel::addTracksToQueue,
                 onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
                 onFavoriteTracks = viewModel::favoriteTracks,
+                onBatchEditTags = onBatchEditTags,
                 onImportM3u8Click = onImportM3u8,
                 onExportPlaylistM3u8 = onExportPlaylistM3u8,
                 onAttachLrcForTrack = onAttachLrcForTrack,
@@ -1103,6 +1274,7 @@ private fun NeoTabContent(
 
             KuroTab.DSP -> DspConsoleScreen(
                 dspConfig = dspConfig,
+                customEqPresets = uiState.customEqPresets,
                 telemetryFlow = telemetryFlow,
                 isPlaying = uiState.isPlaying,
                 onChannelBalanceChange = viewModel::updateChannelBalance,
@@ -1111,15 +1283,19 @@ private fun NeoTabContent(
                 onSelectAutoEqProfile = viewModel::selectAutoEqProfile,
                 onUpdateParametricBand = viewModel::updateParametricBand,
                 onImportAutoEqClick = onImportAutoEq,
+                onExportAutoEqText = onExportAutoEqText,
                 onTogglePureDirect = viewModel::togglePureDirect,
                 onToggleEqEnabled = viewModel::toggleEqEnabled,
                 onSelectPreset = viewModel::selectPreset,
+                onSaveCustomEqPreset = viewModel::saveCustomEqPreset,
+                onDeleteCustomEqPreset = viewModel::deleteCustomEqPreset,
                 onBandGainChange = viewModel::updateEqBand,
                 onPreampChange = viewModel::updatePreamp,
                 onStereoWidthChange = viewModel::updateStereoWidth,
                 onTapeWarmthChange = viewModel::updateTapeWarmth,
                 onCrossfeedChange = viewModel::updateCrossfeed,
                 onToggleLimiter = viewModel::toggleSoftClipLimiter,
+                onToggleNightModeDrc = viewModel::toggleNightModeDrc,
                 onOpenSpeedPicker = onOpenSpeedPicker,
                 onResetSpeed = viewModel::resetPlaybackSpeed,
                 onSpeedChange = viewModel::updateSpeed,

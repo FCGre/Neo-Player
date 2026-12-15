@@ -27,6 +27,9 @@ class SleepTimerController(
     private val _selectedMinutes = MutableStateFlow<Int?>(null)
     val selectedMinutes: StateFlow<Int?> = _selectedMinutes.asStateFlow()
 
+    private val _endOfTrackArmed = MutableStateFlow(false)
+    val endOfTrackArmed: StateFlow<Boolean> = _endOfTrackArmed.asStateFlow()
+
     private var timerJob: Job? = null
 
     fun setMinutes(
@@ -36,6 +39,7 @@ class SleepTimerController(
     ) {
         timerJob?.cancel()
         AudioEngineBus.sleepFadeGain = 1.0f
+        _endOfTrackArmed.value = false
 
         if (minutes == null || minutes <= 0) {
             _remainingMs.value = null
@@ -84,8 +88,29 @@ class SleepTimerController(
         }
     }
 
+    fun setEndOfTrack(onStatusMessage: (String) -> Unit) {
+        timerJob?.cancel()
+        AudioEngineBus.sleepFadeGain = 1.0f
+        _remainingMs.value = null
+        _selectedMinutes.value = null
+        _endOfTrackArmed.value = true
+        onStatusMessage("SLEEP TIMER ARMED // PAUSE AT END OF TRACK")
+    }
+
+    fun consumeEndOfTrackTrigger(
+        onPausePlayback: () -> Unit,
+        onStatusMessage: (String) -> Unit
+    ): Boolean {
+        if (!_endOfTrackArmed.value) return false
+        _endOfTrackArmed.value = false
+        onPausePlayback()
+        onStatusMessage("SLEEP TIMER // PAUSED AT END OF TRACK")
+        return true
+    }
+
     fun clear() {
         timerJob?.cancel()
+        _endOfTrackArmed.value = false
         AudioEngineBus.sleepFadeGain = 1.0f
     }
 }

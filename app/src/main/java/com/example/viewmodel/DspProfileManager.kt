@@ -63,13 +63,13 @@ class DspProfileManager(
         val currentCfg = AudioEngineBus.currentConfigSnapshot
         if (!currentCfg.autoDeviceProfiles) return null
 
-        // Allow first-time auto-apply if a known QCY TWS connects even if already on BT at launch
-        val isInitialQcyConnect = prev == null &&
+        // Allow first-time auto-apply when a known Bluetooth TWS/headphone connects at launch
+        val isInitialAccessoryConnect = prev == null &&
             route == AudioOutputRoute.BLUETOOTH &&
-            matchedAutoEqId?.startsWith("qcy_") == true &&
+            matchedAutoEqId != null &&
             currentCfg.autoEqProfileId == "none"
 
-        if (!isInitialQcyConnect && (prev == null || prev == route)) return null
+        if (!isInitialAccessoryConnect && (prev == null || prev == route)) return null
 
         val savedProfile = prefs.loadDeviceProfile(route, currentCfg)
         if (route == AudioOutputRoute.BLUETOOTH && matchedAutoEqId != null) {
@@ -77,7 +77,7 @@ class DspProfileManager(
             val shouldAutoApplyAccessory = matchedProfile != null && (
                 savedProfile == null ||
                     savedProfile.autoEqProfileId == "none" ||
-                    isInitialQcyConnect
+                    isInitialAccessoryConnect
                 )
             if (shouldAutoApplyAccessory && matchedProfile != null) {
                 val base = savedProfile ?: currentCfg

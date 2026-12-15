@@ -68,6 +68,7 @@ object WalkmanBackupManager {
             put("fineVolumeGain", d.fineVolumeGain.toDouble())
             put("parametricEnabled", d.parametricEnabled)
             put("autoEqProfileId", d.autoEqProfileId)
+            put("nightModeDrc", d.nightModeDrc)
             put("parametricBands", JSONArray().apply {
                 d.parametricBands.forEach { b ->
                     put(JSONObject().apply {
@@ -98,6 +99,9 @@ object WalkmanBackupManager {
             put("floatOutputEnabled", s.floatOutputEnabled)
             put("usbDacDirectRateEnabled", s.usbDacDirectRateEnabled)
             put("dolbyAtmosEnabled", s.dolbyAtmosEnabled)
+            put("oledPureBlack", s.oledPureBlack)
+            put("deckCassetteView", s.deckCassetteView)
+            put("volumeLongPressSkip", s.volumeLongPressSkip)
         })
 
         root.put("favoriteIds", JSONArray(payload.favoriteIds.toList()))
@@ -206,7 +210,8 @@ object WalkmanBackupManager {
             fineVolumeGain = dspObj.optDouble("fineVolumeGain", 1.0).toFloat().coerceIn(0.05f, 1f),
             parametricEnabled = dspObj.optBoolean("parametricEnabled", false),
             autoEqProfileId = dspObj.optString("autoEqProfileId", "none"),
-            parametricBands = paraBands
+            parametricBands = paraBands,
+            nightModeDrc = dspObj.optBoolean("nightModeDrc", false)
         )
 
         val setObj = root.optJSONObject("settings") ?: JSONObject()
@@ -226,7 +231,10 @@ object WalkmanBackupManager {
             mechanicalSfxEnabled = setObj.optBoolean("mechanicalSfxEnabled", true),
             floatOutputEnabled = setObj.optBoolean("floatOutputEnabled", false),
             usbDacDirectRateEnabled = setObj.optBoolean("usbDacDirectRateEnabled", true),
-            dolbyAtmosEnabled = setObj.optBoolean("dolbyAtmosEnabled", true)
+            dolbyAtmosEnabled = setObj.optBoolean("dolbyAtmosEnabled", true),
+            oledPureBlack = setObj.optBoolean("oledPureBlack", false),
+            deckCassetteView = setObj.optBoolean("deckCassetteView", false),
+            volumeLongPressSkip = setObj.optBoolean("volumeLongPressSkip", false)
         )
 
         val favSet = readStringSet(root.optJSONArray("favoriteIds"))

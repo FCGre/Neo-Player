@@ -49,8 +49,14 @@ object TrackTagOverrideHelper {
     ): String? = withContext(Dispatchers.IO) {
         runCatching {
             val sourceUri = sourceUriString.toUri()
-            val bytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
-                ?: return@runCatching null
+            val bytes = when (sourceUri.scheme?.lowercase()) {
+                "file" -> sourceUri.path?.let { File(it) }?.takeIf { it.exists() }?.readBytes()
+                "http", "https" -> {
+                    val downloaded = OnlineMetadataFetcher.downloadCoverToLocal(context, sourceUriString, trackId)
+                    return@runCatching downloaded
+                }
+                else -> context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+            } ?: return@runCatching null
             if (bytes.isEmpty()) return@runCatching null
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

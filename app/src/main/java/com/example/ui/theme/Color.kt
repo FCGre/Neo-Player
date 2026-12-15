@@ -132,47 +132,82 @@ object NeoPalettes {
         dimSteel = Color(0xFF5C5C6E)
     )
 
-    fun resolve(mode: NeoThemeMode, extracted: ExtractedNeonColors?): NeoThemeSpec {
-        return when (mode) {
+    fun resolve(
+        mode: NeoThemeMode,
+        extracted: ExtractedNeonColors?,
+        oledPureBlack: Boolean = false
+    ): NeoThemeSpec {
+        val base = when (mode) {
             NeoThemeMode.REPLACED_EMBER -> ReplacedEmber
             NeoThemeMode.CYBERPUNK -> Cyberpunk
             NeoThemeMode.KATANA_CYAN -> KatanaCyan
             NeoThemeMode.CRT_PHOSPHOR -> CrtPhosphor
             NeoThemeMode.AMOLED_VOID -> AmoledVoid
             NeoThemeMode.DYNAMIC_COVER -> {
-                if (extracted == null) ReplacedEmber
-                else NeoThemeSpec(
-                    voidBlack = Color(
-                        red = (extracted.darkTint.red * 0.55f).coerceIn(0.02f, 0.08f),
-                        green = (extracted.darkTint.green * 0.55f).coerceIn(0.02f, 0.08f),
-                        blue = (extracted.darkTint.blue * 0.55f).coerceIn(0.02f, 0.08f)
-                    ),
-                    chassisDark = extracted.darkTint,
-                    panelSlate = Color(
-                        red = (extracted.darkTint.red * 1.45f + 0.03f).coerceAtMost(0.20f),
-                        green = (extracted.darkTint.green * 1.45f + 0.03f).coerceAtMost(0.20f),
-                        blue = (extracted.darkTint.blue * 1.45f + 0.03f).coerceAtMost(0.20f)
-                    ),
-                    panelElevated = Color(
-                        red = (extracted.darkTint.red * 2.0f + 0.05f).coerceAtMost(0.26f),
-                        green = (extracted.darkTint.green * 2.0f + 0.05f).coerceAtMost(0.26f),
-                        blue = (extracted.darkTint.blue * 2.0f + 0.05f).coerceAtMost(0.26f)
-                    ),
-                    steelBorder = extracted.primary.copy(alpha = 0.38f),
-                    steelBorderBright = extracted.primary.copy(alpha = 0.62f),
-                    cyberYellow = extracted.primary,
-                    cyberYellowDim = extracted.primary.copy(alpha = 0.45f),
-                    neonCyan = extracted.secondary,
-                    neonCyanDim = extracted.secondary.copy(alpha = 0.45f),
-                    katanaCrimson = extracted.accent,
-                    katanaCrimsonDim = extracted.accent.copy(alpha = 0.45f),
-                    phosphorAmber = extracted.secondary,
-                    signalGreen = extracted.primary,
-                    boneWhite = Color(0xFFF6F2EE),
-                    mutedSteel = Color(0xFFB3A9A4),
-                    dimSteel = Color(0xFF706864)
-                )
+                when {
+                    extracted == null -> ReplacedEmber
+                    extracted.isMonochrome -> NeoThemeSpec(
+                        voidBlack = Color(0xFF060608),
+                        chassisDark = extracted.darkTint,
+                        panelSlate = Color(0xFF131519),
+                        panelElevated = Color(0xFF1D2026),
+                        steelBorder = Color(0xFF3E444E),
+                        steelBorderBright = Color(0xFF6B7380),
+                        cyberYellow = extracted.primary,
+                        cyberYellowDim = Color(0xFF4A4F57),
+                        neonCyan = extracted.secondary,
+                        neonCyanDim = Color(0xFF3A4048),
+                        katanaCrimson = Color(0xFFE8ECF2),
+                        katanaCrimsonDim = Color(0xFF4B515B),
+                        phosphorAmber = Color(0xFFD4DBE3),
+                        signalGreen = Color(0xFFFFFFFF),
+                        boneWhite = Color(0xFFFAFAFC),
+                        mutedSteel = Color(0xFF9EA6B2),
+                        dimSteel = Color(0xFF636A75)
+                    )
+                    else -> NeoThemeSpec(
+                        voidBlack = Color(
+                            red = (extracted.darkTint.red * 0.55f).coerceIn(0.02f, 0.08f),
+                            green = (extracted.darkTint.green * 0.55f).coerceIn(0.02f, 0.08f),
+                            blue = (extracted.darkTint.blue * 0.55f).coerceIn(0.02f, 0.08f)
+                        ),
+                        chassisDark = extracted.darkTint,
+                        panelSlate = Color(
+                            red = (extracted.darkTint.red * 1.45f + 0.03f).coerceAtMost(0.20f),
+                            green = (extracted.darkTint.green * 1.45f + 0.03f).coerceAtMost(0.20f),
+                            blue = (extracted.darkTint.blue * 1.45f + 0.03f).coerceAtMost(0.20f)
+                        ),
+                        panelElevated = Color(
+                            red = (extracted.darkTint.red * 2.0f + 0.05f).coerceAtMost(0.26f),
+                            green = (extracted.darkTint.green * 2.0f + 0.05f).coerceAtMost(0.26f),
+                            blue = (extracted.darkTint.blue * 2.0f + 0.05f).coerceAtMost(0.26f)
+                        ),
+                        steelBorder = extracted.primary.copy(alpha = 0.38f),
+                        steelBorderBright = extracted.primary.copy(alpha = 0.62f),
+                        cyberYellow = extracted.primary,
+                        cyberYellowDim = extracted.primary.copy(alpha = 0.45f),
+                        neonCyan = extracted.secondary,
+                        neonCyanDim = extracted.secondary.copy(alpha = 0.45f),
+                        katanaCrimson = extracted.accent,
+                        katanaCrimsonDim = extracted.accent.copy(alpha = 0.45f),
+                        phosphorAmber = extracted.secondary,
+                        signalGreen = extracted.primary,
+                        boneWhite = Color(0xFFF6F2EE),
+                        mutedSteel = Color(0xFFB3A9A4),
+                        dimSteel = Color(0xFF706864)
+                    )
+                }
             }
+        }
+        return if (oledPureBlack) {
+            base.copy(
+                voidBlack = Color(0xFF000000),
+                chassisDark = Color(0xFF000000),
+                panelSlate = Color(0xFF070709),
+                panelElevated = Color(0xFF101014)
+            )
+        } else {
+            base
         }
     }
 }

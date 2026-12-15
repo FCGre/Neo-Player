@@ -17,8 +17,8 @@ android {
     minSdk = 24
     targetSdk = 37
     // Semantic Versioning: MAJOR.MINOR.PATCH -> versionCode = MAJOR * 10000 + MINOR * 100 + PATCH
-    versionCode = 10300
-    versionName = "1.3.0"
+    versionCode = 10400
+    versionName = "1.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

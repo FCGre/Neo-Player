@@ -10,7 +10,8 @@ data class EqPreset(
     val bandsDb: List<Float>,
     val preampDb: Float = 0f,
     val stereoWidth: Float = 1.0f,
-    val tapeWarmth: Float = 0.0f
+    val tapeWarmth: Float = 0.0f,
+    val isCustom: Boolean = false
 )
 
 @Immutable
@@ -55,7 +56,8 @@ data class DspConfig(
     val fineVolumeGain: Float = 1.0f,        // 0.05..1.00 (1% fine-step night volume control)
     val parametricEnabled: Boolean = false,
     val autoEqProfileId: String = "none",
-    val parametricBands: List<ParametricBand> = DEFAULT_PARAMETRIC_BANDS
+    val parametricBands: List<ParametricBand> = DEFAULT_PARAMETRIC_BANDS,
+    val nightModeDrc: Boolean = false
 ) {
     companion object {
         val EQ_FREQUENCIES_HZ = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
@@ -145,6 +147,32 @@ data class DspConfig(
                 )
             ),
             AutoEqProfile(
+                id = "sony_wf1000xm5",
+                name = "SONY WF-1000XM5",
+                category = "TWS ANC",
+                preampDb = -2.0f,
+                bands = listOf(
+                    ParametricBand(52f, 1.4f, 0.85f),
+                    ParametricBand(175f, -2.8f, 1.10f),
+                    ParametricBand(1700f, 1.8f, 1.45f),
+                    ParametricBand(3400f, 2.4f, 1.85f),
+                    ParametricBand(9600f, 1.9f, 1.35f)
+                )
+            ),
+            AutoEqProfile(
+                id = "galaxy_buds3_pro",
+                name = "GALAXY BUDS3 PRO",
+                category = "TWS",
+                preampDb = -1.8f,
+                bands = listOf(
+                    ParametricBand(46f, 1.2f, 0.85f),
+                    ParametricBand(195f, -1.9f, 1.15f),
+                    ParametricBand(2100f, 1.5f, 1.50f),
+                    ParametricBand(5400f, -2.6f, 2.50f),
+                    ParametricBand(11200f, 1.6f, 1.20f)
+                )
+            ),
+            AutoEqProfile(
                 id = "galaxy_buds2_pro",
                 name = "GALAXY BUDS2 PRO",
                 category = "TWS",
@@ -155,6 +183,19 @@ data class DspConfig(
                     ParametricBand(1800f, 1.2f, 1.6f),
                     ParametricBand(4800f, -2.4f, 2.4f),
                     ParametricBand(8200f, -3.0f, 2.8f)
+                )
+            ),
+            AutoEqProfile(
+                id = "redmi_buds_pro",
+                name = "REDMI BUDS 5/6 PRO",
+                category = "TWS",
+                preampDb = -2.2f,
+                bands = listOf(
+                    ParametricBand(45f, 1.5f, 0.85f),
+                    ParametricBand(155f, -3.2f, 1.05f),
+                    ParametricBand(2300f, 2.3f, 1.40f),
+                    ParametricBand(6000f, -2.5f, 2.40f),
+                    ParametricBand(12000f, 2.0f, 1.15f)
                 )
             ),
             AutoEqProfile(
@@ -227,11 +268,56 @@ data class DspConfig(
                 norm.contains("qcy") && norm.contains("t13") -> "qcy_t13_anc"
                 norm.contains("qcy") && (norm.contains("melobuds") || norm.contains("melo") || norm.contains("ht05") || norm.contains("ht07") || norm.contains("ht08")) -> "qcy_melobuds"
                 norm.contains("qcy") -> "qcy_t13_pro"
+                norm.contains("buds3 pro") || norm.contains("buds 3 pro") -> "galaxy_buds3_pro"
                 norm.contains("buds2 pro") || norm.contains("buds 2 pro") -> "galaxy_buds2_pro"
+                norm.contains("redmi buds") || norm.contains("xiaomi buds") -> "redmi_buds_pro"
+                norm.contains("wf 1000xm5") || norm.contains("wf1000xm5") -> "sony_wf1000xm5"
                 norm.contains("airpods pro") -> "airpods_pro_2"
                 norm.contains("xm5") -> "sony_xm5"
                 else -> null
             }
+        }
+
+        /**
+         * Exports the current Walkman EQ / Parametric configuration as a portable AutoEQ /
+         * EqualizerAPO `.txt` profile string ready to share or re-import.
+         */
+        fun exportAutoEqText(config: DspConfig, profileName: String = "Walkman Custom"): String {
+            val sb = StringBuilder()
+            sb.appendLine("# Walkman DSP Profile: $profileName")
+            sb.appendLine(String.format(java.util.Locale.US, "Preamp: %.1f dB", config.preampDb))
+            if (config.parametricEnabled && config.parametricBands.any { it.enabled && kotlin.math.abs(it.gainDb) > 0.05f }) {
+                config.parametricBands.forEachIndexed { idx, b ->
+                    val state = if (b.enabled) "ON" else "OFF"
+                    sb.appendLine(
+                        String.format(
+                            java.util.Locale.US,
+                            "Filter %d: %s PK Fc %.0f Hz Gain %+.1f dB Q %.2f",
+                            idx + 1,
+                            state,
+                            b.freqHz,
+                            b.gainDb,
+                            b.q
+                        )
+                    )
+                }
+            } else {
+                config.bandGainsDb.forEachIndexed { idx, gain ->
+                    val fc = EQ_FREQUENCIES_HZ.getOrElse(idx) { 1000 }
+                    val state = if (config.eqEnabled && kotlin.math.abs(gain) > 0.05f) "ON" else "OFF"
+                    sb.appendLine(
+                        String.format(
+                            java.util.Locale.US,
+                            "Filter %d: %s PK Fc %d Hz Gain %+.1f dB Q 1.41",
+                            idx + 1,
+                            state,
+                            fc,
+                            gain
+                        )
+                    )
+                }
+            }
+            return sb.toString().trimEnd()
         }
 
         /**

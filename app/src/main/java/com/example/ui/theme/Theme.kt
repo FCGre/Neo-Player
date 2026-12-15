@@ -22,9 +22,10 @@ private val KuroDeckShapes = Shapes(
 fun KuroDeckTheme(
     themeMode: NeoThemeMode = NeoThemeMode.REPLACED_EMBER,
     dynamicColors: ExtractedNeonColors? = null,
+    oledPureBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val target = NeoPalettes.resolve(themeMode, dynamicColors)
+    val target = NeoPalettes.resolve(themeMode, dynamicColors, oledPureBlack)
     val animSpec = tween<androidx.compose.ui.graphics.Color>(durationMillis = 420)
 
     val voidBlack = animateColorAsState(target.voidBlack, animSpec, label = "tVoid").value

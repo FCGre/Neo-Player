@@ -148,6 +148,10 @@ class CyberDspAudioProcessor(
     private var prevLimiterInL = 0f
     private var prevLimiterInR = 0f
 
+    // Night Mode Dynamic Range Compressor (DRC) state: smooth RMS follower + upward/downward gain
+    private var drcEnvSq = 0.0005f
+    private var drcGain = 1.0f
+
     // Exact rational phase accumulator for drift-free windowed sinc / Hermite sample-rate alignment
     private var resamplePhaseNum: Long = 0L
     private var resampleInStep: Long = 1L
@@ -438,6 +442,9 @@ class CyberDspAudioProcessor(
         val targetFineVol = config.fineVolumeGain.coerceIn(0.05f, 1f)
         val crossfeed = if (bypass) 0f else config.crossfeedAmount.coerceIn(0f, 1f)
         val limiter = !bypass && config.softClipLimiter
+        val nightDrc = !bypass && config.nightModeDrc
+        val drcAttack = (1.0 - exp(-1.0 / (0.016 * outputSampleRate))).toFloat().coerceIn(0.0005f, 0.08f)
+        val drcRelease = (1.0 - exp(-1.0 / (0.095 * outputSampleRate))).toFloat().coerceIn(0.0001f, 0.03f)
         val replayGainOn = !bypass && config.replayGainEnabled
         val explicitRgDb = AudioEngineBus.activeTrackReplayGainDb
         val targetSleepFade = AudioEngineBus.sleepFadeGain.coerceIn(0f, 1f)
@@ -584,6 +591,30 @@ class CyberDspAudioProcessor(
                     val invMix = 1f - mix
                     l = l * invMix + satL * mix
                     r = r * invMix + satR * mix
+                }
+
+                if (nightDrc) {
+                    // Night Mode Dynamic Range Compressor (DRC):
+                    // Smoothly lifts quiet whispers (+4.5 dB max) and tames sudden loud transients (-14 dBFS, 3.2:1)
+                    val instSq = 0.5f * (l * l + r * r)
+                    val coeff = if (instSq > drcEnvSq) drcAttack else drcRelease
+                    drcEnvSq += (instSq - drcEnvSq) * coeff
+                    val rms = kotlin.math.sqrt(drcEnvSq.coerceAtLeast(1e-7f))
+                    val rmsDb = (20.0 * log10(rms.toDouble())).toFloat()
+                    val targetGainDb = when {
+                        rmsDb > -14f -> -((rmsDb + 14f) * (1f - 1f / 3.2f))
+                        rmsDb in -54f..-26f -> ((-26f - rmsDb) * 0.24f).coerceIn(0f, 4.5f)
+                        else -> 0f
+                    }
+                    val targetDrcGain = 10.0.pow(targetGainDb / 20.0).toFloat().coerceIn(0.35f, 1.68f)
+                    val gStep = if (targetDrcGain < drcGain) drcAttack else drcRelease
+                    drcGain += (targetDrcGain - drcGain) * gStep
+                    l *= drcGain
+                    r *= drcGain
+                } else if (abs(drcGain - 1f) > 0.001f) {
+                    drcGain += (1f - drcGain) * 0.005f
+                    l *= drcGain
+                    r *= drcGain
                 }
 
                 if (limiter) {
@@ -1038,6 +1069,7 @@ class CyberDspAudioProcessor(
                 config.pureDirectBypass && outputFloat -> "DIRECT FLOAT32"
                 config.pureDirectBypass -> "PURE DIRECT"
                 abs(config.playbackSpeed - 1.0f) > 0.01f -> String.format(java.util.Locale.US, "SPEED %.2fX", config.playbackSpeed)
+                config.nightModeDrc -> "NIGHT DRC + F32"
                 config.parametricEnabled -> "AUTOEQ + F32"
                 config.replayGainEnabled -> "FLOAT32 + RG"
                 outputFloat -> "HI-RES FLOAT32"
@@ -1300,6 +1332,8 @@ class CyberDspAudioProcessor(
         crossfeedLpL = 0f
         crossfeedLpR = 0f
         limiterGain = 1f
+        drcEnvSq = 0.0005f
+        drcGain = 1f
         lastLivePublishNs = 0L
         lastFlowPublishNs = 0L
         flushFadeTotal = (outputSampleRate * 0.004).roundToInt().coerceIn(32, 384)

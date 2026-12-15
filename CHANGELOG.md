@@ -4,6 +4,35 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
+## [1.4.0] - 2026-12-15
+
+### Added
+- **Balanced Non-Repeating Fixed Shuffle Engine (`WalkmanShuffleEngine`):**
+  - Replaced random per-skip shuffling with a deterministic, fixed-order shuffled queue combining **Fisher-Yates** unbiased shuffling and **Martin Fiedler's artist-spread algorithm** (the classic Spotify balanced shuffle model).
+  - Guarantees every track in the active queue plays **exactly once with zero repeats**, pins the currently playing track at index `0`, spaces out consecutive songs by the same artist, syncs cleanly with the Queue view & notification shade, and restores the exact original linear queue when turned off.
+- **Monochrome B&W Noir Auto-Theme & Enhanced Multi-Cover Palette Engine:**
+  - Upgraded `DynamicPaletteExtractor` to a 24-hue-bucket, center-weighted analyzer with automatic **Monochrome B&W Noir** detection (`isMonochrome`) for grayscale/black-and-white album art, delivering crisp alabaster white, cool platinum silver, and deep obsidian tones with high legibility across all cover styles.
+- **Online Track Metadata & Cover Art Auto-Fetch (`OnlineMetadataFetcher`):**
+  - Added one-tap **AUTO-FETCH ONLINE** inside the Track Tag & Cover Editor using the iTunes Search API with automatic MusicBrainz + Cover Art Archive fallback to find and apply track title, artist, album, genre, release year, and high-resolution cover art (saved locally to app storage).
+- **Batch Tag & Shared Cover Editor (`BatchTagEditorDialog`):**
+  - Added a `TAGS` action to the Vault multi-select toolbar to update Artist, Album, Genre, Year, and shared Cover Art across multiple selected tracks in one step.
+- **Custom Named EQ Presets, AutoEQ Text Export & Night Mode DRC:**
+  - Save, recall, and delete custom named 10-band EQ presets in DSP Core, export active Parametric AutoEQ settings as shareable `.txt`, and enable **Night Mode // DRC** (gentle 32-bit float RMS dynamic range compression for late-night low-volume listening).
+- **Expanded TWS AutoEQ Profiles & Bluetooth Auto-Detection:**
+  - Added calibrated 5-band Parametric AutoEQ profiles with automatic Bluetooth detection for **Samsung Galaxy Buds3 Pro**, **Xiaomi Redmi Buds 5 / 6 Pro**, and **Sony WF-1000XM5** alongside existing QCY & reference IEM targets.
+- **Retro Cassette Deck View & Deck Cover Gestures:**
+  - Added an on-cover `TAPE` / `ART` toggle on the main Deck to switch between Album Art and a live spinning dual-reel retro Cassette Deck, plus cover swipe (Next/Prev), double-tap seek (±step), and vertical fine-volume swipe (`±5%`) with a live floating HUD pill.
+- **Cyber Lyrics Card Sharing (`LyricsCardRenderer`):**
+  - Select 1–4 lines directly inside the Synced Lyrics Terminal to render and share a styled `1080×1350` PNG Cyber Lyrics Card via Android's share sheet (`FileProvider`).
+- **Vault Smart Playlists & Hierarchical Folder Tree Browser:**
+  - Added **Recently Added** smart playlist (`RECENTLY ADDED`) alongside Most Played, Lossless/Hi-Res, Recently Played, Forgotten Gems, and Favorites, plus a **FLAT LIST / FOLDER TREE** toggle with nested folder drill-down and interactive breadcrumb navigation.
+- **Android System Integrations & Comfort Features:**
+  - **OLED Pure Black Mode (`#000000`)** toggle in Settings for zero-glow OLED displays.
+  - **Sleep Timer — End of Current Track** mode (`END OF TRACK`) in both the Deck quick dialog and Settings.
+  - **Quick Settings Tile (`WalkmanQuickTileService`)** for one-tap Play/Pause directly from the Android notification shade.
+  - **Compact 4×1 Home Screen Widget (`WalkmanCompactWidgetProvider`)** featuring album cover artwork, one-tap Favorite toggle, and transport controls.
+  - **Volume Button Long-Press Track Skip** (Google Play-compliant via `MainActivity.dispatchKeyEvent`, zero Accessibility permissions): hold Vol+ for Next and Vol- for Previous while short taps adjust volume normally.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added

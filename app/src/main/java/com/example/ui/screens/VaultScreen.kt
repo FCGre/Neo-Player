@@ -139,6 +139,7 @@ fun VaultScreen(
     onAddTracksToQueue: (List<AudioTrack>) -> Unit = {},
     onAddTracksToPlaylist: (String, List<String>) -> Unit = { _, _ -> },
     onFavoriteTracks: (List<String>) -> Unit = {},
+    onBatchEditTags: (List<AudioTrack>) -> Unit = {},
     onImportM3u8Click: () -> Unit = {},
     onExportPlaylistM3u8: (UserPlaylist) -> Unit = {},
     onAttachLrcForTrack: (AudioTrack) -> Unit,
@@ -156,6 +157,8 @@ fun VaultScreen(
     var activeSort by remember { mutableStateOf(VaultSort.RECENT) }
     var browseMode by remember { mutableStateOf(VaultBrowseMode.TRACKS) }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
+    var folderTreeMode by remember { mutableStateOf(false) }
+    var folderTreePath by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var multiSelectMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -169,6 +172,10 @@ fun VaultScreen(
     BackHandler(enabled = multiSelectMode) {
         multiSelectMode = false
         selectedTrackIds = emptySet()
+    }
+
+    BackHandler(enabled = !multiSelectMode && browseMode == VaultBrowseMode.FOLDERS && folderTreeMode && folderTreePath.isNotEmpty()) {
+        folderTreePath = folderTreePath.dropLast(1)
     }
 
     BackHandler(enabled = !multiSelectMode && selectedGroupKey != null) {
@@ -698,6 +705,16 @@ fun VaultScreen(
                             showBatchPlaylistPicker = true
                         }
                         VaultBatchMiniChip(
+                            label = "TAGS",
+                            accent = NeonCyan,
+                            enabled = selCount > 0,
+                            tag = "vault_batch_edit_tags"
+                        ) {
+                            onBatchEditTags(selectedTrackObjs)
+                            multiSelectMode = false
+                            selectedTrackIds = emptySet()
+                        }
+                        VaultBatchMiniChip(
                             label = "FAV",
                             accent = KatanaCrimson,
                             enabled = selCount > 0,
@@ -895,6 +912,184 @@ fun VaultScreen(
                 }
             } else {
                 // Grouped List View (Albums / Artists / Folders / Playlists)
+                if (browseMode == VaultBrowseMode.FOLDERS) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VaultSecondaryFilterChip(
+                            label = "FLAT LIST",
+                            selected = !folderTreeMode,
+                            onClick = { folderTreeMode = false },
+                            tag = "vault_folder_mode_flat"
+                        )
+                        VaultSecondaryFilterChip(
+                            label = "FOLDER TREE",
+                            selected = folderTreeMode,
+                            onClick = { folderTreeMode = true },
+                            tag = "vault_folder_mode_tree"
+                        )
+                    }
+                }
+
+                if (browseMode == VaultBrowseMode.FOLDERS && folderTreeMode) {
+                    val treeLevel = remember(filteredTracks, folderTreePath) {
+                        VaultQueryEngine.buildFolderTreeLevel(filteredTracks, folderTreePath)
+                    }
+                    // Breadcrumb Navigation + Play Folder Button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (folderTreePath.isNotEmpty()) {
+                            IconButton(
+                                onClick = { folderTreePath = folderTreePath.dropLast(1) },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CutCornerShape(5.dp))
+                                    .background(PanelElevated)
+                                    .border(1.dp, SteelBorder, CutCornerShape(5.dp))
+                                    .testTag("vault_tree_up_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Parent Folder",
+                                    tint = CyberYellow,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "STORAGE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (folderTreePath.isEmpty()) CyberYellow else NeonCyan,
+                                modifier = Modifier
+                                    .clickable { folderTreePath = emptyList() }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                            folderTreePath.forEachIndexed { idx, seg ->
+                                Text(text = "/", style = MaterialTheme.typography.labelSmall, color = MutedSteel)
+                                Text(
+                                    text = seg.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (idx == folderTreePath.lastIndex) CyberYellow else NeonCyan,
+                                    modifier = Modifier
+                                        .clickable { folderTreePath = folderTreePath.take(idx + 1) }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (treeLevel.recursiveTracks.isNotEmpty()) {
+                            CyberTacticalButton(
+                                onClick = {
+                                    onSelectTrackFromSubset(treeLevel.recursiveTracks, treeLevel.recursiveTracks.first())
+                                },
+                                modifier = Modifier.height(34.dp),
+                                containerColor = CyberYellow,
+                                borderColor = BoneWhite,
+                                cutSize = 5.dp,
+                                testTag = "vault_tree_play_all"
+                            ) {
+                                Text(
+                                    text = "PLAY (${treeLevel.recursiveTracks.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VoidBlack,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (treeLevel.childFolders.isEmpty() && treeLevel.directTracks.isEmpty()) {
+                        VaultEmptyState(hasStoragePermission = hasStoragePermission)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(treeLevel.childFolders, key = { "tree_dir_${it.fullSegments.joinToString("/")}" }) { branch ->
+                                CyberPanel(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { folderTreePath = branch.fullSegments }
+                                        .testTag("vault_tree_branch_${branch.name}"),
+                                    borderColor = NeonCyan.copy(alpha = 0.55f),
+                                    cutSize = 7.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Folder,
+                                            contentDescription = null,
+                                            tint = CyberYellow,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            CyberMarqueeText(
+                                                text = branch.name.uppercase(),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = BoneWhite
+                                            )
+                                            val subLabel = if (branch.subfolderCount > 0) {
+                                                "${branch.subfolderCount} SUBFOLDER(S) // ${branch.trackCount} TRK"
+                                            } else {
+                                                "${branch.trackCount} FILES // ${branch.losslessCount} LOSSLESS"
+                                            }
+                                            Text(
+                                                text = subLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NeonCyan,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (branch.recursiveTracks.isNotEmpty()) {
+                                                    onSelectTrackFromSubset(branch.recursiveTracks, branch.recursiveTracks.first())
+                                                }
+                                            },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = "Play Folder",
+                                                tint = CyberYellow
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            items(treeLevel.directTracks, key = { "tree_trk_${it.id}" }) { track ->
+                                val isCurrent = track.id == currentTrackId
+                                VaultTrackCard(
+                                    track = track,
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    compactWidth = compactWidth,
+                                    onClick = { onSelectTrackFromSubset(treeLevel.directTracks, track) },
+                                    onToggleFavorite = { onToggleFavorite(track.id) },
+                                    onOpenActions = { actionMenuTrack = track },
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                        }
+                    }
+                } else {
                 if (browseMode == VaultBrowseMode.PLAYLISTS) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1107,6 +1302,7 @@ fun VaultScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

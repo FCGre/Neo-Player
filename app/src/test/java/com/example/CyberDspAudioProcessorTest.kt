@@ -685,8 +685,164 @@ class CyberDspAudioProcessorTest {
             AudioEngineBus.setDspConfig(DspConfig())
         }
     }
+
+    @Test
+    fun balancedShuffleProducesFixedDuplicateFreeArtistSpreadSequence() {
+        val tracks = buildList {
+            repeat(6) { idx ->
+                add(
+                    com.example.model.AudioTrack(
+                        id = "a_$idx",
+                        uri = "content://track/a_$idx",
+                        title = "Track A$idx",
+                        artist = "Artist Alpha",
+                        album = "Alpha Album",
+                        durationMs = 180_000L,
+                        formatLabel = "FLAC",
+                        sampleRateHz = 48000,
+                        bitDepth = 24,
+                        bitrateKbps = 1411,
+                        isLossless = true
+                    )
+                )
+            }
+            repeat(6) { idx ->
+                add(
+                    com.example.model.AudioTrack(
+                        id = "b_$idx",
+                        uri = "content://track/b_$idx",
+                        title = "Track B$idx",
+                        artist = "Artist Beta",
+                        album = "Beta Album",
+                        durationMs = 180_000L,
+                        formatLabel = "FLAC",
+                        sampleRateHz = 48000,
+                        bitDepth = 24,
+                        bitrateKbps = 1411,
+                        isLossless = true
+                    )
+                )
+            }
+            repeat(6) { idx ->
+                add(
+                    com.example.model.AudioTrack(
+                        id = "c_$idx",
+                        uri = "content://track/c_$idx",
+                        title = "Track C$idx",
+                        artist = "Artist Gamma",
+                        album = "Gamma Album",
+                        durationMs = 180_000L,
+                        formatLabel = "MP3",
+                        sampleRateHz = 44100,
+                        bitDepth = 16,
+                        bitrateKbps = 320,
+                        isLossless = false
+                    )
+                )
+            }
+        }
+
+        val anchor = "b_3"
+        val shuffled = com.example.viewmodel.WalkmanShuffleEngine.generateBalancedShuffle(
+            tracks = tracks,
+            anchorTrackId = anchor,
+            random = kotlin.random.Random(42)
+        )
+
+        // Exact size, zero duplicates, exact same track set, anchor pinned at index 0
+        assertEquals(tracks.size, shuffled.size)
+        assertEquals(tracks.size, shuffled.map { it.id }.toSet().size)
+        assertEquals(tracks.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
+        assertEquals(anchor, shuffled.first().id)
+
+        // Verify artist spread prevents adjacent duplicates from the same artist (max 1 adjacency allowed by jitter)
+        var consecutiveSameArtist = 0
+        for (i in 1 until shuffled.size) {
+            if (shuffled[i].artist == shuffled[i - 1].artist) consecutiveSameArtist++
+        }
+        assertTrue(
+            "Balanced shuffle should spread identical artists cleanly, found $consecutiveSameArtist adjacent pairs",
+            consecutiveSameArtist <= 1
+        )
+    }
+
+    @Test
+    fun monochromeCoverDetectionAutoEqExportRoundTripAndNightDrcWorkCleanly() {
+        // 1. Monochrome B&W Noir cover art detection vs vibrant color cover
+        val bwPixels = IntArray(400) { idx ->
+            val luma = if (idx % 3 == 0) 230 else if (idx % 3 == 1) 42 else 128
+            (0xFF shl 24) or (luma shl 16) or (luma shl 8) or luma
+        }
+        val bwPalette = com.example.ui.theme.DynamicPaletteExtractor.extractFromPixels(bwPixels, 20, 20)
+        assertTrue("Grayscale pixels must be detected as monochrome B&W Noir", bwPalette.isMonochrome)
+
+        val neonPixels = IntArray(400) { idx ->
+            if (idx % 2 == 0) 0xFF00E5FF.toInt() else 0xFFFF2A85.toInt()
+        }
+        val colorPalette = com.example.ui.theme.DynamicPaletteExtractor.extractFromPixels(neonPixels, 20, 20)
+        assertFalse("Vibrant neon cover must not be flagged monochrome", colorPalette.isMonochrome)
+
+        // 2. Expanded TWS AutoEQ Bluetooth auto-detection
+        assertEquals("galaxy_buds3_pro", DspConfig.matchAccessoryAutoEqId("Galaxy Buds3 Pro"))
+        assertEquals("redmi_buds_pro", DspConfig.matchAccessoryAutoEqId("Redmi Buds 6 Pro"))
+        assertEquals("sony_wf1000xm5", DspConfig.matchAccessoryAutoEqId("WF-1000XM5"))
+        assertEquals("qcy_t13_pro", DspConfig.matchAccessoryAutoEqId("QCY-T13 Pro"))
+
+        // 3. AutoEQ Export -> Parse round-trip
+        val budsProfile = DspConfig.AUTO_EQ_PROFILES.first { it.id == "galaxy_buds3_pro" }
+        val cfg = DspConfig(
+            preampDb = -2.4f,
+            parametricEnabled = true,
+            autoEqProfileId = budsProfile.id,
+            parametricBands = budsProfile.bands
+        )
+        val exported = DspConfig.exportAutoEqText(cfg)
+        val (parsedPreamp, parsedBands) = DspConfig.parseAutoEqText(exported)
+        assertNotNull(parsedPreamp)
+        assertEquals(-2.4f, parsedPreamp!!, 0.05f)
+        assertEquals(budsProfile.bands.size, parsedBands.size)
+
+        // 4. Night Mode DRC boosts quiet audio without distorting loud peaks
+        try {
+            AudioEngineBus.uiTelemetryActive = false
+            AudioEngineBus.setDspConfig(
+                DspConfig(
+                    pureDirectBypass = false,
+                    eqEnabled = false,
+                    replayGainEnabled = false,
+                    nightModeDrc = true,
+                    softClipLimiter = true
+                )
+            )
+            val drcProcessor = CyberDspAudioProcessor(preferFloatOutput = true)
+            drcProcessor.configure(AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+            drcProcessor.flush()
+
+            val frames = 1024
+            var quietMax = 0f
+            repeat(16) { chunk ->
+                val quietBuf = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until frames) {
+                    val n = chunk * frames + i
+                    val s = (sin(2.0 * PI * 440.0 * n / 48000.0) * 450.0).toInt().toShort()
+                    quietBuf.putShort(s)
+                    quietBuf.putShort(s)
+                }
+                quietBuf.flip()
+                drcProcessor.queueInput(quietBuf)
+                val quietOut = drcProcessor.output
+                while (quietOut.remaining() >= 4) {
+                    val v = kotlin.math.abs(quietOut.float)
+                    assertTrue(v.isFinite())
+                    if (chunk >= 12 && v > quietMax) quietMax = v
+                }
+            }
+            val rawPeak = 450f / 32768f
+            assertTrue("Night DRC should gently lift quiet passages ($quietMax > $rawPeak)", quietMax > rawPeak * 1.15f)
+            assertTrue("Night DRC must stay bounded below 1.0", quietMax < 0.99f)
+        } finally {
+            AudioEngineBus.setDspConfig(DspConfig())
+            AudioEngineBus.uiTelemetryActive = true
+        }
+    }
 }
-
-
-
-

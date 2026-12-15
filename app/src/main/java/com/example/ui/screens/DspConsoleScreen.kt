@@ -20,16 +20,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.audio.AudioEngineBus
@@ -82,6 +93,7 @@ import kotlin.math.roundToInt
 @Composable
 fun DspConsoleScreen(
     dspConfig: DspConfig,
+    customEqPresets: List<EqPreset> = emptyList(),
     telemetryFlow: StateFlow<AudioTelemetry>,
     isPlaying: Boolean,
     onChannelBalanceChange: (Float) -> Unit,
@@ -90,15 +102,19 @@ fun DspConsoleScreen(
     onSelectAutoEqProfile: (AutoEqProfile) -> Unit,
     onUpdateParametricBand: (Int, ParametricBand) -> Unit,
     onImportAutoEqClick: () -> Unit,
+    onExportAutoEqText: () -> Unit = {},
     onTogglePureDirect: () -> Unit,
     onToggleEqEnabled: () -> Unit,
     onSelectPreset: (EqPreset) -> Unit,
+    onSaveCustomEqPreset: (String) -> Unit = {},
+    onDeleteCustomEqPreset: (String) -> Unit = {},
     onBandGainChange: (Int, Float) -> Unit,
     onPreampChange: (Float) -> Unit,
     onStereoWidthChange: (Float) -> Unit,
     onTapeWarmthChange: (Float) -> Unit,
     onCrossfeedChange: (Float) -> Unit,
     onToggleLimiter: () -> Unit,
+    onToggleNightModeDrc: () -> Unit = {},
     onOpenSpeedPicker: () -> Unit,
     onResetSpeed: () -> Unit,
     onSpeedChange: (Float) -> Unit,
@@ -109,6 +125,8 @@ fun DspConsoleScreen(
 ) {
     val haptics = rememberCyberHaptics()
     val dspDimAlpha = if (dspConfig.pureDirectBypass) 0.45f else 1f
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var newPresetName by remember { mutableStateOf("") }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -279,24 +297,27 @@ fun DspConsoleScreen(
                         )
                     }
 
-                    // Preset Strip
+                    // Preset Strip (Built-In + User Custom Named Presets + SAVE / EXPORT)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DspConfig.PRESETS.forEach { preset ->
+                        val allPresets = DspConfig.PRESETS + customEqPresets
+                        allPresets.forEach { preset ->
                             val selected = dspConfig.eqPresetId == preset.id
                             val shape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
-                            Box(
+                            val accent = if (preset.isCustom) NeonCyan else CyberYellow
+                            Row(
                                 modifier = Modifier
                                     .height(36.dp)
                                     .clip(shape)
-                                    .background(if (selected) CyberYellow else PanelElevated)
+                                    .background(if (selected) accent else PanelElevated)
                                     .border(
                                         1.dp,
-                                        if (selected) BoneWhite else SteelBorder,
+                                        if (selected) BoneWhite else if (preset.isCustom) NeonCyan.copy(alpha = 0.65f) else SteelBorder,
                                         shape
                                     )
                                     .clickable(enabled = !dspConfig.pureDirectBypass) {
@@ -304,17 +325,95 @@ fun DspConsoleScreen(
                                         onSelectPreset(preset)
                                     }
                                     .testTag("preset_${preset.id}")
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = preset.name,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) VoidBlack else BoneWhite,
+                                    color = if (selected) VoidBlack else if (preset.isCustom) NeonCyan else BoneWhite,
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                                if (preset.isCustom) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Delete Custom Preset",
+                                        tint = if (selected) VoidBlack else KatanaCrimson,
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clickable {
+                                                haptics.warning()
+                                                onDeleteCustomEqPreset(preset.id)
+                                            }
+                                            .testTag("delete_preset_${preset.id}")
+                                    )
+                                }
                             }
+                        }
+
+                        // Save Current 10-Band EQ Curve as Custom Named Preset
+                        val actionShape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
+                        Row(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(actionShape)
+                                .background(PanelElevated)
+                                .border(1.dp, CyberYellow.copy(alpha = 0.75f), actionShape)
+                                .clickable(enabled = !dspConfig.pureDirectBypass) {
+                                    haptics.click()
+                                    showSavePresetDialog = true
+                                }
+                                .padding(horizontal = 10.dp)
+                                .testTag("dsp_save_custom_preset_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Save Custom EQ Preset",
+                                tint = CyberYellow,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "SAVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberYellow,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        // Export Current EQ Curve as AutoEQ .TXT
+                        Row(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(actionShape)
+                                .background(PanelElevated)
+                                .border(1.dp, NeonCyan.copy(alpha = 0.75f), actionShape)
+                                .clickable {
+                                    haptics.confirm()
+                                    onExportAutoEqText()
+                                }
+                                .padding(horizontal = 10.dp)
+                                .testTag("dsp_export_autoeq_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Export AutoEQ Text",
+                                tint = NeonCyan,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "EXPORT",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NeonCyan,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
@@ -457,6 +556,42 @@ fun DspConsoleScreen(
                             )
                         )
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "NIGHT MODE // DRC",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (dspConfig.nightModeDrc) NeonCyan else BoneWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Lifts quiet details and tames loud peaks for late-night listening",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedSteel,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = dspConfig.nightModeDrc,
+                            onCheckedChange = {
+                                haptics.heavyToggle()
+                                onToggleNightModeDrc()
+                            },
+                            enabled = !dspConfig.pureDirectBypass,
+                            modifier = Modifier.testTag("dsp_night_drc_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = VoidBlack,
+                                checkedTrackColor = NeonCyan
+                            )
+                        )
+                    }
                 }
             }
 
@@ -588,6 +723,53 @@ fun DspConsoleScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+
+    if (showSavePresetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            containerColor = com.example.ui.theme.ChassisDark,
+            titleContentColor = CyberYellow,
+            textContentColor = BoneWhite,
+            title = {
+                Text(text = "SAVE CUSTOM EQ PRESET", style = MaterialTheme.typography.headlineMedium)
+            },
+            text = {
+                OutlinedTextField(
+                    value = newPresetName,
+                    onValueChange = { newPresetName = it },
+                    singleLine = true,
+                    placeholder = { Text("e.g. LATE NIGHT IEM", color = MutedSteel) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberYellow,
+                        unfocusedBorderColor = SteelBorder,
+                        focusedTextColor = BoneWhite,
+                        unfocusedTextColor = BoneWhite
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dsp_custom_preset_name_input")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (newPresetName.isNotBlank()) {
+                            onSaveCustomEqPreset(newPresetName.trim())
+                            newPresetName = ""
+                            showSavePresetDialog = false
+                        }
+                    }
+                ) {
+                    Text("SAVE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePresetDialog = false }) {
+                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        )
     }
 }
 

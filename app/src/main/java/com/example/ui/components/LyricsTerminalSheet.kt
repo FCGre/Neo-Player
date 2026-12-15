@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,9 +36,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,12 +65,14 @@ import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
  * Replaced-style CRT Terminal Synced Lyrics Viewer.
  * Highlights active .LRC line, auto-scrolls smoothly, supports tap-to-seek,
- * online LRCLIB auto-fetch, per-track ±timing sync offset, and manual .LRC import.
+ * online LRCLIB auto-fetch, per-track ±timing sync offset, Cyber Lyrics Card sharing,
+ * and manual .LRC import.
  */
 @Composable
 fun LyricsTerminalSheet(
@@ -81,14 +89,28 @@ fun LyricsTerminalSheet(
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val adjustedPosMs = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
     val activeIdx = LrcLyricsParser.findActiveLineIndex(lyrics, adjustedPosMs)
     val hasSyncedTimestamps = lyrics.any { it.timeMs >= 0L }
 
-    LaunchedEffect(activeIdx, lyrics.size) {
-        if (activeIdx >= 0 && activeIdx < lyrics.size) {
+    var cardSelectMode by remember { mutableStateOf(false) }
+    var selectedLineIndices by remember(track?.id, lyrics.size) { mutableStateOf<Set<Int>>(emptySet()) }
+    var isRenderingCard by remember { mutableStateOf(false) }
+
+    val cardBg = VoidBlack
+    val cardPanel = ChassisDark
+    val cardPrimary = CyberYellow
+    val cardSecondary = NeonCyan
+    val cardText = BoneWhite
+    val cardMuted = MutedSteel
+    val cardBorder = SteelBorder
+
+    LaunchedEffect(activeIdx, lyrics.size, cardSelectMode) {
+        if (!cardSelectMode && activeIdx >= 0 && activeIdx < lyrics.size) {
             val target = (activeIdx - 2).coerceAtLeast(0)
             listState.animateScrollToItem(target)
         }
@@ -115,9 +137,9 @@ fun LyricsTerminalSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "CRT LYRICS // LRC SYNC",
+                        text = if (cardSelectMode) "SELECT 1–4 LINES FOR CARD" else "CRT LYRICS // LRC SYNC",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = CyberYellow,
+                        color = if (cardSelectMode) SignalGreen else CyberYellow,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -136,9 +158,44 @@ fun LyricsTerminalSheet(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (lyrics.isNotEmpty() && track != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CutCornerShape(4.dp))
+                                .background(if (cardSelectMode) SignalGreen else PanelSlate)
+                                .border(1.dp, SignalGreen.copy(alpha = 0.8f), CutCornerShape(4.dp))
+                                .clickable {
+                                    cardSelectMode = !cardSelectMode
+                                    if (cardSelectMode && selectedLineIndices.isEmpty()) {
+                                        val start = if (activeIdx in lyrics.indices) activeIdx else 0
+                                        selectedLineIndices = (start until minOf(start + 3, lyrics.size)).toSet()
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .testTag("lyrics_card_mode_button")
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = "Share Lyrics Card",
+                                    tint = if (cardSelectMode) VoidBlack else SignalGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "CARD",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = if (cardSelectMode) VoidBlack else SignalGreen
+                                )
+                            }
+                        }
+                    }
+
                     // Online LRCLIB Synced Fetch Button
                     Box(
                         modifier = Modifier
@@ -220,8 +277,65 @@ fun LyricsTerminalSheet(
                 }
             }
 
+            // Cyber Lyrics Card Share Bar (visible when CARD mode is active)
+            if (cardSelectMode && track != null && lyrics.isNotEmpty()) {
+                val chosen = selectedLineIndices.sorted().mapNotNull { lyrics.getOrNull(it)?.text }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CutCornerShape(5.dp))
+                        .background(SignalGreen.copy(alpha = 0.12f))
+                        .border(1.dp, SignalGreen.copy(alpha = 0.75f), CutCornerShape(5.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${chosen.size}/4 LINES SELECTED",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = SignalGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CutCornerShape(4.dp))
+                            .background(if (chosen.isNotEmpty() && !isRenderingCard) SignalGreen else PanelElevated)
+                            .border(1.dp, if (chosen.isNotEmpty()) BoneWhite else SteelBorder, CutCornerShape(4.dp))
+                            .clickable(enabled = chosen.isNotEmpty() && !isRenderingCard) {
+                                isRenderingCard = true
+                                scope.launch {
+                                    LyricsCardRenderer.renderAndShareCard(
+                                        context = context,
+                                        track = track,
+                                        selectedLines = chosen,
+                                        palette = LyricsCardRenderer.CardPalette(
+                                            bg = cardBg,
+                                            panel = cardPanel,
+                                            primary = cardPrimary,
+                                            secondary = cardSecondary,
+                                            text = cardText,
+                                            muted = cardMuted,
+                                            border = cardBorder
+                                        )
+                                    )
+                                    isRenderingCard = false
+                                    cardSelectMode = false
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("lyrics_share_card_confirm_button")
+                    ) {
+                        Text(
+                            text = if (isRenderingCard) "RENDERING..." else "SHARE PNG CARD",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = if (chosen.isNotEmpty() && !isRenderingCard) VoidBlack else MutedSteel
+                        )
+                    }
+                }
+            }
+
             // Precision Timing Offset Calibration Strip (visible when synced lyrics are loaded)
-            if (hasSyncedTimestamps) {
+            if (hasSyncedTimestamps && !cardSelectMode) {
                 val offsetSec = lyricsOffsetMs / 1000.0
                 val offsetLabel = String.format(Locale.US, "%+.1fs", offsetSec)
                 Row(
@@ -340,8 +454,10 @@ fun LyricsTerminalSheet(
                         itemsIndexed(lyrics) { idx, line ->
                             val isActive = idx == activeIdx
                             val isSynced = line.timeMs >= 0L
+                            val isSelectedForCard = cardSelectMode && idx in selectedLineIndices
                             val textColor by animateColorAsState(
                                 targetValue = when {
+                                    isSelectedForCard -> SignalGreen
                                     isActive -> CyberYellow
                                     idx < activeIdx -> MutedSteel.copy(alpha = 0.6f)
                                     else -> BoneWhite.copy(alpha = 0.72f)
@@ -354,21 +470,45 @@ fun LyricsTerminalSheet(
                                     .fillMaxWidth()
                                     .clip(CutCornerShape(4.dp))
                                     .background(
-                                        if (isActive) CyberYellow.copy(alpha = 0.12f) else VoidBlack.copy(alpha = 0.25f)
+                                        when {
+                                            isSelectedForCard -> SignalGreen.copy(alpha = 0.16f)
+                                            isActive -> CyberYellow.copy(alpha = 0.12f)
+                                            else -> VoidBlack.copy(alpha = 0.25f)
+                                        }
                                     )
                                     .border(
-                                        width = if (isActive) 1.dp else 0.5.dp,
-                                        color = if (isActive) CyberYellow.copy(alpha = 0.7f) else SteelBorder.copy(alpha = 0.35f),
+                                        width = if (isSelectedForCard || isActive) 1.dp else 0.5.dp,
+                                        color = when {
+                                            isSelectedForCard -> SignalGreen
+                                            isActive -> CyberYellow.copy(alpha = 0.7f)
+                                            else -> SteelBorder.copy(alpha = 0.35f)
+                                        },
                                         shape = CutCornerShape(4.dp)
                                     )
-                                    .clickable(enabled = isSynced) {
-                                        if (isSynced) onSeekTo((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                    .clickable(enabled = cardSelectMode || isSynced) {
+                                        if (cardSelectMode) {
+                                            selectedLineIndices = if (idx in selectedLineIndices) {
+                                                selectedLineIndices - idx
+                                            } else if (selectedLineIndices.size < 4) {
+                                                selectedLineIndices + idx
+                                            } else {
+                                                selectedLineIndices
+                                            }
+                                        } else if (isSynced) {
+                                            onSeekTo((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                        }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                if (isSynced) {
+                                if (cardSelectMode) {
+                                    Text(
+                                        text = if (isSelectedForCard) "[✓]" else "[ ]",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = if (isSelectedForCard) SignalGreen else MutedSteel
+                                    )
+                                } else if (isSynced) {
                                     Text(
                                         text = formatLyricTimestamp(line.timeMs),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
@@ -376,10 +516,10 @@ fun LyricsTerminalSheet(
                                     )
                                 }
                                 Text(
-                                    text = if (isActive) ">_ ${line.text}" else line.text,
+                                    text = if (!cardSelectMode && isActive) ">_ ${line.text}" else line.text,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = if (isActive) 15.sp else 13.sp,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = if (isActive || isSelectedForCard) 15.sp else 13.sp,
+                                        fontWeight = if (isActive || isSelectedForCard) FontWeight.Bold else FontWeight.Normal,
                                         lineHeight = 20.sp
                                     ),
                                     color = textColor,

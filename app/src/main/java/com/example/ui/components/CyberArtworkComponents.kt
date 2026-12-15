@@ -24,8 +24,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,12 +42,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -65,9 +70,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -79,7 +86,9 @@ import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.KatanaCrimson
+import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PanelElevated
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.delay
@@ -88,8 +97,8 @@ import kotlin.math.exp
 
 /**
  * GPU-accelerated holographic cassette artwork viewport with zero-recomposition VSync
- * bass reactivity, spinning spindles, swipe-to-skip, double-tap seek, and classic crisp
- * horizontal slide track transition.
+ * bass reactivity, ART <-> CASSETTE TAPE DECK mode toggle, spinning spindles,
+ * horizontal swipe-to-skip, vertical swipe fine-volume, and double-tap quick seek.
  */
 @Composable
 fun HoloCassetteArtwork(
@@ -99,15 +108,27 @@ fun HoloCassetteArtwork(
     @Suppress("UNUSED_PARAMETER") bassEnergy: Float = 0f,
     chronosActive: Boolean,
     playbackSpeed: Float = 1.0f,
+    showCassetteView: Boolean = false,
+    onToggleCassetteView: (() -> Unit)? = null,
     onSwipeNext: (() -> Unit)? = null,
     onSwipePrevious: (() -> Unit)? = null,
     seekStepSeconds: Int = 10,
     onDoubleTapSeek: ((Int) -> Unit)? = null,
+    onStepFineVolume: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val cyberHaptics = rememberCyberHaptics()
     val safeSpeed = playbackSpeed.coerceIn(0.25f, 2.50f)
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    var verticalDragAccum by remember { mutableFloatStateOf(0f) }
+    var gestureHudLabel by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(gestureHudLabel) {
+        if (gestureHudLabel != null) {
+            delay(850L)
+            gestureHudLabel = null
+        }
+    }
 
     // Keep ALL continuous animation states read STRICTLY inside graphicsLayer / DrawScope (0 recompositions/sec!)
     val animatedDragXState = animateFloatAsState(
@@ -198,14 +219,41 @@ fun HoloCassetteArtwork(
                                 val threshold = 72f
                                 if (dragOffsetX <= -threshold && onSwipeNext != null) {
                                     cyberHaptics.transportSnap()
+                                    gestureHudLabel = "NEXT TRACK >>"
                                     onSwipeNext()
                                 } else if (dragOffsetX >= threshold && onSwipePrevious != null) {
                                     cyberHaptics.transportSnap()
+                                    gestureHudLabel = "<< PREV TRACK"
                                     onSwipePrevious()
                                 }
                                 dragOffsetX = 0f
                             },
                             onDragCancel = { dragOffsetX = 0f }
+                        )
+                    }
+                } else Modifier
+            )
+            .then(
+                if (onStepFineVolume != null) {
+                    Modifier.pointerInput(onStepFineVolume) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { _, dragAmount ->
+                                verticalDragAccum += dragAmount
+                                val stepPx = 42f
+                                if (verticalDragAccum <= -stepPx) {
+                                    verticalDragAccum = 0f
+                                    cyberHaptics.tick()
+                                    onStepFineVolume(+0.05f)
+                                    gestureHudLabel = "GAIN +5%"
+                                } else if (verticalDragAccum >= stepPx) {
+                                    verticalDragAccum = 0f
+                                    cyberHaptics.tick()
+                                    onStepFineVolume(-0.05f)
+                                    gestureHudLabel = "GAIN -5%"
+                                }
+                            },
+                            onDragEnd = { verticalDragAccum = 0f },
+                            onDragCancel = { verticalDragAccum = 0f }
                         )
                     }
                 } else Modifier
@@ -217,6 +265,7 @@ fun HoloCassetteArtwork(
                             onDoubleTap = { offset ->
                                 val delta = if (offset.x < size.width * 0.5f) -seekStepSeconds else seekStepSeconds
                                 cyberHaptics.tick()
+                                gestureHudLabel = if (delta > 0) "+${delta}S >>" else "<< ${delta}S"
                                 onDoubleTapSeek(delta)
                             }
                         )
@@ -263,56 +312,69 @@ fun HoloCassetteArtwork(
         val spindleSize = if (compactArt) 15.dp else 18.dp
         val footerHeight = if (compactArt) 30.dp else 36.dp
 
-        // Silky GPU slide + fade track transition (512px RAM-cached Coil blit, zero SizeTransform clipping)
-        AnimatedContent(
-            targetState = (track?.id ?: "empty") to track?.artworkUri,
-            transitionSpec = {
-                val dir = if (direction >= 0) 1 else -1
-                ((slideInHorizontally(tween(175, easing = FastOutSlowInEasing)) { (it * 0.22f * dir).toInt() } +
-                    fadeIn(tween(155, easing = FastOutSlowInEasing))) togetherWith
-                    (slideOutHorizontally(tween(155, easing = FastOutSlowInEasing)) { -(it * 0.22f * dir).toInt() } +
-                        fadeOut(tween(130, easing = FastOutSlowInEasing))))
-                    .using(SizeTransform(clip = false))
-            },
-            label = "artwork_kinetic_slide"
-        ) { target ->
-            val targetArtworkUri = target.second
-            if (targetArtworkUri != null) {
-                val ctx = LocalContext.current
-                val req = remember(targetArtworkUri) {
-                    val key = "deck_art_512_$targetArtworkUri"
-                    ImageRequest.Builder(ctx)
-                        .data(targetArtworkUri)
-                        .size(512)
-                        .memoryCacheKey(key)
-                        .placeholderMemoryCacheKey(key)
-                        .crossfade(false)
-                        .build()
+        if (showCassetteView) {
+            // Animated Retro Walkman Cassette Tape Deck View (0 recompositions/sec on spin!)
+            DeckCassetteVisualCanvas(
+                track = track,
+                accentColor = frameColor,
+                secondaryColor = if (chronosActive) CyberYellow else NeonCyan,
+                readReelAngle = { reelAngleState.floatValue },
+                readBassEnergy = { liveBassState.floatValue },
+                footerHeight = footerHeight,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            // Silky GPU slide + fade track transition (512px RAM-cached Coil blit, zero SizeTransform clipping)
+            AnimatedContent(
+                targetState = (track?.id ?: "empty") to track?.artworkUri,
+                transitionSpec = {
+                    val dir = if (direction >= 0) 1 else -1
+                    ((slideInHorizontally(tween(175, easing = FastOutSlowInEasing)) { (it * 0.22f * dir).toInt() } +
+                        fadeIn(tween(155, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(tween(155, easing = FastOutSlowInEasing)) { -(it * 0.22f * dir).toInt() } +
+                            fadeOut(tween(130, easing = FastOutSlowInEasing))))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "artwork_kinetic_slide"
+            ) { target ->
+                val targetArtworkUri = target.second
+                if (targetArtworkUri != null) {
+                    val ctx = LocalContext.current
+                    val req = remember(targetArtworkUri) {
+                        val key = "deck_art_512_$targetArtworkUri"
+                        ImageRequest.Builder(ctx)
+                            .data(targetArtworkUri)
+                            .size(512)
+                            .memoryCacheKey(key)
+                            .placeholderMemoryCacheKey(key)
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = req,
+                        contentDescription = stringResource(R.string.cd_album_art),
+                        error = painterResource(id = R.drawable.img_walkman_cover_hd),
+                        placeholder = painterResource(id = R.drawable.img_walkman_cover_hd),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_walkman_cover_hd),
+                        contentDescription = stringResource(R.string.cd_album_art),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
-                AsyncImage(
-                    model = req,
-                    contentDescription = stringResource(R.string.cd_album_art),
-                    error = painterResource(id = R.drawable.img_walkman_cover_hd),
-                    placeholder = painterResource(id = R.drawable.img_walkman_cover_hd),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Image(
-                    painter = painterResource(id = R.drawable.img_walkman_cover_hd),
-                    contentDescription = stringResource(R.string.cd_album_art),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
             }
-        }
 
-        // Replaced smoky crimson-amber atmospheric tint & legibility vignette
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(vignetteBrush)
-        )
+            // Replaced smoky crimson-amber atmospheric tint & legibility vignette
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(vignetteBrush)
+            )
+        }
 
         // Dynamic GPU bass-reactive targeting reticles, moving tape ticks & subtle switch flash
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -373,6 +435,25 @@ fun HoloCassetteArtwork(
                 .padding(bottom = footerHeight)
         )
 
+        // Gesture Feedback Floating HUD Pill (Swipe / Double-Tap Seek / Fine Volume)
+        gestureHudLabel?.let { hud ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = footerHeight)
+                    .clip(CutCornerShape(6.dp))
+                    .background(VoidBlack.copy(alpha = 0.86f))
+                    .border(1.dp, frameColor, CutCornerShape(6.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = hud,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = frameColor
+                )
+            }
+        }
+
         if (track != null) {
             Row(
                 modifier = Modifier
@@ -395,6 +476,37 @@ fun HoloCassetteArtwork(
                         filled = true
                     )
                 }
+            }
+        }
+
+        // Top-Right ART // TAPE Cassette Mode Switcher
+        if (onToggleCassetteView != null) {
+            val pillShape = remember { CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp) }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(
+                        end = if (compactArt) 12.dp else 14.dp,
+                        top = if (compactArt) 11.dp else 13.dp
+                    )
+                    .clip(pillShape)
+                    .background(if (showCassetteView) frameColor else VoidBlack.copy(alpha = 0.72f))
+                    .border(1.dp, frameColor.copy(alpha = 0.85f), pillShape)
+                    .clickable {
+                        cyberHaptics.heavyToggle()
+                        onToggleCassetteView()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("deck_toggle_cassette_view"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (showCassetteView) "ART" else "TAPE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = if (showCassetteView) VoidBlack else frameColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
@@ -428,6 +540,183 @@ fun HoloCassetteArtwork(
                 readRotationDeg = { reelAngleState.floatValue },
                 accentColor = frameColor,
                 modifier = Modifier.size(spindleSize)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeckCassetteVisualCanvas(
+    track: AudioTrack?,
+    accentColor: Color,
+    secondaryColor: Color,
+    readReelAngle: () -> Float,
+    readBassEnergy: () -> Float,
+    footerHeight: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(VoidBlack)
+            .padding(bottom = footerHeight)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val angle = readReelAngle()
+            val bass = readBassEnergy()
+            val padX = size.width * 0.08f
+            val padY = size.height * 0.16f
+            val shellW = size.width - padX * 2f
+            val shellH = size.height - padY * 2f
+
+            // Outer cassette shell body
+            drawRoundRect(
+                color = PanelElevated,
+                topLeft = Offset(padX, padY),
+                size = Size(shellW, shellH),
+                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+            )
+            drawRoundRect(
+                color = accentColor.copy(alpha = 0.65f + bass * 0.25f),
+                topLeft = Offset(padX, padY),
+                size = Size(shellW, shellH),
+                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+
+            // Corner chassis screws
+            val screwInset = 11.dp.toPx()
+            val screws = listOf(
+                Offset(padX + screwInset, padY + screwInset),
+                Offset(padX + shellW - screwInset, padY + screwInset),
+                Offset(padX + screwInset, padY + shellH - screwInset),
+                Offset(padX + shellW - screwInset, padY + shellH - screwInset)
+            )
+            screws.forEach { pt ->
+                drawCircle(color = SteelBorder, radius = 3.2.dp.toPx(), center = pt)
+                drawCircle(color = VoidBlack, radius = 1.4.dp.toPx(), center = pt)
+            }
+
+            // Inner transparent tape window
+            val winX = padX + shellW * 0.08f
+            val winY = padY + shellH * 0.28f
+            val winW = shellW * 0.84f
+            val winH = shellH * 0.48f
+            drawRoundRect(
+                color = VoidBlack,
+                topLeft = Offset(winX, winY),
+                size = Size(winW, winH),
+                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+            )
+            drawRoundRect(
+                color = SteelBorder.copy(alpha = 0.85f),
+                topLeft = Offset(winX, winY),
+                size = Size(winW, winH),
+                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+
+            // Dual spinning tape reels + tape ribbon
+            val reelCy = winY + winH * 0.5f
+            val leftCx = winX + winW * 0.28f
+            val rightCx = winX + winW * 0.72f
+            val hubRadius = (winH * 0.27f).coerceAtLeast(12.dp.toPx())
+            val leftTapeRadius = hubRadius * 1.42f
+            val rightTapeRadius = hubRadius * 1.22f
+
+            // Magnetic tape pack rings
+            drawCircle(
+                color = accentColor.copy(alpha = 0.16f + bass * 0.12f),
+                radius = leftTapeRadius,
+                center = Offset(leftCx, reelCy)
+            )
+            drawCircle(
+                color = secondaryColor.copy(alpha = 0.14f + bass * 0.10f),
+                radius = rightTapeRadius,
+                center = Offset(rightCx, reelCy)
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = 0.55f),
+                radius = leftTapeRadius,
+                center = Offset(leftCx, reelCy),
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+            drawCircle(
+                color = secondaryColor.copy(alpha = 0.55f),
+                radius = rightTapeRadius,
+                center = Offset(rightCx, reelCy),
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+
+            // Connecting tape ribbon lines
+            drawLine(
+                color = accentColor.copy(alpha = 0.65f),
+                start = Offset(leftCx, reelCy - leftTapeRadius),
+                end = Offset(rightCx, reelCy - rightTapeRadius),
+                strokeWidth = 1.4.dp.toPx()
+            )
+            drawLine(
+                color = accentColor.copy(alpha = 0.85f),
+                start = Offset(leftCx, reelCy + leftTapeRadius),
+                end = Offset(rightCx, reelCy + rightTapeRadius),
+                strokeWidth = 1.8.dp.toPx()
+            )
+
+            // Draw both toothed cassette hubs spinning at VSync
+            listOf(Offset(leftCx, reelCy) to accentColor, Offset(rightCx, reelCy) to secondaryColor).forEach { (center, col) ->
+                drawCircle(color = ChassisDark, radius = hubRadius, center = center)
+                drawCircle(
+                    color = col,
+                    radius = hubRadius,
+                    center = center,
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+                rotate(degrees = angle, pivot = center) {
+                    for (i in 0 until 6) {
+                        rotate(degrees = i * 60f, pivot = center) {
+                            drawLine(
+                                color = BoneWhite.copy(alpha = 0.9f),
+                                start = Offset(center.x, center.y - hubRadius * 0.34f),
+                                end = Offset(center.x, center.y - hubRadius * 0.82f),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+                drawCircle(color = VoidBlack, radius = hubRadius * 0.28f, center = center)
+            }
+
+            // Bottom trapezoid head-window accent
+            val headW = shellW * 0.44f
+            val headH = shellH * 0.12f
+            drawRoundRect(
+                color = ChassisDark,
+                topLeft = Offset(padX + (shellW - headW) * 0.5f, padY + shellH - headH - 5.dp.toPx()),
+                size = Size(headW, headH),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
+        }
+
+        // Cassette Sticker Label Header
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 42.dp, start = 28.dp, end = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = (track?.title ?: "TYPE IV METAL // 90").uppercase(),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                color = BoneWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${track?.artist?.uppercase() ?: "WALKMAN DECK"}  ·  SIDE A",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                color = MutedSteel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
