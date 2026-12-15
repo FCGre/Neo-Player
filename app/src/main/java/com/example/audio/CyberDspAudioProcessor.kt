@@ -35,7 +35,8 @@ import kotlin.math.sqrt
 class CyberDspAudioProcessor(
     @Volatile private var preferFloatOutput: Boolean = false,
     @Volatile private var targetOutputSampleRateHz: Int = 0,
-    preferredBlockFrames: Int = 2048
+    preferredBlockFrames: Int = 2048,
+    @Volatile private var preserveStandardRates: Boolean = false
 ) : BaseAudioProcessor() {
 
     companion object {
@@ -109,6 +110,7 @@ class CyberDspAudioProcessor(
     private val rightFilters = Array(numBands) { BiquadFilter() }
     private val activeBandIndices = IntArray(numBands)
     private var activeBandCount = 0
+    private var maxEqBoostDb = 0f
 
     // 5-band 64-bit Parametric / AutoEQ headphone calibration filters
     private val maxParametricBands = 5
@@ -116,6 +118,7 @@ class CyberDspAudioProcessor(
     private val paraRightFilters = Array(maxParametricBands) { BiquadFilter() }
     private val activeParaIndices = IntArray(maxParametricBands)
     private var activeParaCount = 0
+    private var maxParaBoostDb = 0f
     private var lastConfiguredParaBands: List<com.example.model.ParametricBand> = emptyList()
 
     // 2-pole Butterworth anti-aliasing low-pass filters for clean downsampling (e.g., 96/192kHz -> 48kHz)
@@ -195,6 +198,8 @@ class CyberDspAudioProcessor(
     private var currentBalance = 0f
     private var limiterGain = 1f
     private var smoothedPhaseCorr = 1f
+    private var flushFadeTotal = 0
+    private var flushFadePos = 0
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0) {
@@ -222,6 +227,7 @@ class CyberDspAudioProcessor(
                     else -> dacRates.firstOrNull { it >= newInputRate } ?: dacRates.last()
                 }
             }
+            preserveStandardRates && (newInputRate == 44100 || newInputRate == 48000) -> newInputRate
             targetOutputSampleRateHz > 0 -> targetOutputSampleRateHz.coerceIn(44100, 192000)
             else -> newInputRate
         }
@@ -233,7 +239,7 @@ class CyberDspAudioProcessor(
             val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
             resampleInStep = inputSampleRate.toLong() / g
             resampleOutDenom = outputSampleRate.toLong() / g
-            onFlush()
+            resetProcessingState()
         } else {
             lookAheadLen = (outputSampleRate * 0.003).roundToInt().coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
             val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
@@ -327,6 +333,7 @@ class CyberDspAudioProcessor(
             val needed = frameSizeBytes - residualByteCount
             if (needed in 1..inputBuffer.remaining() && frameSizeBytes <= residualBytes.size) {
                 inputBuffer.get(residualBytes, residualByteCount, needed)
+                residualScratch.order(inputBuffer.order())
                 residualScratch.clear()
                 residualScratch.put(residualBytes, 0, frameSizeBytes)
                 residualScratch.flip()
@@ -442,10 +449,11 @@ class CyberDspAudioProcessor(
         val targetRgDb = if (!replayGainOn) {
             0f
         } else if (explicitRgDb != null) {
-            (explicitRgDb + (config.replayGainTargetDb + 14.0f)).coerceIn(-10f, 10f)
+            (explicitRgDb + (config.replayGainTargetDb + 14.0f)).coerceIn(-10f, 6f)
         } else {
             val envDb = (20.0 * log10(adaptiveRmsEnvelope.coerceAtLeast(0.004f).toDouble())).toFloat()
-            (config.replayGainTargetDb - envDb).coerceIn(-8f, 8f)
+            // Cap automatic boost to +3 dB so quiet intros never slam +8 dB into loud drops
+            (config.replayGainTargetDb - envDb).coerceIn(-8f, 3f)
         }
         val targetRgLinear = if (replayGainOn) 10.0.pow(targetRgDb / 20.0).toFloat() else 1f
 
@@ -455,17 +463,28 @@ class CyberDspAudioProcessor(
             (com.example.util.HardwareProfile.current.oemHeadroomGuardDb + AudioEngineBus.bluetoothHeadroomGuardDb)
                 .coerceIn(-1.5f, 0f)
         } else 0f
-        val oemAndBtHeadroom = if (oemAndBtGuardDb < -0.01f) {
-            10.0.pow(oemAndBtGuardDb / 20.0).toFloat()
+        // Automatic EQ + AutoEQ positive boost headroom protection prevents heavy Bass/V-Shape + AutoEQ
+        // stacking from slamming loud 0 dBFS masters into distortion/crackling.
+        val stackedBoostDb = if (!bypass && limiter) {
+            val eqBoost = if (eqOn) maxEqBoostDb else 0f
+            val paraBoost = if (paraOn) maxParaBoostDb else 0f
+            (eqBoost + paraBoost).coerceAtLeast(0f)
+        } else 0f
+        val autoEqHeadroomDb = if (stackedBoostDb > 1.0f) {
+            (-stackedBoostDb * 0.45f).coerceAtLeast(-5.0f)
+        } else 0f
+        val totalGuardDb = oemAndBtGuardDb + autoEqHeadroomDb
+        val oemAndBtHeadroom = if (totalGuardDb < -0.01f) {
+            10.0.pow(totalGuardDb / 20.0).toFloat()
         } else 1.0f
         val combinedProtectionHeadroom = lossyIspHeadroom * oemAndBtHeadroom
         val lpAlpha = (4398.0 / (outputSampleRate + 4398.0)).toFloat().coerceIn(0.02f, 0.35f)
         val rampStep = 0.008f
         val rgRampStep = 0.0008f
         val laLen = lookAheadLen.coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
-        val limiterAttack = (1.0 - exp(-1.0 / (laLen * 0.32))).toFloat().coerceIn(0.02f, 0.5f)
-        val limiterRelease = (1.0 - exp(-1.0 / (0.080 * outputSampleRate))).toFloat().coerceIn(0.0001f, 0.01f)
-        val limiterCeiling = 0.96f
+        val limiterAttack = (1.0 - exp(-1.0 / (laLen * 0.20))).toFloat().coerceIn(0.03f, 0.55f)
+        val limiterRelease = (1.0 - exp(-1.0 / (0.085 * outputSampleRate))).toFloat().coerceIn(0.0001f, 0.01f)
+        val limiterCeiling = 0.94f
         val oscDecimFactor = (outputSampleRate / 22050).coerceIn(1, 4)
 
         var sumSqIn = 0f
@@ -604,15 +623,16 @@ class CyberDspAudioProcessor(
                     } else {
                         limiterGain + (targetLimGain - limiterGain) * limiterRelease
                     }
-                    // Instant guard if an extreme transient still peeks above ceiling
+                    // Monotone downward latch prevents per-sample gain jumping (zero intermod crackling)
                     val delayedPeak = max(abs(delayedL), abs(delayedR))
-                    val appliedGain = if (delayedPeak * limiterGain > limiterCeiling && delayedPeak > 1e-6f) {
-                        minOf(limiterGain, limiterCeiling / delayedPeak)
-                    } else {
-                        limiterGain
+                    if (delayedPeak * limiterGain > limiterCeiling && delayedPeak > 1e-6f) {
+                        val instantGain = (limiterCeiling / delayedPeak).coerceIn(0.05f, 1f)
+                        if (instantGain < limiterGain) {
+                            limiterGain = instantGain
+                        }
                     }
-                    l = softKneeGuard(delayedL * appliedGain)
-                    r = softKneeGuard(delayedR * appliedGain)
+                    l = softKneeGuard(delayedL * limiterGain)
+                    r = softKneeGuard(delayedR * limiterGain)
                 } else {
                     limiterGain = 1f
                     l = l.coerceIn(-1f, 1f)
@@ -624,7 +644,16 @@ class CyberDspAudioProcessor(
                 r = r.coerceIn(-1f, 1f)
             }
 
-            val masterEnv = currentSleepFade * currentCrossfade * currentFineVolume
+            // Smooth 4ms anti-click fade-in after flush/seek when DSP is active (skipped in bit-exact Pure Direct)
+            val fadeGain = if (!bypass && flushFadePos < flushFadeTotal && flushFadeTotal > 0) {
+                val g = flushFadePos.toFloat() / flushFadeTotal.toFloat()
+                flushFadePos++
+                g
+            } else {
+                1f
+            }
+
+            val masterEnv = currentSleepFade * currentCrossfade * currentFineVolume * fadeGain
             if (masterEnv < 0.9995f) {
                 l = sanitize(l * masterEnv)
                 r = sanitize(r * masterEnv)
@@ -722,8 +751,11 @@ class CyberDspAudioProcessor(
         config: DspConfig
     ) {
         val bypass = config.pureDirectBypass
-        val eqOn = !bypass && config.eqEnabled && activeBandCount > 0
+        val eqOn = !bypass && channels == 1 && config.eqEnabled && activeBandCount > 0
+        val paraOn = !bypass && channels == 1 && config.parametricEnabled && activeParaCount > 0
         val targetPreamp = if (bypass) 1f else 10.0.pow(config.preampDb / 20.0).toFloat()
+        val targetFineVol = config.fineVolumeGain.coerceIn(0.05f, 1f)
+        val targetCrossfade = AudioEngineBus.crossfadeGain.coerceIn(0f, 1f)
         val limiter = !bypass && config.softClipLimiter
         val replayGainOn = !bypass && config.replayGainEnabled
         val explicitRgDb = AudioEngineBus.activeTrackReplayGainDb
@@ -735,12 +767,29 @@ class CyberDspAudioProcessor(
         val targetRgDb = if (!replayGainOn) {
             0f
         } else if (explicitRgDb != null) {
-            (explicitRgDb + (config.replayGainTargetDb + 14.0f)).coerceIn(-10f, 10f)
+            (explicitRgDb + (config.replayGainTargetDb + 14.0f)).coerceIn(-10f, 6f)
         } else {
             val envDb = (20.0 * log10(adaptiveRmsEnvelope.coerceAtLeast(0.004f).toDouble())).toFloat()
-            (config.replayGainTargetDb - envDb).coerceIn(-8f, 8f)
+            (config.replayGainTargetDb - envDb).coerceIn(-8f, 3f)
         }
         val targetRgLinear = if (replayGainOn) 10.0.pow(targetRgDb / 20.0).toFloat() else 1f
+        val isLossyTrack = AudioEngineBus.activeTrackIsLossy
+        val lossyIspHeadroom = if (!bypass && isLossyTrack && AudioEngineBus.lossyHeadroomGuard) 0.93325f else 1.0f
+        val oemAndBtGuardDb = if (!bypass) {
+            (com.example.util.HardwareProfile.current.oemHeadroomGuardDb + AudioEngineBus.bluetoothHeadroomGuardDb)
+                .coerceIn(-1.5f, 0f)
+        } else 0f
+        val stackedBoostDb = if (!bypass && limiter && channels == 1) {
+            ((if (eqOn) maxEqBoostDb else 0f) + (if (paraOn) maxParaBoostDb else 0f)).coerceAtLeast(0f)
+        } else 0f
+        val autoEqHeadroomDb = if (stackedBoostDb > 1.0f) (-stackedBoostDb * 0.45f).coerceAtLeast(-5.0f) else 0f
+        val totalGuardDb = oemAndBtGuardDb + autoEqHeadroomDb
+        val protectionHeadroom = lossyIspHeadroom * if (totalGuardDb < -0.01f) {
+            10.0.pow(totalGuardDb / 20.0).toFloat()
+        } else 1.0f
+
+        val limiterRelease = (1.0 - exp(-1.0 / (0.085 * outputSampleRate))).toFloat().coerceIn(0.0001f, 0.01f)
+        val limiterCeiling = 0.94f
         val oscDecimFactor = (outputSampleRate / 22050).coerceIn(1, 4)
 
         val outBytesPerSample = if (outputFloat) 4 else 2
@@ -749,33 +798,86 @@ class CyberDspAudioProcessor(
         var sumSqIn = 0f
         var sumSqL = 0f
         var peakL = 0f
+        var hasResidualFrame = false
 
-        residualByteCount = 0
+        if (residualByteCount > 0) {
+            val needed = frameSizeBytes - residualByteCount
+            if (needed in 1..inputBuffer.remaining() && frameSizeBytes <= residualBytes.size) {
+                inputBuffer.get(residualBytes, residualByteCount, needed)
+                residualScratch.order(inputBuffer.order())
+                residualScratch.clear()
+                residualScratch.put(residualBytes, 0, frameSizeBytes)
+                residualScratch.flip()
+                hasResidualFrame = true
+            }
+            residualByteCount = 0
+        }
+
+        val frameSamples = FloatArray(channels)
         for (frame in 0 until frameCount) {
+            val srcBuf = if (frame == 0 && hasResidualFrame) residualScratch else inputBuffer
             currentPreamp += (targetPreamp - currentPreamp) * 0.008f
             currentReplayGainLinear += (targetRgLinear - currentReplayGainLinear) * 0.0008f
             currentReplayGainDb += (targetRgDb - currentReplayGainDb) * 0.0008f
+            currentFineVolume += (targetFineVol - currentFineVolume) * 0.008f
             currentSleepFade += (targetSleepFade - currentSleepFade) * 0.004f
+            currentCrossfade += (targetCrossfade - currentCrossfade) * 0.006f
 
-            var monoSum = 0f
+            val fadeGain = if (!bypass && flushFadePos < flushFadeTotal && flushFadeTotal > 0) {
+                val g = flushFadePos.toFloat() / flushFadeTotal.toFloat()
+                flushFadePos++
+                g
+            } else {
+                1f
+            }
+            val combinedGain = currentPreamp * currentReplayGainLinear * protectionHeadroom
+            val masterEnv = currentSleepFade * currentCrossfade * currentFineVolume * fadeGain
+
+            var framePeak = 0f
             for (ch in 0 until channels) {
-                val raw = sanitize(readNormalizedFloat(inputBuffer, encoding))
+                val raw = sanitize(readNormalizedFloat(srcBuf, encoding))
                 if (ch == 0 && replayGainOn && explicitRgDb == null) sumSqIn += raw * raw
                 var s = raw
                 if (!bypass) {
-                    s *= currentPreamp * currentReplayGainLinear
-                    if (eqOn && ch == 0) {
+                    s *= combinedGain
+                    if (eqOn) {
                         for (idx in 0 until activeBandCount) {
                             s = leftFilters[activeBandIndices[idx]].process(s)
                         }
-                        s = sanitize(s)
                     }
-                    s = if (limiter) softKneeGuard(s) else s.coerceIn(-1f, 1f)
-                } else {
-                    s = s.coerceIn(-1f, 1f)
+                    if (paraOn) {
+                        for (idx in 0 until activeParaCount) {
+                            s = paraLeftFilters[activeParaIndices[idx]].process(s)
+                        }
+                    }
+                    s = sanitize(s)
                 }
-                if (currentSleepFade < 0.9995f) {
-                    s = sanitize(s * currentSleepFade)
+                val ax = abs(s)
+                if (ax > framePeak) framePeak = ax
+                frameSamples[ch] = s
+            }
+
+            if (!bypass && limiter) {
+                if (framePeak * limiterGain > limiterCeiling && framePeak > 1e-6f) {
+                    val instantGain = (limiterCeiling / framePeak).coerceIn(0.05f, 1f)
+                    if (instantGain < limiterGain) limiterGain = instantGain
+                } else {
+                    limiterGain += (1f - limiterGain) * limiterRelease
+                }
+            } else {
+                limiterGain = 1f
+            }
+
+            var monoSum = 0f
+            for (ch in 0 until channels) {
+                var s = frameSamples[ch]
+                s = if (!bypass && limiter) {
+                    softKneeGuard(s * limiterGain)
+                } else {
+                    s.coerceIn(-1f, 1f)
+                }
+                if (masterEnv < 0.9995f) {
+                    s = sanitize(s * masterEnv)
                 }
                 if (outputFloat) {
                     outputBuffer.putFloat(s)
@@ -1080,8 +1182,8 @@ class CyberDspAudioProcessor(
      * Unlike hard clamps, has continuous first derivative and never produces flat-top aliasing screech.
      */
     private fun softKneeGuard(x: Float): Float {
-        val threshold = 0.94f
-        val ceiling = 0.995f
+        val threshold = 0.93f
+        val ceiling = 0.992f
         val headroom = ceiling - threshold
         val ax = abs(x)
         if (ax <= threshold) return x
@@ -1096,9 +1198,11 @@ class CyberDspAudioProcessor(
         if (force || gains != lastConfiguredGains) {
             lastConfiguredGains = gains
             var activeCount = 0
+            var peakBoost = 0f
             for (i in 0 until numBands) {
                 val freq = DspConfig.EQ_FREQUENCIES_HZ[i].toDouble()
-                val gain = gains.getOrElse(i) { 0f }.toDouble()
+                val gainF = gains.getOrElse(i) { 0f }
+                val gain = gainF.toDouble()
                 val type = when (i) {
                     0 -> BiquadFilter.FilterType.LOW_SHELF
                     numBands - 1 -> BiquadFilter.FilterType.HIGH_SHELF
@@ -1109,15 +1213,18 @@ class CyberDspAudioProcessor(
                 rightFilters[i].configure(type, sr, freq, gain, q)
                 if (abs(gain) > 0.05 && freq < sr * 0.46) {
                     activeBandIndices[activeCount++] = i
+                    if (gainF > peakBoost) peakBoost = gainF
                 }
             }
             activeBandCount = activeCount
+            maxEqBoostDb = peakBoost
         }
 
         val pBands = config.parametricBands
         if (force || pBands != lastConfiguredParaBands) {
             lastConfiguredParaBands = pBands
             var pCount = 0
+            var peakParaBoost = 0f
             for (i in 0 until maxParametricBands) {
                 val band = pBands.getOrNull(i)
                 if (band != null && band.enabled && abs(band.gainDb) > 0.05f && band.freqHz.toDouble() < sr * 0.46) {
@@ -1136,12 +1243,14 @@ class CyberDspAudioProcessor(
                         band.q.toDouble()
                     )
                     activeParaIndices[pCount++] = i
+                    if (band.gainDb > peakParaBoost) peakParaBoost = band.gainDb
                 } else {
                     paraLeftFilters[i].configure(BiquadFilter.FilterType.PEAKING, sr, 1000.0, 0.0, 1.41)
                     paraRightFilters[i].configure(BiquadFilter.FilterType.PEAKING, sr, 1000.0, 0.0, 1.41)
                 }
             }
             activeParaCount = pCount
+            maxParaBoostDb = peakParaBoost
         }
     }
 
@@ -1156,7 +1265,11 @@ class CyberDspAudioProcessor(
         return if (x == 0L) 1L else x
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        resetProcessingState()
+    }
+
+    private fun resetProcessingState() {
         for (i in 0 until numBands) {
             leftFilters[i].reset()
             rightFilters[i].reset()
@@ -1185,10 +1298,12 @@ class CyberDspAudioProcessor(
         limiterGain = 1f
         lastLivePublishNs = 0L
         lastFlowPublishNs = 0L
+        flushFadeTotal = (outputSampleRate * 0.004).roundToInt().coerceIn(32, 384)
+        flushFadePos = 0
     }
 
     override fun onReset() {
-        onFlush()
+        resetProcessingState()
         fftRing.fill(0f)
         oscRingL.fill(0f)
         oscRingR.fill(0f)

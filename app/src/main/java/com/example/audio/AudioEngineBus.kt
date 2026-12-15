@@ -93,8 +93,13 @@ object AudioEngineBus {
     @Volatile
     var hideShortClips: Boolean = false
 
+    /**
+     * Controls whether AudioTrack output uses PCM_FLOAT (wired/USB DAC) vs TPDF-dithered PCM_16BIT.
+     * Defaults to false because many OEM AudioFlinger & Bluetooth A2DP HALs crackle with PCM_FLOAT;
+     * internal EQ, AutoEQ, Warmth, Crossfeed, and Limiter always run in 32-bit Float / 64-bit Double.
+     */
     @Volatile
-    var floatOutputEnabled: Boolean = true
+    var floatOutputEnabled: Boolean = false
 
     @Volatile
     var usbDacDirectRateEnabled: Boolean = true
@@ -226,11 +231,25 @@ object AudioEngineBus {
     @Volatile
     var lastLivePublishElapsedNs: Long = 0L
 
-    fun isLiveSignalFresh(nowNs: Long = System.nanoTime(), windowMs: Long = 220L): Boolean {
+    private val _audioStreamingFlow = MutableStateFlow(false)
+    val audioStreamingFlow: StateFlow<Boolean> = _audioStreamingFlow.asStateFlow()
+
+    fun setAudioStreaming(active: Boolean) {
+        if (_audioStreamingFlow.value != active) {
+            _audioStreamingFlow.value = active
+        }
+    }
+
+    /**
+     * Checks whether live PCM telemetry arrived recently. Tolerates small negative VSync clock skew
+     * between Choreographer frame timestamps and audio-thread `System.nanoTime()` calls.
+     */
+    fun isLiveSignalFresh(nowNs: Long = System.nanoTime(), windowMs: Long = 280L): Boolean {
         val last = lastLivePublishElapsedNs
         if (last == 0L) return false
         val delta = nowNs - last
-        return delta in 0L..(windowMs * 1_000_000L)
+        val windowNs = windowMs * 1_000_000L
+        return delta in -150_000_000L..windowNs
     }
 
     fun publishLiveFast(
@@ -254,6 +273,7 @@ object AudioEngineBus {
         liveBassEnergy = bassEnergy
         lastLivePublishElapsedNs = System.nanoTime()
         liveAnalysisSequence += 1L
+        setAudioStreaming(true)
     }
 
     fun publishLiveOscilloscope(
@@ -265,7 +285,9 @@ object AudioEngineBus {
         System.arraycopy(left, 0, liveOscLeft, 0, count)
         System.arraycopy(right, 0, liveOscRight, 0, count)
         liveOscPhaseCorrelation = phaseCorrelation.coerceIn(-1f, 1f)
+        lastLivePublishElapsedNs = System.nanoTime()
         liveOscSequence += 1L
+        setAudioStreaming(true)
     }
 
     fun clearLiveFast() {
@@ -284,6 +306,7 @@ object AudioEngineBus {
         lastLivePublishElapsedNs = 0L
         liveAnalysisSequence += 1L
         liveOscSequence += 1L
+        setAudioStreaming(false)
     }
 
     fun publishAnalysis(
@@ -363,6 +386,9 @@ object AudioEngineBus {
         liveBassEnergy = (liveBassEnergy * 0.72f).takeIf { it > 0.008f } ?: 0f
         liveAnalysisSequence += 1L
         liveOscSequence += 1L
+        if (liveVuLeft == 0f && liveVuRight == 0f && liveBassEnergy == 0f) {
+            setAudioStreaming(false)
+        }
 
         _telemetry.update { current ->
             val decayedOscL = if (oscilloscopeActive) {

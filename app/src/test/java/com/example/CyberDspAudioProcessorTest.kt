@@ -1,11 +1,16 @@
 package com.example
 
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.ToInt16PcmAudioProcessor
 import com.example.audio.AudioEngineBus
 import com.example.audio.CyberDspAudioProcessor
+import com.example.audio.WalkmanAudioProcessorChain
 import com.example.data.FlacHeaderParser
 import com.example.model.DspConfig
+import com.google.common.collect.ImmutableList
 import com.example.util.HardwareProfile
 import com.example.util.HardwareProfileState
 import com.example.util.PerformanceMode
@@ -517,7 +522,121 @@ class CyberDspAudioProcessorTest {
             AudioEngineBus.uiTelemetryActive = true
         }
     }
+
+    @Test
+    fun walkmanAudioProcessorChainRunsInRealMedia3PipelineFor16Bit24BitFloatAndMonoWithoutError() {
+        AudioEngineBus.clearLiveFast()
+        AudioEngineBus.onUiForegrounded()
+        AudioEngineBus.oscilloscopeActive = true
+        try {
+            // Regression test for the exact Media3 1.11 bug where DefaultAudioProcessorChain placed
+            // CyberDspAudioProcessor BEFORE SilenceSkippingAudioProcessor -> UnhandledAudioFormatException
+            // whenever preferFloatOutput=true, and where setEnableFloatOutput(true) bypassed DSP on 24-bit!
+            val dsp = CyberDspAudioProcessor(
+                preferFloatOutput = true,
+                targetOutputSampleRateHz = 48000,
+                preserveStandardRates = true
+            )
+            val chain = WalkmanAudioProcessorChain(dspProcessor = dsp)
+            chain.applySkipSilenceEnabled(false)
+            chain.applyPlaybackParameters(PlaybackParameters(1.0f, 1.0f))
+
+            val pipeline = AudioProcessingPipeline(
+                ImmutableList.builder<androidx.media3.common.audio.AudioProcessor>()
+                    .add(ToInt16PcmAudioProcessor())
+                    .add(*chain.audioProcessors)
+                    .build()
+            )
+
+            // 1. 16-bit 44.1 kHz Stereo (MP3/AAC) — must NOT throw and must preserve native 44.1 kHz!
+            AudioEngineBus.setDspConfig(
+                DspConfig(
+                    pureDirectBypass = false,
+                    eqEnabled = true,
+                    bandGainsDb = listOf(6f, 4f, 2f, 0f, -1f, 1f, 3f, 5f, 4f, 2f),
+                    parametricEnabled = true,
+                    parametricBands = DspConfig.AUTO_EQ_PROFILES.first { it.id == "qcy_t13_pro" }.bands,
+                    softClipLimiter = true
+                )
+            )
+            val outFmt16 = pipeline.configure(AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
+            assertEquals("Standard 44.1 kHz must pass through without resampling", 44100, outFmt16.sampleRate)
+            assertEquals(C.ENCODING_PCM_FLOAT, outFmt16.encoding)
+            pipeline.flush()
+
+            val frames = 2048
+            val in16 = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frames) {
+                val s = (sin(2.0 * PI * 120.0 * i / 44100.0) * 32000.0).toInt().toShort()
+                in16.putShort(s)
+                in16.putShort(s)
+            }
+            in16.flip()
+            pipeline.queueInput(in16)
+            val out16 = pipeline.output
+            assertTrue("Pipeline must output float audio for 16-bit input", out16.remaining() > 0)
+            while (out16.remaining() >= 4) {
+                val sample = out16.float
+                assertTrue("Output sample clipped or NaN: $sample", sample.isFinite() && sample in -0.995f..0.995f)
+            }
+            assertTrue("Audio streaming flow must activate", AudioEngineBus.audioStreamingFlow.value)
+            assertTrue("Live FFT spectrum must be populated", (AudioEngineBus.liveSpectrumTargets.maxOrNull() ?: 0f) > 0.1f)
+            assertTrue("Live CRT scope must be populated", AudioEngineBus.liveOscLeft.any { kotlin.math.abs(it) > 0.05f })
+
+            // 2. 24-bit 96 kHz Hi-Res FLAC — must pass through ToInt16 -> Chain -> CyberDspAudioProcessor
+            AudioEngineBus.clearLiveFast()
+            val outFmt24 = pipeline.configure(AudioFormat(96000, 2, C.ENCODING_PCM_24BIT))
+            assertEquals("96 kHz without USB DAC must cleanly align to 48 kHz", 48000, outFmt24.sampleRate)
+            pipeline.flush()
+
+            val in24 = ByteBuffer.allocateDirect(frames * 6).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frames) {
+                val s = (sin(2.0 * PI * 440.0 * i / 96000.0) * 6_000_000.0).toInt()
+                repeat(2) {
+                    in24.put((s and 0xFF).toByte())
+                    in24.put(((s shr 8) and 0xFF).toByte())
+                    in24.put(((s shr 16) and 0xFF).toByte())
+                }
+            }
+            in24.flip()
+            pipeline.queueInput(in24)
+            val out24 = pipeline.output
+            assertTrue("Pipeline must output processed audio for 24-bit Hi-Res input", out24.remaining() > 0)
+            assertTrue("24-bit Hi-Res must still feed live FFT", AudioEngineBus.liveAnalysisSequence > 0L)
+            assertTrue("24-bit Hi-Res must still feed live CRT scope", AudioEngineBus.liveOscSequence > 0L)
+
+            // 3. Mono 24-bit split across unaligned byte boundary (verifies residualByteCount anti-crackling fix)
+            val monoDsp = CyberDspAudioProcessor(preferFloatOutput = false, preserveStandardRates = true)
+            val monoFmt = monoDsp.configure(AudioFormat(44100, 1, C.ENCODING_PCM_24BIT))
+            assertEquals(1, monoFmt.channelCount)
+            assertEquals(C.ENCODING_PCM_16BIT, monoFmt.encoding)
+            monoDsp.flush()
+
+            val monoFrames = 512
+            val monoRaw = ByteArray(monoFrames * 3)
+            val monoWrap = ByteBuffer.wrap(monoRaw).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until monoFrames) {
+                val s = (sin(2.0 * PI * 300.0 * i / 44100.0) * 5_000_000.0).toInt()
+                monoWrap.put((s and 0xFF).toByte())
+                monoWrap.put(((s shr 8) and 0xFF).toByte())
+                monoWrap.put(((s shr 16) and 0xFF).toByte())
+            }
+            val split = 500 // not divisible by 3!
+            val mPart1 = ByteBuffer.allocateDirect(split).order(ByteOrder.LITTLE_ENDIAN).apply { put(monoRaw, 0, split); flip() }
+            val mPart2 = ByteBuffer.allocateDirect(monoRaw.size - split).order(ByteOrder.LITTLE_ENDIAN).apply { put(monoRaw, split, monoRaw.size - split); flip() }
+            monoDsp.queueInput(mPart1)
+            val mOut1 = monoDsp.output.remaining() / 2
+            monoDsp.queueInput(mPart2)
+            val mOut2 = monoDsp.output.remaining() / 2
+            assertEquals("Mono unaligned residual bytes must reconstruct all frames without shift/static", monoFrames, mOut1 + mOut2)
+        } finally {
+            AudioEngineBus.oscilloscopeActive = false
+            AudioEngineBus.setDspConfig(DspConfig())
+            AudioEngineBus.uiTelemetryActive = true
+        }
+    }
 }
+
 
 
 

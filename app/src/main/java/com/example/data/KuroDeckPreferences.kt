@@ -40,7 +40,7 @@ data class AppSettings(
     val hideShortClips: Boolean = false,
     val seekStepSeconds: Int = 10,
     val mechanicalSfxEnabled: Boolean = true,
-    val floatOutputEnabled: Boolean = true,
+    val floatOutputEnabled: Boolean = false,
     val usbDacDirectRateEnabled: Boolean = true
 )
 
@@ -177,7 +177,7 @@ class KuroDeckPreferences(private val context: Context) {
             hideShortClips = prefs[Keys.HIDE_SHORT_CLIPS] ?: false,
             seekStepSeconds = (prefs[Keys.SEEK_STEP_SECONDS] ?: 10).coerceIn(5, 30),
             mechanicalSfxEnabled = prefs[Keys.MECHANICAL_SFX_ENABLED] ?: true,
-            floatOutputEnabled = prefs[Keys.FLOAT_OUTPUT_ENABLED] ?: true,
+            floatOutputEnabled = prefs[Keys.FLOAT_OUTPUT_ENABLED] ?: false,
             usbDacDirectRateEnabled = prefs[Keys.USB_DAC_DIRECT_RATE] ?: true
         )
     }

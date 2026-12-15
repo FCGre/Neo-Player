@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.AudioEngineBus
 import com.example.audio.VisualizerStyle
 import com.example.ui.theme.BoneWhite
@@ -80,8 +81,10 @@ fun PixelLedSpectrumVisualizer(
     val frameTick = remember { mutableLongStateOf(0L) }
     val wavePath = remember { Path() }
     val waveFillPath = remember { Path() }
+    val isAudioStreaming by AudioEngineBus.audioStreamingFlow.collectAsStateWithLifecycle()
+    val effectiveLive = isPlaying || isAudioStreaming
 
-    LaunchedEffect(useLiveBus, isPlaying) {
+    LaunchedEffect(useLiveBus, effectiveLive) {
         if (!useLiveBus) return@LaunchedEffect
         var lastNanos = 0L
         while (isActive) {
@@ -91,7 +94,7 @@ fun PixelLedSpectrumVisualizer(
                 val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = now
 
-                signalLive = isPlaying || AudioEngineBus.isLiveSignalFresh(now)
+                signalLive = effectiveLive || AudioEngineBus.isLiveSignalFresh()
                 val attackAlpha = (1f - exp(-dt * 62f)).coerceIn(0.18f, 1f)
                 val releaseAlpha = (1f - exp(-dt * 14f)).coerceIn(0.05f, 0.85f)
                 val targets = AudioEngineBus.liveSpectrumTargets
@@ -477,8 +480,10 @@ fun DualStereoVuBar(
     val livePeakR = remember { mutableFloatStateOf(0f) }
     val clipLatchL = remember { mutableStateOf(false) }
     val clipLatchR = remember { mutableStateOf(false) }
+    val isAudioStreaming by AudioEngineBus.audioStreamingFlow.collectAsStateWithLifecycle()
+    val effectiveLive = isPlaying || isAudioStreaming
 
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(effectiveLive) {
         var lastNanos = 0L
         var clipTimerL = 0f
         var clipTimerR = 0f
@@ -489,7 +494,7 @@ fun DualStereoVuBar(
                 val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.045f)
                 lastNanos = now
 
-                signalLive = isPlaying || AudioEngineBus.isLiveSignalFresh(now)
+                signalLive = effectiveLive || AudioEngineBus.isLiveSignalFresh()
                 val attack = (1f - exp(-dt * 56f)).coerceIn(0.16f, 1f)
                 val release = (1f - exp(-dt * 14f)).coerceIn(0.05f, 0.85f)
 

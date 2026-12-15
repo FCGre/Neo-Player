@@ -111,12 +111,13 @@ class CyberPlaybackService : MediaSessionService() {
         val nativeSampleRateHz = resolveNativeAudioTrackSampleRate()
         val usbDacRates = resolveUsbDacSupportedRates()
         AudioEngineBus.supportedUsbDacRates = usbDacRates
-        val preferFloat = AudioEngineBus.floatOutputEnabled
+        val preferFloat = shouldAllowFloatTrackOutput()
         val preferredDspBlockFrames = resolveAlignedDspBlockFrames()
         val activeDsp = CyberDspAudioProcessor(
             preferFloatOutput = preferFloat,
             targetOutputSampleRateHz = nativeSampleRateHz,
-            preferredBlockFrames = preferredDspBlockFrames
+            preferredBlockFrames = preferredDspBlockFrames,
+            preserveStandardRates = true
         ).apply {
             updateOutputCapabilities(
                 targetRateHz = nativeSampleRateHz,
@@ -125,6 +126,7 @@ class CyberPlaybackService : MediaSessionService() {
             )
         }
         dspProcessor = activeDsp
+        val processorChain = WalkmanAudioProcessorChain(dspProcessor = activeDsp)
         com.example.util.WalkmanDiagnostics.log(
             "SERVICE",
             "AudioSink init: oem=${hw.oemFamily.badgeLabel}, float32=$preferFloat, nativeRate=${nativeSampleRateHz}Hz, pcmBuf=${hw.pcmMinBufferUs / 1000}..${hw.pcmMaxBufferUs / 1000}ms, usbRates=${usbDacRates.joinToString(",")}, block=$preferredDspBlockFrames"
@@ -142,11 +144,18 @@ class CyberPlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                // CRITICAL: Always pass enableFloatOutput=false to DefaultAudioSink!
+                // In Media3 1.11+, DefaultAudioSink.setEnableFloatOutput(true) short-circuits
+                // audioProcessorChain completely on 24-bit/32-bit/Float PCM streams, silently
+                // disabling EQ, Limiter, Visualizer, and Oscilloscope. Our custom
+                // WalkmanAudioProcessorChain runs CyberDspAudioProcessor LAST so it processes
+                // 100% of streams in 32-bit Float / 64-bit Double internally and cleanly controls
+                // the final AudioTrack PCM format.
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(AudioEngineBus.floatOutputEnabled)
+                    .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                    .setAudioProcessors(arrayOf(activeDsp))
+                    .setAudioProcessorChain(processorChain)
                     .build()
             }
         }
@@ -186,6 +195,9 @@ class CyberPlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) {
+                    AudioEngineBus.setAudioStreaming(false)
+                }
                 syncHomeWidget(player)
             }
 
@@ -273,7 +285,7 @@ class CyberPlaybackService : MediaSessionService() {
                 dspProcessor?.updateOutputCapabilities(
                     targetRateHz = resolveNativeAudioTrackSampleRate(),
                     hardwareRates = updatedUsbRates,
-                    preferFloat = AudioEngineBus.floatOutputEnabled
+                    preferFloat = shouldAllowFloatTrackOutput()
                 )
                 exoPlayer?.let { p ->
                     p.setHandleAudioBecomingNoisy(AudioEngineBus.pauseOnHeadsetDisconnect)
@@ -502,7 +514,7 @@ class CyberPlaybackService : MediaSessionService() {
                     dspProcessor?.updateOutputCapabilities(
                         targetRateHz = resolveNativeAudioTrackSampleRate(),
                         hardwareRates = usbRates,
-                        preferFloat = AudioEngineBus.floatOutputEnabled
+                        preferFloat = shouldAllowFloatTrackOutput()
                     )
                     if (!initialized) {
                         initialized = true
@@ -535,7 +547,7 @@ class CyberPlaybackService : MediaSessionService() {
                     dspProcessor?.updateOutputCapabilities(
                         targetRateHz = resolveNativeAudioTrackSampleRate(),
                         hardwareRates = usbRates,
-                        preferFloat = AudioEngineBus.floatOutputEnabled
+                        preferFloat = shouldAllowFloatTrackOutput()
                     )
                 }
             }
@@ -647,6 +659,28 @@ class CyberPlaybackService : MediaSessionService() {
         exoPlayer = null
         dspProcessor = null
         super.onDestroy()
+    }
+
+    /**
+     * Float32 AudioTrack output is only permitted when explicitly enabled AND no Bluetooth A2DP/BLE
+     * device is active. Many OEM Bluetooth stacks & speaker HALs exhibit severe static/crackling
+     * when fed PCM_FLOAT directly, whereas TPDF-dithered PCM_16BIT is universally artifact-free.
+     */
+    private fun shouldAllowFloatTrackOutput(): Boolean {
+        if (!AudioEngineBus.floatOutputEnabled) return false
+        return !isBluetoothOutputConnected()
+    }
+
+    private fun isBluetoothOutputConnected(): Boolean {
+        return runCatching {
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return false
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { dev ->
+                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
+        }.getOrDefault(false)
     }
 
     private fun resolveUsbDacSupportedRates(): IntArray {

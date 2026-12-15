@@ -105,7 +105,7 @@ fun SettingsScreen(
     resumeLastPosition: Boolean,
     hardwareOffloadEnabled: Boolean,
     lossyHeadroomGuard: Boolean,
-    floatOutputEnabled: Boolean = true,
+    floatOutputEnabled: Boolean = false,
     usbDacDirectRateEnabled: Boolean = true,
     visualizerPeakHold: Boolean,
     visualizerSensitivity: Float,

@@ -495,13 +495,15 @@ private fun CrtOscilloscopeTube(
     val smoothGainRef = remember { floatArrayOf(1.6f) }
     val smoothCorrRef = remember { floatArrayOf(1.0f) }
     var hasLiveSignal by remember { mutableStateOf(false) }
+    val isAudioStreaming by AudioEngineBus.audioStreamingFlow.collectAsStateWithLifecycle()
+    val effectiveLive = isPlaying || isAudioStreaming
 
-    LaunchedEffect(isPlaying, isFrozen, scopeGain) {
+    LaunchedEffect(effectiveLive, isFrozen, scopeGain) {
         var lastOscSeq = -1L
         while (isActive) {
             var keepRunning = false
-            withFrameNanos { now ->
-                val signalLive = isPlaying || AudioEngineBus.isLiveSignalFresh(now, windowMs = 260L)
+            withFrameNanos { _ ->
+                val signalLive = effectiveLive || AudioEngineBus.isLiveSignalFresh(windowMs = 300L)
                 if (hasLiveSignal != signalLive) {
                     hasLiveSignal = signalLive
                 }

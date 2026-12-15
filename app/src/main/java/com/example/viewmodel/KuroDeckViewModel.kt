@@ -98,7 +98,7 @@ data class KuroDeckUiState(
     val resumeLastPosition: Boolean = true,
     val hardwareOffloadEnabled: Boolean = true,
     val lossyHeadroomGuard: Boolean = true,
-    val floatOutputEnabled: Boolean = true,
+    val floatOutputEnabled: Boolean = false,
     val usbDacDirectRateEnabled: Boolean = true,
     val visualizerPeakHold: Boolean = true,
     val visualizerSensitivity: Float = 1.0f,

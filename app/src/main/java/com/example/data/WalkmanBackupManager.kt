@@ -223,7 +223,7 @@ object WalkmanBackupManager {
             hideShortClips = setObj.optBoolean("hideShortClips", false),
             seekStepSeconds = setObj.optInt("seekStepSeconds", 10).coerceIn(5, 60),
             mechanicalSfxEnabled = setObj.optBoolean("mechanicalSfxEnabled", true),
-            floatOutputEnabled = setObj.optBoolean("floatOutputEnabled", true),
+            floatOutputEnabled = setObj.optBoolean("floatOutputEnabled", false),
             usbDacDirectRateEnabled = setObj.optBoolean("usbDacDirectRateEnabled", true)
         )
 
