@@ -121,14 +121,16 @@ fun DeskStandByOverlay(
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (isActive) {
-            nowEpochMs = System.currentTimeMillis()
-            delay(1000L)
+            val now = System.currentTimeMillis()
+            nowEpochMs = now
+            val nextTickDelay = (1000L - (now % 1000L) + 16L).coerceIn(100L, 1016L)
+            delay(nextTickDelay)
         }
     }
 
     var showControls by remember { mutableStateOf(true) }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.US) }
-    val secFormatter = remember { SimpleDateFormat(":ss", Locale.US) }
+    val secFormatter = remember { SimpleDateFormat("ss", Locale.US) }
     val dateFormatter = remember { SimpleDateFormat("EEE // dd MMM yyyy", Locale.US) }
 
     val dateObj = remember(nowEpochMs) { Date(nowEpochMs) }
@@ -326,34 +328,69 @@ private fun DeskClockBlock(
     accent: Color,
     compact: Boolean
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.Bottom) {
+    val secBadgeShape = remember { CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp) }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val availW = maxWidth.value.coerceAtLeast(240f)
+        val mainFontSp = if (compact) {
+            (availW * 0.132f).coerceIn(30f, 42f).sp
+        } else {
+            (availW * 0.128f).coerceIn(36f, 50f).sp
+        }
+        val secFontSp = (mainFontSp.value * 0.38f).coerceIn(14f, 19f).sp
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                Text(
+                    text = hhmm,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = ArcadePixelFontFamily,
+                        fontSize = mainFontSp,
+                        lineHeight = mainFontSp,
+                        letterSpacing = 2.sp
+                    ),
+                    color = accent,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = if (compact) 4.dp else 6.dp)
+                        .clip(secBadgeShape)
+                        .background(PanelSlate.copy(alpha = 0.82f))
+                        .border(1.dp, NeonCyan.copy(alpha = 0.65f), secBadgeShape)
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                        .testTag("desk_clock_seconds_badge"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = secStr,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = ArcadePixelFontFamily,
+                            fontSize = secFontSp,
+                            lineHeight = secFontSp,
+                            letterSpacing = 1.sp
+                        ),
+                        color = NeonCyan,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             Text(
-                text = hhmm,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = ArcadePixelFontFamily,
-                    fontSize = if (compact) 46.sp else 58.sp,
-                    letterSpacing = 3.sp
-                ),
-                color = accent,
-                maxLines = 1
-            )
-            Text(
-                text = secStr,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = ArcadePixelFontFamily,
-                    fontSize = if (compact) 18.sp else 22.sp
-                ),
-                color = NeonCyan,
-                modifier = Modifier.padding(bottom = if (compact) 6.dp else 9.dp)
+                text = dateStr,
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
+                color = MutedSteel,
+                maxLines = 1,
+                softWrap = false
             )
         }
-        Text(
-            text = dateStr,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
-            color = MutedSteel,
-            maxLines = 1
-        )
     }
 }
 

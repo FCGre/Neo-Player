@@ -100,6 +100,7 @@ data class KuroDeckUiState(
     val lossyHeadroomGuard: Boolean = true,
     val floatOutputEnabled: Boolean = false,
     val usbDacDirectRateEnabled: Boolean = true,
+    val dolbyAtmosEnabled: Boolean = true,
     val visualizerPeakHold: Boolean = true,
     val visualizerSensitivity: Float = 1.0f,
     val hideShortClips: Boolean = false,
@@ -271,6 +272,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     init {
         WalkmanSfxEngine.init(application)
         deviceProfiler.start()
+        com.example.audio.DolbySpatialManager(application)
+            .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
         observeOutputDeviceChanges()
         connectMediaSession()
         bootstrapLibraryAndPreferences()
@@ -281,6 +284,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             deviceProfiler.routeSnapshot.collect { snap ->
                 _uiState.update { it.copy(activeOutputRoute = snap.route) }
+                com.example.audio.DolbySpatialManager(getApplication())
+                    .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
                 val banner = dspManager.handleOutputRouteChange(snap.route, snap.matchedAutoEqId)
                 if (banner != null) {
                     _uiState.update { it.copy(statusBanner = banner) }
@@ -457,6 +462,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     lossyHeadroomGuard = savedAppSettings.lossyHeadroomGuard,
                     floatOutputEnabled = savedAppSettings.floatOutputEnabled,
                     usbDacDirectRateEnabled = savedAppSettings.usbDacDirectRateEnabled,
+                    dolbyAtmosEnabled = savedAppSettings.dolbyAtmosEnabled,
                     visualizerPeakHold = savedAppSettings.visualizerPeakHold,
                     visualizerSensitivity = savedAppSettings.visualizerSensitivity,
                     hideShortClips = savedMinDurationSec >= 30 || savedAppSettings.hideShortClips,
@@ -605,6 +611,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 lossyHeadroomGuard = defaults.lossyHeadroomGuard,
                 floatOutputEnabled = defaults.floatOutputEnabled,
                 usbDacDirectRateEnabled = defaults.usbDacDirectRateEnabled,
+                dolbyAtmosEnabled = defaults.dolbyAtmosEnabled,
                 visualizerPeakHold = defaults.visualizerPeakHold,
                 visualizerSensitivity = defaults.visualizerSensitivity,
                 hideShortClips = defaults.hideShortClips,
@@ -629,10 +636,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         AudioEngineBus.lossyHeadroomGuard = settings.lossyHeadroomGuard
         AudioEngineBus.floatOutputEnabled = settings.floatOutputEnabled
         AudioEngineBus.usbDacDirectRateEnabled = settings.usbDacDirectRateEnabled
+        AudioEngineBus.dolbyAtmosEnabled = settings.dolbyAtmosEnabled
         AudioEngineBus.visualizerPeakHold = settings.visualizerPeakHold
         AudioEngineBus.visualizerSensitivity = settings.visualizerSensitivity
         AudioEngineBus.hideShortClips = settings.hideShortClips
         AudioEngineBus.notifyServiceSettingsChanged()
+        com.example.audio.DolbySpatialManager(getApplication())
+            .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
     }
 
     private fun currentAppSettings(): com.example.data.AppSettings {
@@ -652,7 +662,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             seekStepSeconds = s.seekStepSeconds,
             mechanicalSfxEnabled = s.mechanicalSfxEnabled,
             floatOutputEnabled = s.floatOutputEnabled,
-            usbDacDirectRateEnabled = s.usbDacDirectRateEnabled
+            usbDacDirectRateEnabled = s.usbDacDirectRateEnabled,
+            dolbyAtmosEnabled = s.dolbyAtmosEnabled
         )
     }
 
@@ -676,6 +687,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 lossyHeadroomGuard = next.lossyHeadroomGuard,
                 floatOutputEnabled = next.floatOutputEnabled,
                 usbDacDirectRateEnabled = next.usbDacDirectRateEnabled,
+                dolbyAtmosEnabled = next.dolbyAtmosEnabled,
                 visualizerPeakHold = next.visualizerPeakHold,
                 visualizerSensitivity = next.visualizerSensitivity,
                 hideShortClips = next.hideShortClips,
@@ -743,6 +755,22 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         com.example.util.WalkmanDiagnostics.log("DAC", "USB DAC Direct Sample Rate -> $next")
         _uiState.update {
             it.copy(statusBanner = if (next) "USB DAC NATIVE RATE // ENABLED" else "USB DAC NATIVE RATE // STANDARD")
+        }
+    }
+
+    fun toggleDolbyAtmos() {
+        val next = !_uiState.value.dolbyAtmosEnabled
+        updateAppSettings { it.copy(dolbyAtmosEnabled = next) }
+        com.example.util.WalkmanDiagnostics.log("ATMOS", "Dolby Atmos / Spatial Audio -> $next")
+        val state = AudioEngineBus.dolbySpatialState.value
+        _uiState.update {
+            it.copy(
+                statusBanner = when {
+                    !state.hardwareSupported -> "DOLBY ATMOS // NOT SUPPORTED ON THIS DEVICE"
+                    next -> "DOLBY ATMOS // ENABLED (${state.activeRouteLabel})"
+                    else -> "DOLBY ATMOS // BYPASSED"
+                }
+            )
         }
     }
 
@@ -1788,6 +1816,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     lossyHeadroomGuard = payload.appSettings.lossyHeadroomGuard,
                     floatOutputEnabled = payload.appSettings.floatOutputEnabled,
                     usbDacDirectRateEnabled = payload.appSettings.usbDacDirectRateEnabled,
+                    dolbyAtmosEnabled = payload.appSettings.dolbyAtmosEnabled,
                     visualizerPeakHold = payload.appSettings.visualizerPeakHold,
                     visualizerSensitivity = payload.appSettings.visualizerSensitivity,
                     seekStepSeconds = payload.appSettings.seekStepSeconds,

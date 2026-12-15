@@ -115,6 +115,22 @@ object AudioEngineBus {
     var bluetoothHeadroomGuardDb: Float = 0f
 
     @Volatile
+    var dolbyAtmosEnabled: Boolean = true
+
+    @Volatile
+    var dolbyAtmosHeadroomGuardDb: Float = 0f
+
+    @Volatile
+    var activeAudioSessionId: Int = 0
+
+    private val _dolbySpatialState = MutableStateFlow(DolbySpatialState())
+    val dolbySpatialState: StateFlow<DolbySpatialState> = _dolbySpatialState.asStateFlow()
+
+    fun publishDolbySpatialState(state: DolbySpatialState) {
+        _dolbySpatialState.value = state
+    }
+
+    @Volatile
     var connectedAccessoryName: String? = null
 
     private val _detectedAutoEqProfileId = MutableStateFlow<String?>(null)

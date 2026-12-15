@@ -107,6 +107,7 @@ fun SettingsScreen(
     lossyHeadroomGuard: Boolean,
     floatOutputEnabled: Boolean = false,
     usbDacDirectRateEnabled: Boolean = true,
+    dolbyAtmosEnabled: Boolean = true,
     visualizerPeakHold: Boolean,
     visualizerSensitivity: Float,
     hideShortClips: Boolean,
@@ -144,6 +145,7 @@ fun SettingsScreen(
     onToggleLossyHeadroomGuard: () -> Unit,
     onToggleFloatOutput: () -> Unit = {},
     onToggleUsbDacDirectRate: () -> Unit = {},
+    onToggleDolbyAtmos: () -> Unit = {},
     onToggleVisualizerPeakHold: () -> Unit,
     onSelectVisualizerSensitivity: (Float) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
@@ -403,13 +405,15 @@ fun SettingsScreen(
                         lossyHeadroomGuard = lossyHeadroomGuard,
                         floatOutputEnabled = floatOutputEnabled,
                         usbDacDirectRateEnabled = usbDacDirectRateEnabled,
+                        dolbyAtmosEnabled = dolbyAtmosEnabled,
                         onToggleAutoDeviceProfiles = onToggleAutoDeviceProfiles,
                         onToggleReplayGain = onToggleReplayGain,
                         onReplayGainTargetChange = onReplayGainTargetChange,
                         onToggleHardwareOffload = onToggleHardwareOffload,
                         onToggleLossyHeadroomGuard = onToggleLossyHeadroomGuard,
                         onToggleFloatOutput = onToggleFloatOutput,
-                        onToggleUsbDacDirectRate = onToggleUsbDacDirectRate
+                        onToggleUsbDacDirectRate = onToggleUsbDacDirectRate,
+                        onToggleDolbyAtmos = onToggleDolbyAtmos
                     )
 
                     // 7. Spectrum Visualizer & Metering Settings

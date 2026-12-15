@@ -99,6 +99,7 @@ class CyberPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var dspProcessor: CyberDspAudioProcessor? = null
+    private var dolbySpatialManager: DolbySpatialManager? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var consecutiveErrors = 0
@@ -164,10 +165,12 @@ class CyberPlaybackService : MediaSessionService() {
             .setConstantBitrateSeekingEnabled(true)
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
 
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
+        val dolbyManager = DolbySpatialManager(this)
+        dolbySpatialManager = dolbyManager
+        val initialDolbyState = dolbyManager.refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+        dolbyManager.start(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+
+        val audioAttributes = buildWalkmanAudioAttributes(allowSpatial = initialDolbyState.isActiveForPlayback)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -186,7 +189,21 @@ class CyberPlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        val initialSessionId = player.audioSessionId
+        if (initialSessionId > 0) {
+            AudioEngineBus.activeAudioSessionId = initialSessionId
+            dolbyManager.syncAudioEffectSession(initialSessionId, initialDolbyState.isActiveForPlayback)
+        }
+
         player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId > 0) {
+                    AudioEngineBus.activeAudioSessionId = audioSessionId
+                    val state = dolbySpatialManager?.refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+                    dolbySpatialManager?.syncAudioEffectSession(audioSessionId, state?.isActiveForPlayback == true)
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     consecutiveErrors = 0
@@ -271,10 +288,11 @@ class CyberPlaybackService : MediaSessionService() {
                 Triple(cfg.skipSilenceEnabled, canUseHardwareOffload(cfg) && !uiActive && !scopeActive, cfg.pureDirectBypass)
             }
                 .distinctUntilChanged()
-                .collect { (skipSilence, offloadAllowed, _) ->
+                .collect { (skipSilence, offloadAllowed, pureDirect) ->
                     exoPlayer?.let { p ->
                         p.skipSilenceEnabled = skipSilence
                         applyAudioOffloadPreference(p, offloadAllowed)
+                        syncDolbySpatialRouting(p, pureDirect)
                     }
                 }
         }
@@ -290,6 +308,7 @@ class CyberPlaybackService : MediaSessionService() {
                 exoPlayer?.let { p ->
                     p.setHandleAudioBecomingNoisy(AudioEngineBus.pauseOnHeadsetDisconnect)
                     applyAudioOffloadPreference(p, canUseHardwareOffload(AudioEngineBus.currentConfigSnapshot))
+                    syncDolbySpatialRouting(p, AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
                 }
             }
         }
@@ -516,6 +535,9 @@ class CyberPlaybackService : MediaSessionService() {
                         hardwareRates = usbRates,
                         preferFloat = shouldAllowFloatTrackOutput()
                     )
+                    exoPlayer?.let { p ->
+                        syncDolbySpatialRouting(p, AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+                    }
                     if (!initialized) {
                         initialized = true
                         return
@@ -549,6 +571,9 @@ class CyberPlaybackService : MediaSessionService() {
                         hardwareRates = usbRates,
                         preferFloat = shouldAllowFloatTrackOutput()
                     )
+                    exoPlayer?.let { p ->
+                        syncDolbySpatialRouting(p, AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+                    }
                 }
             }
             audioDeviceCallback = callback
@@ -644,6 +669,9 @@ class CyberPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        dolbySpatialManager?.release()
+        dolbySpatialManager = null
+        AudioEngineBus.activeAudioSessionId = 0
         audioDeviceCallback?.let { cb ->
             runCatching {
                 val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
@@ -659,6 +687,39 @@ class CyberPlaybackService : MediaSessionService() {
         exoPlayer = null
         dspProcessor = null
         super.onDestroy()
+    }
+
+    private fun buildWalkmanAudioAttributes(allowSpatial: Boolean): AudioAttributes {
+        return AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setSpatializationBehavior(
+                if (allowSpatial) C.SPATIALIZATION_BEHAVIOR_AUTO
+                else C.SPATIALIZATION_BEHAVIOR_NEVER
+            )
+            .setIsContentSpatialized(false)
+            .build()
+    }
+
+    private fun syncDolbySpatialRouting(player: ExoPlayer, pureDirectBypass: Boolean) {
+        val manager = dolbySpatialManager ?: return
+        val state = manager.refreshState(pureDirectBypass)
+        val allowSpatial = state.isActiveForPlayback
+        val targetBehavior = if (allowSpatial) {
+            C.SPATIALIZATION_BEHAVIOR_AUTO
+        } else {
+            C.SPATIALIZATION_BEHAVIOR_NEVER
+        }
+        if (player.audioAttributes.spatializationBehavior != targetBehavior) {
+            runCatching {
+                player.setAudioAttributes(buildWalkmanAudioAttributes(allowSpatial), true)
+            }
+        }
+        val sessionId = player.audioSessionId
+        if (sessionId > 0) {
+            AudioEngineBus.activeAudioSessionId = sessionId
+            manager.syncAudioEffectSession(sessionId, allowSpatial)
+        }
     }
 
     /**

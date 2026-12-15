@@ -460,8 +460,10 @@ class CyberDspAudioProcessor(
         val isLossyTrack = AudioEngineBus.activeTrackIsLossy
         val lossyIspHeadroom = if (!bypass && isLossyTrack && AudioEngineBus.lossyHeadroomGuard) 0.93325f else 1.0f // -0.6 dB ISP guard for MP3/lossy masters
         val oemAndBtGuardDb = if (!bypass) {
-            (com.example.util.HardwareProfile.current.oemHeadroomGuardDb + AudioEngineBus.bluetoothHeadroomGuardDb)
-                .coerceIn(-1.5f, 0f)
+            (com.example.util.HardwareProfile.current.oemHeadroomGuardDb +
+                AudioEngineBus.bluetoothHeadroomGuardDb +
+                AudioEngineBus.dolbyAtmosHeadroomGuardDb)
+                .coerceIn(-1.8f, 0f)
         } else 0f
         // Automatic EQ + AutoEQ positive boost headroom protection prevents heavy Bass/V-Shape + AutoEQ
         // stacking from slamming loud 0 dBFS masters into distortion/crackling.
@@ -776,8 +778,10 @@ class CyberDspAudioProcessor(
         val isLossyTrack = AudioEngineBus.activeTrackIsLossy
         val lossyIspHeadroom = if (!bypass && isLossyTrack && AudioEngineBus.lossyHeadroomGuard) 0.93325f else 1.0f
         val oemAndBtGuardDb = if (!bypass) {
-            (com.example.util.HardwareProfile.current.oemHeadroomGuardDb + AudioEngineBus.bluetoothHeadroomGuardDb)
-                .coerceIn(-1.5f, 0f)
+            (com.example.util.HardwareProfile.current.oemHeadroomGuardDb +
+                AudioEngineBus.bluetoothHeadroomGuardDb +
+                AudioEngineBus.dolbyAtmosHeadroomGuardDb)
+                .coerceIn(-1.8f, 0f)
         } else 0f
         val stackedBoostDb = if (!bypass && limiter && channels == 1) {
             ((if (eqOn) maxEqBoostDb else 0f) + (if (paraOn) maxParaBoostDb else 0f)).coerceAtLeast(0f)

@@ -271,8 +271,7 @@ fun DeckScreen(
                         accentColor = accentColor,
                         compactWidth = false,
                         compactHeight = true,
-                        onOpenDspCore = onOpenDspCore,
-                        onOpenScope = onOpenScope
+                        onOpenDspCore = onOpenDspCore
                     )
                     DeckWaveformSection(
                         positionMsFlow = positionMsFlow,
@@ -388,8 +387,7 @@ fun DeckScreen(
                     accentColor = accentColor,
                     compactWidth = isCompactWidth,
                     compactHeight = isCompactHeight,
-                    onOpenDspCore = onOpenDspCore,
-                    onOpenScope = onOpenScope
+                    onOpenDspCore = onOpenDspCore
                 )
 
                 // 6. Clean Full-Width Interactive Waveform Scrubber (isolated position collector + A-B & bookmark markers)
@@ -1185,8 +1183,7 @@ private fun DeckFftPanel(
     accentColor: Color,
     compactWidth: Boolean,
     compactHeight: Boolean,
-    onOpenDspCore: () -> Unit,
-    onOpenScope: () -> Unit
+    onOpenDspCore: () -> Unit
 ) {
     val haptics = rememberCyberHaptics()
     // Only observe processingPath & visualizerStyle changes so DeckFftPanel NEVER recomposes on 60-120fps FFT/VU ticks!
@@ -1194,6 +1191,7 @@ private fun DeckFftPanel(
         telemetryFlow.map { it.processingPath }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = telemetryFlow.value.processingPath)
     val vizStyle by AudioEngineBus.visualizerStyle.collectAsStateWithLifecycle()
+    val dolbyState by AudioEngineBus.dolbySpatialState.collectAsStateWithLifecycle()
 
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -1248,26 +1246,23 @@ private fun DeckFftPanel(
                     )
                 }
 
-                // Dedicated CRT Oscilloscope Launch Pill
-                Box(
-                    modifier = Modifier
-                        .clip(CutCornerShape(3.dp))
-                        .background(accentColor.copy(alpha = 0.14f))
-                        .border(0.8.dp, accentColor.copy(alpha = 0.65f), CutCornerShape(3.dp))
-                        .clickable {
-                            haptics.click()
-                            onOpenScope()
-                        }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                        .testTag("deck_open_scope_chip")
-                ) {
-                    Text(
-                        text = "SCOPE",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 8.5.sp else 9.sp),
-                        color = accentColor,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                if (dolbyState.isActiveForPlayback) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CutCornerShape(3.dp))
+                            .background(accentColor.copy(alpha = 0.16f))
+                            .border(0.8.dp, accentColor.copy(alpha = 0.65f), CutCornerShape(3.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                            .testTag("deck_atmos_active_badge")
+                    ) {
+                        Text(
+                            text = if (dolbyState.hasDolbyAtmosEngine) "ATMOS" else "SPATIAL",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 8.sp else 8.5.sp),
+                            color = accentColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.audio.AudioEngineBus
 import com.example.model.AudioTelemetry
 import com.example.model.AutoEqProfile
 import com.example.model.DspConfig
@@ -597,6 +598,7 @@ private fun DspLiveSignalCard(
     isPlaying: Boolean
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    val dolbyState by AudioEngineBus.dolbySpatialState.collectAsStateWithLifecycle()
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
         borderColor = if (pureDirectBypass) NeonCyan else CyberYellow.copy(alpha = 0.65f),
@@ -612,6 +614,26 @@ private fun DspLiveSignalCard(
                 pureDirectBypass = pureDirectBypass,
                 isPlaying = isPlaying
             )
+            if (dolbyState.isActiveForPlayback) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CyberBadge(
+                        label = dolbyState.statusBadge,
+                        accentColor = NeonCyan,
+                        filled = true
+                    )
+                    Text(
+                        text = "-0.5 dB ATMOS GUARD",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = MutedSteel,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             DualStereoVuBar(
                 vuLeft = telemetry.vuLeft,
                 vuRight = telemetry.vuRight,

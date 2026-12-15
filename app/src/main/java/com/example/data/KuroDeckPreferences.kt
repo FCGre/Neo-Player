@@ -41,7 +41,8 @@ data class AppSettings(
     val seekStepSeconds: Int = 10,
     val mechanicalSfxEnabled: Boolean = true,
     val floatOutputEnabled: Boolean = false,
-    val usbDacDirectRateEnabled: Boolean = true
+    val usbDacDirectRateEnabled: Boolean = true,
+    val dolbyAtmosEnabled: Boolean = true
 )
 
 private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
@@ -82,6 +83,7 @@ class KuroDeckPreferences(private val context: Context) {
         val LOSSY_HEADROOM_GUARD = booleanPreferencesKey("aud_lossy_headroom_guard")
         val FLOAT_OUTPUT_ENABLED = booleanPreferencesKey("aud_float_output")
         val USB_DAC_DIRECT_RATE = booleanPreferencesKey("aud_usb_dac_direct_rate")
+        val DOLBY_ATMOS_ENABLED = booleanPreferencesKey("aud_dolby_atmos_enabled")
         val VISUALIZER_PEAK_HOLD = booleanPreferencesKey("viz_peak_hold")
         val VISUALIZER_SENSITIVITY = floatPreferencesKey("viz_sensitivity")
         val HIDE_SHORT_CLIPS = booleanPreferencesKey("lib_hide_short_clips")
@@ -178,7 +180,8 @@ class KuroDeckPreferences(private val context: Context) {
             seekStepSeconds = (prefs[Keys.SEEK_STEP_SECONDS] ?: 10).coerceIn(5, 30),
             mechanicalSfxEnabled = prefs[Keys.MECHANICAL_SFX_ENABLED] ?: true,
             floatOutputEnabled = prefs[Keys.FLOAT_OUTPUT_ENABLED] ?: false,
-            usbDacDirectRateEnabled = prefs[Keys.USB_DAC_DIRECT_RATE] ?: true
+            usbDacDirectRateEnabled = prefs[Keys.USB_DAC_DIRECT_RATE] ?: true,
+            dolbyAtmosEnabled = prefs[Keys.DOLBY_ATMOS_ENABLED] ?: true
         )
     }
 
@@ -306,6 +309,7 @@ class KuroDeckPreferences(private val context: Context) {
             prefs[Keys.MECHANICAL_SFX_ENABLED] = settings.mechanicalSfxEnabled
             prefs[Keys.FLOAT_OUTPUT_ENABLED] = settings.floatOutputEnabled
             prefs[Keys.USB_DAC_DIRECT_RATE] = settings.usbDacDirectRateEnabled
+            prefs[Keys.DOLBY_ATMOS_ENABLED] = settings.dolbyAtmosEnabled
         }
     }
 

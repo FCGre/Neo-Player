@@ -97,6 +97,7 @@ object WalkmanBackupManager {
             put("mechanicalSfxEnabled", s.mechanicalSfxEnabled)
             put("floatOutputEnabled", s.floatOutputEnabled)
             put("usbDacDirectRateEnabled", s.usbDacDirectRateEnabled)
+            put("dolbyAtmosEnabled", s.dolbyAtmosEnabled)
         })
 
         root.put("favoriteIds", JSONArray(payload.favoriteIds.toList()))
@@ -224,7 +225,8 @@ object WalkmanBackupManager {
             seekStepSeconds = setObj.optInt("seekStepSeconds", 10).coerceIn(5, 60),
             mechanicalSfxEnabled = setObj.optBoolean("mechanicalSfxEnabled", true),
             floatOutputEnabled = setObj.optBoolean("floatOutputEnabled", false),
-            usbDacDirectRateEnabled = setObj.optBoolean("usbDacDirectRateEnabled", true)
+            usbDacDirectRateEnabled = setObj.optBoolean("usbDacDirectRateEnabled", true),
+            dolbyAtmosEnabled = setObj.optBoolean("dolbyAtmosEnabled", true)
         )
 
         val favSet = readStringSet(root.optJSONArray("favoriteIds"))

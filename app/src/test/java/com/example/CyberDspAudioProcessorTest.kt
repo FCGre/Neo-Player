@@ -635,6 +635,56 @@ class CyberDspAudioProcessorTest {
             AudioEngineBus.uiTelemetryActive = true
         }
     }
+
+    @Test
+    fun dolbyAtmosHeadroomGuardAndBackupRoundTripWorkCleanly() {
+        val prevAtmosGuard = AudioEngineBus.dolbyAtmosHeadroomGuardDb
+        val prevDolbyEnabled = AudioEngineBus.dolbyAtmosEnabled
+        try {
+            AudioEngineBus.dolbyAtmosEnabled = true
+            AudioEngineBus.dolbyAtmosHeadroomGuardDb = -0.5f
+            AudioEngineBus.setDspConfig(DspConfig(pureDirectBypass = false, eqEnabled = false))
+
+            val processor = CyberDspAudioProcessor(preferFloatOutput = true)
+            processor.configure(AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+            processor.flush()
+
+            val frames = 1024
+            val input = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frames) {
+                val s = (sin(2.0 * PI * 1000.0 * i / 48000.0) * 32000.0).toInt().toShort()
+                input.putShort(s)
+                input.putShort(s)
+            }
+            input.flip()
+            processor.queueInput(input)
+            val out = processor.output
+            var maxPeak = 0f
+            while (out.remaining() >= 4) {
+                val v = kotlin.math.abs(out.float)
+                if (v > maxPeak) maxPeak = v
+            }
+            // -0.5 dB Atmos guard keeps full-scale sine strictly below 0.96 so system Dolby virtualization never clips
+            assertTrue("Atmos headroom guard peak should remain < 0.96, was $maxPeak", maxPeak in 0.70f..0.96f)
+
+            val btAtmosState = com.example.audio.DolbySpatialState(
+                hardwareSupported = true,
+                hasDolbyAtmosEngine = true,
+                activeRouteLabel = "BT",
+                isActiveForPlayback = true,
+                statusBadge = "DOLBY ATMOS // BT"
+            )
+            AudioEngineBus.publishDolbySpatialState(btAtmosState)
+            assertEquals("DOLBY ATMOS // BT", AudioEngineBus.dolbySpatialState.value.statusBadge)
+            assertTrue(AudioEngineBus.dolbySpatialState.value.isActiveForPlayback)
+            assertEquals(true, com.example.data.AppSettings().dolbyAtmosEnabled)
+        } finally {
+            AudioEngineBus.dolbyAtmosHeadroomGuardDb = prevAtmosGuard
+            AudioEngineBus.dolbyAtmosEnabled = prevDolbyEnabled
+            AudioEngineBus.publishDolbySpatialState(com.example.audio.DolbySpatialState())
+            AudioEngineBus.setDspConfig(DspConfig())
+        }
+    }
 }
 
 

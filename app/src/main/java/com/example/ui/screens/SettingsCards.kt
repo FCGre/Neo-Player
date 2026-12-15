@@ -25,10 +25,14 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.example.R
+import com.example.audio.AudioEngineBus
+import com.example.audio.DolbySpatialManager
 import com.example.audio.WalkmanSfxEngine
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -513,16 +517,20 @@ internal fun SettingsOutputAndLoudnessCard(
     lossyHeadroomGuard: Boolean,
     floatOutputEnabled: Boolean,
     usbDacDirectRateEnabled: Boolean,
+    dolbyAtmosEnabled: Boolean = true,
     onToggleAutoDeviceProfiles: () -> Unit,
     onToggleReplayGain: () -> Unit,
     onReplayGainTargetChange: (Float) -> Unit,
     onToggleHardwareOffload: () -> Unit,
     onToggleLossyHeadroomGuard: () -> Unit,
     onToggleFloatOutput: () -> Unit,
-    onToggleUsbDacDirectRate: () -> Unit
+    onToggleUsbDacDirectRate: () -> Unit,
+    onToggleDolbyAtmos: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val haptics = rememberCyberHaptics()
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    val dolbyState by AudioEngineBus.dolbySpatialState.collectAsStateWithLifecycle()
     val safeGain = if (telemetry.activeReplayGainDb.isFinite()) telemetry.activeReplayGainDb else 0f
 
     CyberPanel(
@@ -710,6 +718,124 @@ internal fun SettingsOutputAndLoudnessCard(
                 accentColor = NeonCyan,
                 testTag = "settings_hw_offload_switch"
             )
+
+            // Dolby Atmos & Android Spatial Audio (Bluetooth & Built-in Speakers)
+            val dolbyAccent = when {
+                !dolbyState.hardwareSupported -> MutedSteel
+                dolbyState.isActiveForPlayback -> NeonCyan
+                else -> CyberYellow
+            }
+            val dolbyBoxShape = CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(dolbyBoxShape)
+                    .background(
+                        if (dolbyState.isActiveForPlayback) {
+                            NeonCyan.copy(alpha = 0.08f)
+                        } else {
+                            PanelElevated.copy(alpha = 0.65f)
+                        }
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (dolbyState.isActiveForPlayback) {
+                            NeonCyan.copy(alpha = 0.65f)
+                        } else {
+                            SteelBorder
+                        },
+                        shape = dolbyBoxShape
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SurroundSound,
+                        contentDescription = null,
+                        tint = dolbyAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "DOLBY ATMOS // SPATIAL",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (dolbyState.hardwareSupported) BoneWhite else MutedSteel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        CyberBadge(
+                            label = dolbyState.statusBadge,
+                            accentColor = dolbyAccent,
+                            filled = dolbyState.isActiveForPlayback
+                        )
+                    }
+                    Switch(
+                        checked = dolbyAtmosEnabled && dolbyState.hardwareSupported,
+                        enabled = dolbyState.hardwareSupported && !dspConfig.pureDirectBypass,
+                        onCheckedChange = {
+                            haptics.heavyToggle()
+                            onToggleDolbyAtmos()
+                        },
+                        modifier = Modifier.testTag("settings_dolby_atmos_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = VoidBlack,
+                            checkedTrackColor = NeonCyan
+                        )
+                    )
+                }
+
+                Text(
+                    text = dolbyState.detailLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MutedSteel,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (dolbyState.hasSystemFxPanel) {
+                    val fxShape = CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .clip(fxShape)
+                            .background(NeonCyan.copy(alpha = 0.14f))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.65f), fxShape)
+                            .clickable {
+                                haptics.confirm()
+                                val intent = DolbySpatialManager.createSystemFxPanelIntent(
+                                    context = context,
+                                    audioSessionId = AudioEngineBus.activeAudioSessionId
+                                )
+                                if (intent != null) {
+                                    runCatching { context.startActivity(intent) }
+                                }
+                            }
+                            .testTag("settings_open_dolby_panel_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (dolbyState.hasDolbyAtmosEngine) {
+                                "OPEN DOLBY ATMOS / SYSTEM FX"
+                            } else {
+                                "OPEN SYSTEM SPATIAL & AUDIO FX"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = NeonCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
     }
 }

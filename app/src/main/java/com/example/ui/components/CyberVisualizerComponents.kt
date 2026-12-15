@@ -9,16 +9,22 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -43,23 +50,28 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.AudioEngineBus
 import com.example.audio.VisualizerStyle
 import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.DimSteel
 import com.example.ui.theme.KatanaCrimson
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PanelSlate
 import com.example.ui.theme.PhosphorAmber
 import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.isActive
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -685,158 +697,386 @@ fun TacticalWaveformScrubber(
     val cyberHaptics = rememberCyberHaptics()
     var draggingFraction by remember { mutableStateOf<Float?>(null) }
     var lastHapticBucket by remember { mutableStateOf(-1) }
+    val isDragging = draggingFraction != null
     val safeDuration = durationMs.coerceAtLeast(1L)
     val progress = draggingFraction ?: (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val displayPositionMs = (progress * safeDuration).toLong()
+    val progressPct = (progress * 100f).roundToInt().coerceIn(0, 100)
     val peaks = remember(waveformPeaks) {
-        if (waveformPeaks.size >= 16) waveformPeaks else List(64) { 0.35f + (it % 5) * 0.12f }
+        if (waveformPeaks.size >= 16) waveformPeaks else List(64) { 0.30f + ((it * 7 + 3) % 9) * 0.075f }
     }
+    val railShape = remember { CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp, topStart = 2.dp, bottomEnd = 2.dp) }
+    val hudShape = remember { CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp) }
+    val diamondPath = remember { Path() }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (compact) 30.dp else 36.dp)
-                .testTag("waveform_scrubber")
-                .pointerInput(safeDuration) {
-                    detectTapGestures { offset ->
-                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        cyberHaptics.tick()
-                        onSeekToMs((frac * safeDuration).toLong())
-                    }
-                }
-                .pointerInput(safeDuration) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            draggingFraction = frac
-                            lastHapticBucket = (frac * 24f).toInt()
-                            cyberHaptics.tick()
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            draggingFraction = frac
-                            val bucket = (frac * 24f).toInt()
-                            if (bucket != lastHapticBucket) {
-                                lastHapticBucket = bucket
-                                cyberHaptics.tick()
-                            }
-                        },
-                        onDragEnd = {
-                            draggingFraction?.let { frac ->
-                                cyberHaptics.click()
-                                onSeekToMs((frac * safeDuration).toLong())
-                            }
-                            draggingFraction = null
-                            lastHapticBucket = -1
-                        },
-                        onDragCancel = {
-                            draggingFraction = null
-                            lastHapticBucket = -1
-                        }
+    val themeCyan = NeonCyan
+    val themeYellow = CyberYellow
+    val themeCrimson = KatanaCrimson
+    val themeBone = BoneWhite
+    val themeBorder = SteelBorder
+    val themeAmber = PhosphorAmber
+    val themeGreen = SignalGreen
+    val activeAccent = if (chronosActive) themeCrimson else themeYellow
+    val hasActiveLoop = loopPointAMs != null && loopPointBMs != null && loopPointBMs > loopPointAMs
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val containerWidth = maxWidth
+            val railHeight = if (compact) 36.dp else 44.dp
+
+            // Floating Live Scrubbing HUD Bubble above the finger while dragging
+            if (isDragging) {
+                val bubbleW = 104.dp
+                val rawX = (containerWidth - bubbleW) * progress
+                val clampedX = rawX.coerceIn(0.dp, (containerWidth - bubbleW).coerceAtLeast(0.dp))
+                Box(
+                    modifier = Modifier
+                        .offset(x = clampedX, y = (-22).dp)
+                        .width(bubbleW)
+                        .clip(hudShape)
+                        .background(VoidBlack.copy(alpha = 0.94f))
+                        .border(1.dp, activeAccent, hudShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${formatTimecode(displayPositionMs)} · $progressPct%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = activeAccent,
+                        maxLines = 1,
+                        softWrap = false
                     )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(
+                }
+            }
+
+            // Recessed Cyber-Tape Deck Waveform Rail
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (compact) 21.dp else 26.dp)
+                    .height(railHeight)
+                    .clip(railShape)
+                    .background(ChassisDark.copy(alpha = 0.72f))
+                    .border(
+                        width = if (isDragging) 1.2.dp else 0.85.dp,
+                        color = if (isDragging) activeAccent.copy(alpha = 0.85f) else themeBorder.copy(alpha = 0.55f),
+                        shape = railShape
+                    )
+                    .testTag("waveform_scrubber")
+                    .pointerInput(safeDuration) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            cyberHaptics.tick()
+                            onSeekToMs((frac * safeDuration).toLong())
+                        }
+                    }
+                    .pointerInput(safeDuration) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                draggingFraction = frac
+                                lastHapticBucket = (frac * 28f).toInt()
+                                cyberHaptics.tick()
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                draggingFraction = frac
+                                val bucket = (frac * 28f).toInt()
+                                if (bucket != lastHapticBucket) {
+                                    lastHapticBucket = bucket
+                                    cyberHaptics.tick()
+                                }
+                            },
+                            onDragEnd = {
+                                draggingFraction?.let { frac ->
+                                    cyberHaptics.click()
+                                    onSeekToMs((frac * safeDuration).toLong())
+                                }
+                                draggingFraction = null
+                                lastHapticBucket = -1
+                            },
+                            onDragCancel = {
+                                draggingFraction = null
+                                lastHapticBucket = -1
+                            }
+                        )
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
-                val count = peaks.size
-                val gap = 2.dp.toPx()
-                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-                val playheadX = progress * size.width
-                val playedColor = if (chronosActive) KatanaCrimson else CyberYellow
-                val unplayedColor = SteelBorder.copy(alpha = 0.55f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 26.dp else 34.dp)
+                ) {
+                    val count = peaks.size
+                    val w = size.width
+                    val h = size.height
+                    val waveH = h - 5.dp.toPx()
+                    val midY = waveH * 0.5f
+                    val gap = 1.8.dp.toPx()
+                    val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(1.8f)
+                    val corner = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
+                    val playheadX = (progress * w).coerceIn(0f, w)
 
-                if (loopPointAMs != null && loopPointBMs != null && loopPointBMs > loopPointAMs) {
-                    val xA = (loopPointAMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
-                    val xB = (loopPointBMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
+                    val playedBrush = Brush.horizontalGradient(
+                        0.0f to themeCyan.copy(alpha = 0.88f),
+                        0.55f to activeAccent,
+                        1.0f to if (chronosActive) themeBone else activeAccent,
+                        startX = 0f,
+                        endX = max(playheadX, 12f)
+                    )
+                    val unplayedColor = themeBorder.copy(alpha = 0.42f)
+
+                    // Subtle magnetic center tape-bias rail
+                    drawLine(
+                        color = themeBorder.copy(alpha = 0.28f),
+                        start = Offset(0f, midY),
+                        end = Offset(w, midY),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                    // Glowing played magnetic track core line
+                    if (playheadX > 1f) {
+                        drawLine(
+                            color = activeAccent.copy(alpha = 0.48f),
+                            start = Offset(0f, midY),
+                            end = Offset(playheadX, midY),
+                            strokeWidth = 1.4.dp.toPx()
+                        )
+                    }
+
+                    // Active A-B Loop Highlight Zone
+                    if (loopPointAMs != null && loopPointBMs != null && loopPointBMs > loopPointAMs) {
+                        val xA = (loopPointAMs.toFloat() / safeDuration).coerceIn(0f, 1f) * w
+                        val xB = (loopPointBMs.toFloat() / safeDuration).coerceIn(0f, 1f) * w
+                        drawRect(
+                            color = themeCyan.copy(alpha = 0.16f),
+                            topLeft = Offset(xA, 0f),
+                            size = Size((xB - xA).coerceAtLeast(2f), waveH)
+                        )
+                        drawLine(
+                            color = themeCyan.copy(alpha = 0.72f),
+                            start = Offset(xA, 0.5f),
+                            end = Offset(xB, 0.5f),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    }
+
+                    // Sculpted Waveform Bars with Magnetic Playhead Magnification Wave
+                    val focusRadius = if (isDragging) barW * 6.5f else barW * 3.8f
+                    for (i in 0 until count) {
+                        val x = i * (barW + gap)
+                        val barCenterX = x + barW * 0.5f
+                        val dist = abs(barCenterX - playheadX)
+                        val proximity = if (dist < focusRadius) {
+                            (1f - dist / focusRadius).coerceIn(0f, 1f)
+                        } else 0f
+                        val boost = 1f + proximity * (if (isDragging) 0.34f else 0.16f)
+
+                        val baseAmp = peaks[i].coerceIn(0.16f, 0.96f)
+                        val barH = (waveH * baseAmp * boost).coerceIn(3f, waveH)
+                        val top = midY - barH * 0.5f
+                        val isPlayed = barCenterX <= playheadX
+
+                        if (isPlayed) {
+                            if (proximity > 0.25f) {
+                                drawRoundRect(
+                                    color = activeAccent.copy(alpha = 0.24f * proximity),
+                                    topLeft = Offset(x - 0.8f, (top - 1f).coerceAtLeast(0f)),
+                                    size = Size(barW + 1.6f, (barH + 2f).coerceAtMost(waveH)),
+                                    cornerRadius = corner
+                                )
+                            }
+                            drawRoundRect(
+                                brush = playedBrush,
+                                topLeft = Offset(x, top),
+                                size = Size(barW, barH),
+                                cornerRadius = corner
+                            )
+                            // Crisp phosphor specular cap on high-energy played peaks
+                            if (baseAmp > 0.45f || proximity > 0.35f) {
+                                drawRect(
+                                    color = themeBone.copy(alpha = 0.45f + proximity * 0.45f),
+                                    topLeft = Offset(x, top),
+                                    size = Size(barW, 1.4.dp.toPx().coerceAtMost(barH))
+                                )
+                            }
+                        } else {
+                            drawRoundRect(
+                                color = if (proximity > 0.2f) {
+                                    activeAccent.copy(alpha = 0.24f + proximity * 0.32f)
+                                } else {
+                                    unplayedColor
+                                },
+                                topLeft = Offset(x, top),
+                                size = Size(barW, barH),
+                                cornerRadius = corner
+                            )
+                        }
+                    }
+
+                    // Bottom Studio Calibration Micro-Ruler Ticks (every 5%, major at 25%)
+                    val rulerY = h - 0.5.dp.toPx()
+                    val ticks = 20
+                    for (t in 0..ticks) {
+                        val tx = (w / ticks) * t
+                        val isMajor = t % 5 == 0
+                        val tickH = if (isMajor) 3.4.dp.toPx() else 1.8.dp.toPx()
+                        val tickColor = if (tx <= playheadX) {
+                            activeAccent.copy(alpha = if (isMajor) 0.85f else 0.45f)
+                        } else {
+                            themeBorder.copy(alpha = if (isMajor) 0.60f else 0.30f)
+                        }
+                        drawLine(
+                            color = tickColor,
+                            start = Offset(tx, rulerY - tickH),
+                            end = Offset(tx, rulerY),
+                            strokeWidth = if (isMajor) 1.2.dp.toPx() else 0.8.dp.toPx()
+                        )
+                    }
+
+                    // Bookmark Markers
+                    bookmarkPositionsMs.forEach { bmPos ->
+                        val bx = (bmPos.toFloat() / safeDuration).coerceIn(0f, 1f) * w
+                        drawLine(
+                            color = themeAmber,
+                            start = Offset(bx, 0f),
+                            end = Offset(bx, waveH),
+                            strokeWidth = 1.4.dp.toPx()
+                        )
+                        drawCircle(
+                            color = themeAmber,
+                            radius = 2.dp.toPx(),
+                            center = Offset(bx, 2.dp.toPx())
+                        )
+                    }
+
+                    // A-B Loop Pin Flags
+                    loopPointAMs?.let { aMs ->
+                        val xA = (aMs.toFloat() / safeDuration).coerceIn(0f, 1f) * w
+                        drawLine(
+                            color = themeCyan,
+                            start = Offset(xA, 0f),
+                            end = Offset(xA, waveH),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+                    loopPointBMs?.let { bMs ->
+                        val xB = (bMs.toFloat() / safeDuration).coerceIn(0f, 1f) * w
+                        drawLine(
+                            color = themeGreen,
+                            start = Offset(xB, 0f),
+                            end = Offset(xB, waveH),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+
+                    // Luminous Laser Playhead Beam + Precision Diamond Reticle
+                    val beamW = if (isDragging) 14.dp.toPx() else 9.dp.toPx()
                     drawRect(
-                        color = NeonCyan.copy(alpha = 0.18f),
-                        topLeft = Offset(xA, -2.dp.toPx()),
-                        size = Size((xB - xA).coerceAtLeast(2f), size.height + 4.dp.toPx())
+                        brush = Brush.horizontalGradient(
+                            0.0f to Color.Transparent,
+                            0.5f to activeAccent.copy(alpha = if (isDragging) 0.42f else 0.26f),
+                            1.0f to Color.Transparent,
+                            startX = playheadX - beamW * 0.5f,
+                            endX = playheadX + beamW * 0.5f
+                        ),
+                        topLeft = Offset(playheadX - beamW * 0.5f, 0f),
+                        size = Size(beamW, waveH)
                     )
-                }
-
-                for (i in 0 until count) {
-                    val x = i * (barW + gap)
-                    val amp = peaks[i].coerceIn(0.14f, 1f)
-                    val h = size.height * amp
-                    val top = (size.height - h) / 2f
-                    val isPlayed = x + barW * 0.5f <= playheadX
-
-                    drawRect(
-                        color = if (isPlayed) playedColor else unplayedColor,
-                        topLeft = Offset(x, top),
-                        size = Size(barW, h)
-                    )
-                }
-
-                bookmarkPositionsMs.forEach { bmPos ->
-                    val bx = (bmPos.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
                     drawLine(
-                        color = PhosphorAmber,
-                        start = Offset(bx, -2.dp.toPx()),
-                        end = Offset(bx, size.height + 2.dp.toPx()),
-                        strokeWidth = 1.6.dp.toPx()
+                        color = if (isDragging) themeBone else themeCrimson,
+                        start = Offset(playheadX, 0f),
+                        end = Offset(playheadX, waveH),
+                        strokeWidth = if (isDragging) 2.4.dp.toPx() else 2.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
-                    drawCircle(
-                        color = PhosphorAmber,
-                        radius = 2.2.dp.toPx(),
-                        center = Offset(bx, -2.dp.toPx())
-                    )
-                }
+                    // Top precision chevron marker
+                    val chev = 3.2.dp.toPx()
+                    diamondPath.reset()
+                    diamondPath.moveTo(playheadX, chev)
+                    diamondPath.lineTo(playheadX - chev, 0f)
+                    diamondPath.lineTo(playheadX + chev, 0f)
+                    diamondPath.close()
+                    drawPath(path = diamondPath, color = themeBone)
 
-                loopPointAMs?.let { aMs ->
-                    val xA = (aMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
-                    drawLine(
-                        color = NeonCyan,
-                        start = Offset(xA, -3.dp.toPx()),
-                        end = Offset(xA, size.height + 3.dp.toPx()),
-                        strokeWidth = 2.dp.toPx()
-                    )
+                    // Center glowing diamond reticle
+                    val retR = if (isDragging) 4.dp.toPx() else 3.dp.toPx()
+                    diamondPath.reset()
+                    diamondPath.moveTo(playheadX, midY - retR)
+                    diamondPath.lineTo(playheadX + retR, midY)
+                    diamondPath.lineTo(playheadX, midY + retR)
+                    diamondPath.lineTo(playheadX - retR, midY)
+                    diamondPath.close()
+                    drawPath(path = diamondPath, color = themeBone)
                 }
-                loopPointBMs?.let { bMs ->
-                    val xB = (bMs.toFloat() / safeDuration).coerceIn(0f, 1f) * size.width
-                    drawLine(
-                        color = SignalGreen,
-                        start = Offset(xB, -3.dp.toPx()),
-                        end = Offset(xB, size.height + 3.dp.toPx()),
-                        strokeWidth = 2.dp.toPx()
-                    )
-                }
-
-                drawLine(
-                    color = KatanaCrimson,
-                    start = Offset(playheadX, -3.dp.toPx()),
-                    end = Offset(playheadX, size.height + 3.dp.toPx()),
-                    strokeWidth = 2.5.dp.toPx(),
-                    cap = StrokeCap.Square
-                )
-                drawCircle(
-                    color = BoneWhite,
-                    radius = 3.dp.toPx(),
-                    center = Offset(playheadX, size.height / 2f)
-                )
             }
         }
 
+        // Precision Timecode Telemetry Footer (ELAPSED // PCT or SCRUB or A-B // -REMAINING)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = formatTimecode(displayPositionMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (chronosActive) KatanaCrimson else CyberYellow
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = activeAccent,
+                maxLines = 1,
+                softWrap = false
             )
+
+            Box(
+                modifier = Modifier
+                    .clip(hudShape)
+                    .background(
+                        when {
+                            isDragging -> activeAccent.copy(alpha = 0.20f)
+                            hasActiveLoop -> themeCyan.copy(alpha = 0.16f)
+                            else -> PanelSlate.copy(alpha = 0.72f)
+                        }
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = when {
+                            isDragging -> activeAccent.copy(alpha = 0.8f)
+                            hasActiveLoop -> themeCyan.copy(alpha = 0.7f)
+                            else -> themeBorder.copy(alpha = 0.45f)
+                        },
+                        shape = hudShape
+                    )
+                    .padding(horizontal = 7.dp, vertical = 1.5.dp)
+            ) {
+                Text(
+                    text = when {
+                        isDragging -> "SEEK // $progressPct%"
+                        hasActiveLoop -> "A⇄B LOOP // $progressPct%"
+                        else -> "TAPE // $progressPct%"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                    color = when {
+                        isDragging -> activeAccent
+                        hasActiveLoop -> themeCyan
+                        else -> MutedSteel
+                    },
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
             Text(
                 text = "-${formatTimecode((safeDuration - displayPositionMs).coerceAtLeast(0L))}",
                 style = MaterialTheme.typography.labelMedium,
-                color = MutedSteel
+                color = MutedSteel,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
