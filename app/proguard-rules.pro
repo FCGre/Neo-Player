@@ -1,14 +1,20 @@
 # Neo Player R8 / ProGuard optimization rules
 
-# Preserve application entry points, background playback service, and home screen widget
+# Preserve application entry points, background playback service, home screen widgets, and tile service
 -keep class com.example.NeoPlayerApplication { *; }
 -keep class com.example.MainActivity { *; }
 -keep class com.example.audio.CyberPlaybackService { *; }
+-keep class com.example.audio.WalkmanQuickTileService { *; }
 -keep class com.example.widget.NeoPlayerWidgetProvider { *; }
+-keep class com.example.widget.WalkmanCompactWidgetProvider { *; }
 -keep class com.example.model.** { *; }
 
-# Keep Media3 ExoPlayer & MediaSession reflective classes / codecs
--keep class androidx.media3.** { *; }
+# Keep Media3 ExoPlayer & MediaSession reflective entry points cleanly while allowing R8 to strip unused media3 code
+-keep class androidx.media3.exoplayer.ExoPlayer$Builder { *; }
+-keep class androidx.media3.exoplayer.audio.DefaultAudioSink* { *; }
+-keep class androidx.media3.exoplayer.DefaultRenderersFactory { *; }
+-keep class androidx.media3.session.MediaSession* { *; }
+-keepclassmembers class * implements androidx.media3.common.Bundleable { *; }
 -dontwarn androidx.media3.**
 -dontwarn android.support.v4.media.**
 

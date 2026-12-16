@@ -9,6 +9,23 @@
 
     <!-- Deck Screen -->
     <string name="deck_speed_label">SPEED</string>
+    <string name="deck_mode_direct">DIRECT</string>
+    <string name="deck_mode_custom">CUSTOM</string>
+    <string name="deck_eq_10b">10B EQ</string>
+    <string name="deck_pure_direct_badge">PURE DIRECT</string>
+    <string name="deck_edit_tags">EDIT TAGS</string>
+    <string name="deck_scope">SCOPE</string>
+    <string name="deck_lyrics">LYRICS</string>
+    <string name="deck_car_hud">CAR HUD</string>
+    <string name="deck_desk">DESK</string>
+    <string name="deck_stats">STATS</string>
+    <string name="deck_sleep">SLEEP</string>
+    <string name="deck_end_trk">END TRK</string>
+    <string name="deck_empty_title_perm">NO INTERNAL AUDIO</string>
+    <string name="deck_empty_title_locked">STORAGE ACCESS LOCKED</string>
+    <string name="deck_grant">GRANT</string>
+    <string name="deck_rescan">RESCAN</string>
+    <string name="deck_import">IMPORT</string>
     <string name="cd_play">Play track</string>
     <string name="cd_pause">Pause track</string>
     <string name="cd_previous">Previous track</string>
@@ -30,12 +47,18 @@
     <string name="vault_filter_favorites">FAVORITES</string>
     <string name="vault_empty_title">NO SIGNAL DETECTED</string>
     <string name="vault_empty_hint">Import FLAC, WAV, MP3, or OPUS files from device storage.</string>
+    <string name="vault_action_rescan">RESCAN STORAGE</string>
+    <string name="vault_action_grant">GRANT STORAGE ACCESS</string>
+    <string name="vault_action_import_files">IMPORT AUDIO / FLAC</string>
+    <string name="vault_action_scan_folder">SCAN FOLDER</string>
+    <string name="vault_action_import_m3u8">IMPORT .M3U8 PLAYLIST</string>
 
     <!-- DSP Core Screen -->
     <string name="dsp_title">DSP AUDIO CORE</string>
     <string name="dsp_subtitle">32-BIT FLOAT BIQUAD ENGINE // ZERO-CLIP</string>
     <string name="dsp_pure_direct">PURE DIRECT BYPASS</string>
     <string name="dsp_pure_direct_desc">Route lossless PCM straight to DAC without DSP coloring</string>
+    <string name="dsp_custom_active_desc">Custom 32-bit DSP processing chain active</string>
     <string name="dsp_eq_section">10-BAND PARAMETRIC MATRIX</string>
     <string name="dsp_dynamics_section">ANALOG STAGE &amp; SPATIAL FIELD</string>
     <string name="dsp_speed_section">PLAYBACK SPEED &amp; PITCH</string>
@@ -56,6 +79,23 @@
     <string name="settings_title">SYSTEM CONFIG</string>
     <string name="settings_subtitle">HUD // HARDWARE // PLAYBACK // MAINTENANCE</string>
     <string name="cd_settings">Open Settings</string>
+    <string name="settings_display_hud">DISPLAY &amp; HUD</string>
+    <string name="settings_language_title">INTERFACE LANGUAGE</string>
+    <string name="settings_language_subtitle">Switch between System Auto, English, or Persian</string>
+    <string name="settings_lang_auto">AUTO</string>
+    <string name="settings_lang_en">ENG</string>
+    <string name="settings_lang_fa">فارسی</string>
+    <string name="settings_oled_title">OLED PURE BLACK MODE</string>
+    <string name="settings_oled_sub">Force #000000 void background across every theme for AMOLED power saving</string>
+    <string name="settings_crt_title">CRT SCANLINES FILTER</string>
+    <string name="settings_crt_sub">Slow retro phosphor scanline sweep behind deck &amp; buttons</string>
+    <string name="settings_keep_awake_title">KEEP SCREEN AWAKE</string>
+    <string name="settings_keep_awake_sub">Prevent display sleep while Deck or Visualizer is open</string>
+    <string name="settings_library_maint">LIBRARY &amp; MAINTENANCE</string>
+    <string name="settings_factory_reset_title">FACTORY RESET</string>
+    <string name="settings_factory_reset_body">Restore EQ, DSP effects, performance mode, haptics, theme palette, and all settings back to defaults?</string>
+    <string name="settings_reset_all_btn">RESET ALL</string>
+    <string name="settings_export_diag_btn">EXPORT ENGINE DIAGNOSTICS .TXT</string>
 
     <!-- Mechanical Cassette Home Widget -->
     <string name="widget_description">Walkman mechanical cassette playback controller</string>
@@ -78,4 +118,26 @@
     <string name="settings_mechanical_sfx_subtitle">Cassette deck Play latch, Stop release &amp; transport clicks</string>
     <string name="widget_compact_description">Walkman compact 4x1 cover art &amp; favorite playback bar</string>
     <string name="quick_tile_label">Walkman</string>
+
+    <!-- Dialogs & Tag Editor -->
+    <string name="dialog_save">SAVE</string>
+    <string name="dialog_cancel">CANCEL</string>
+    <string name="dialog_close">CLOSE</string>
+    <string name="dialog_done">DONE</string>
+    <string name="dialog_reset">RESET</string>
+    <string name="dialog_create">CREATE</string>
+    <string name="dialog_apply_all">APPLY ALL</string>
+    <string name="dialog_restore">RESTORE</string>
+    <string name="dialog_sleep_timer">SLEEP TIMER</string>
+    <string name="dialog_speed_title">CHRONOS // SPEED</string>
+    <string name="dialog_speed_sub">0.25X – 2.50X TIME-WARP // REAL-TIME SONIC</string>
+    <string name="dialog_ab_bookmarks_title">A-B LOOP &amp; BOOKMARKS</string>
+    <string name="dialog_tag_editor_title">TRACK METADATA &amp; COVER</string>
+    <string name="dialog_batch_tag_title">BATCH TAG EDITOR</string>
+    <string name="dialog_save_preset_title">SAVE CUSTOM EQ PRESET</string>
+    <string name="dialog_new_playlist_title">NEW PLAYLIST</string>
+    <string name="dialog_pick_cover">PICK COVER ART</string>
+    <string name="dialog_fetch_online">SYNC TIDAL / SPOTIFY / ITUNES</string>
+    <string name="dialog_use_walkman_cover">USE WALKMAN COVER</string>
+    <string name="dialog_default_cover_active">DEFAULT COVER ACTIVE</string>
 </resources>

@@ -1,0 +1,141 @@
+<resources>
+    <string name="app_name">Walkman</string>
+
+    <!-- ناوبری و تب‌ها -->
+    <string name="nav_deck">پخش‌کننده</string>
+    <string name="nav_library">آرشیو</string>
+    <string name="nav_dsp">موتور صدا</string>
+    <string name="nav_queue">صف پخش</string>
+
+    <!-- صفحه اصلی پخش‌کننده -->
+    <string name="deck_speed_label">سرعت</string>
+    <string name="deck_mode_direct">دایرکت</string>
+    <string name="deck_mode_custom">کاستوم</string>
+    <string name="deck_eq_10b">اکولایزر</string>
+    <string name="deck_pure_direct_badge">صدای دایرکت خالص</string>
+    <string name="deck_edit_tags">ویرایش تگ</string>
+    <string name="deck_scope">اسکوپ</string>
+    <string name="deck_lyrics">متن آهنگ</string>
+    <string name="deck_car_hud">حالت خودرو</string>
+    <string name="deck_desk">رومیزی</string>
+    <string name="deck_stats">آمار</string>
+    <string name="deck_sleep">خواب</string>
+    <string name="deck_end_trk">پایان ترک</string>
+    <string name="deck_empty_title_perm">فایل صوتی یافت نشد</string>
+    <string name="deck_empty_title_locked">دسترسی حافظه قفل است</string>
+    <string name="deck_grant">اعطای دسترسی</string>
+    <string name="deck_rescan">اسکن مجدد</string>
+    <string name="deck_import">افزودن فایل</string>
+    <string name="cd_play">پخش قطعه</string>
+    <string name="cd_pause">توقف موقت</string>
+    <string name="cd_previous">قطعه قبلی</string>
+    <string name="cd_next">قطعه بعدی</string>
+    <string name="cd_shuffle">تغییر حالت پخش تصادفی</string>
+    <string name="cd_repeat">تغییر حالت تکرار</string>
+    <string name="cd_favorite">علاقه‌مندی</string>
+    <string name="cd_edit_tags">ویرایش مشخصات و کاور قطعه</string>
+    <string name="cd_album_art">کاور آلبوم</string>
+    <string name="cd_import_files">افزودن فایل‌های صوتی</string>
+    <string name="cd_import_folder">اسکن پوشه موسیقی</string>
+
+    <!-- صفحه آرشیو -->
+    <string name="vault_title">آرشیو صوتی</string>
+    <string name="vault_subtitle">کتابخانه محلی و فایل‌های بی‌افت FLAC</string>
+    <string name="vault_search_placeholder">جستجوی نام آهنگ، خواننده یا فرمت&#8230;</string>
+    <string name="vault_filter_all">همه</string>
+    <string name="vault_filter_lossless">FLAC / WAV</string>
+    <string name="vault_filter_favorites">علاقه‌مندی‌ها</string>
+    <string name="vault_empty_title">سیگنالی یافت نشد</string>
+    <string name="vault_empty_hint">فایل‌های FLAC، WAV، MP3 یا OPUS را از حافظه دستگاه وارد کنید.</string>
+    <string name="vault_action_rescan">اسکن مجدد حافظه</string>
+    <string name="vault_action_grant">اعطای دسترسی حافظه</string>
+    <string name="vault_action_import_files">افزودن فایل صوتی / FLAC</string>
+    <string name="vault_action_scan_folder">اسکن پوشه</string>
+    <string name="vault_action_import_m3u8">ورود پلی‌لیست M3U8</string>
+
+    <!-- صفحه موتور صدا و DSP -->
+    <string name="dsp_title">پردازشگر صدای DSP</string>
+    <string name="dsp_subtitle">موتور ۳۲ بیتی Biquad // بدون کلیپ</string>
+    <string name="dsp_pure_direct">عبور مستقیم خالص (دایرکت)</string>
+    <string name="dsp_pure_direct_desc">ارسال مستقیم صدای بیت‌پرفکت به مبدل DAC بدون رنگ‌آمیزی DSP</string>
+    <string name="dsp_custom_active_desc">زنجیره پردازش ۳۲ بیتی کاستوم فعال است</string>
+    <string name="dsp_eq_section">ماتریس اکولایزر ۱۰ بانده</string>
+    <string name="dsp_dynamics_section">طبقه آنالوگ و میدان استریو</string>
+    <string name="dsp_speed_section">سرعت پخش و گام صدا</string>
+    <string name="dsp_preamp">پری‌امپ ورودی</string>
+    <string name="dsp_stereo_width">گستردگی استریو</string>
+    <string name="dsp_tape_warmth">گرمای نوار کاست</string>
+    <string name="dsp_crossfeed">کراس‌فید هدفون</string>
+    <string name="dsp_limiter">لیمیتر نرم ضددیستورشن</string>
+    <string name="dsp_speed">سرعت پخش</string>
+    <string name="dsp_pitch">تغییر گام (پیچ)</string>
+    <string name="dsp_reset">بازنشانی فلت</string>
+
+    <!-- صفحه صف پخش -->
+    <string name="queue_title">صف سیگنال پخش</string>
+    <string name="queue_subtitle">ترتیب پخش فعلی</string>
+
+    <!-- تنظیمات -->
+    <string name="settings_title">تنظیمات سیستم</string>
+    <string name="settings_subtitle">نمایشگر // سخت‌افزار // پخش // نگهداری</string>
+    <string name="cd_settings">باز کردن تنظیمات</string>
+    <string name="settings_display_hud">نمایشگر و پوسته HUD</string>
+    <string name="settings_language_title">زبان رابط کاربری</string>
+    <string name="settings_language_subtitle">انتخاب زبان برنامه بین خودکار سیستم، انگلیسی و فارسی</string>
+    <string name="settings_lang_auto">خودکار</string>
+    <string name="settings_lang_en">ENG</string>
+    <string name="settings_lang_fa">فارسی</string>
+    <string name="settings_oled_title">حالت مشکی مطلق OLED</string>
+    <string name="settings_oled_sub">اجبار پس‌زمینه کاملاً مشکی #000000 در تمام تم‌ها برای صرفه‌جویی AMOLED</string>
+    <string name="settings_crt_title">فیلتر خطوط CRT رترو</string>
+    <string name="settings_crt_sub">پویش ملایم خطوط فسفری کلاسیک در پس‌زمینه دکمه‌ها و دک</string>
+    <string name="settings_keep_awake_title">روشن ماندن صفحه</string>
+    <string name="settings_keep_awake_sub">جلوگیری از خاموش شدن صفحه‌نمایش هنگام باز بودن پخش‌کننده</string>
+    <string name="settings_library_maint">کتابخانه و نگهداری</string>
+    <string name="settings_factory_reset_title">بازنشانی کارخانه</string>
+    <string name="settings_factory_reset_body">آیا اکولایزر، تنظیمات DSP، حالت عملکرد، ویبره، پالت تم و همه تنظیمات به حالت پیش‌فرض بازگردد؟</string>
+    <string name="settings_reset_all_btn">بازنشانی کل</string>
+    <string name="settings_export_diag_btn">خروجی گزارش عیب‌یابی .TXT</string>
+
+    <!-- ویجت و کنترل اعلان -->
+    <string name="widget_description">کنترلر کاست مکانیکی Walkman</string>
+    <string name="widget_header_tag">WALKMAN // کاست HUD</string>
+    <string name="widget_default_title">WALKMAN</string>
+    <string name="widget_default_artist">برای بارگذاری لمس کنید</string>
+    <string name="widget_default_spec">FLOAT32 DSP</string>
+
+    <string name="notif_shuffle_on">پخش تصادفی روشن</string>
+    <string name="notif_shuffle_off">پخش تصادفی خاموش</string>
+    <string name="notif_repeat_off">تکرار خاموش</string>
+    <string name="notif_repeat_all">تکرار همه</string>
+    <string name="notif_repeat_one">تکرار یک قطعه</string>
+
+    <string name="cd_vault_search">باز/بسته کردن جستجو</string>
+    <string name="cd_vault_actions">منوی افزودن و اسکن فایل‌ها</string>
+    <string name="settings_mechanical_sfx_title">صدای مکانیکی دکمه‌های واکمن</string>
+    <string name="settings_mechanical_sfx_subtitle">کلیک فیزیکی دکمه‌های پخش، توقف و چفت کاست</string>
+    <string name="widget_compact_description">نوار فشرده کاور و کنترل پخش واکمن</string>
+    <string name="quick_tile_label">Walkman</string>
+
+    <!-- پنجره‌های بازشونده و ویرایشگر تگ -->
+    <string name="dialog_save">ذخیره</string>
+    <string name="dialog_cancel">انصراف</string>
+    <string name="dialog_close">بستن</string>
+    <string name="dialog_done">تایید</string>
+    <string name="dialog_reset">بازنشانی</string>
+    <string name="dialog_create">ساخت</string>
+    <string name="dialog_apply_all">اعمال به همه</string>
+    <string name="dialog_restore">بازیابی</string>
+    <string name="dialog_sleep_timer">تایمر خواب</string>
+    <string name="dialog_speed_title">کرونوس // سرعت پخش</string>
+    <string name="dialog_speed_sub">تغییر سرعت و گام بلادرنگ (۰.۲۵ تا ۲.۵۰ برابر)</string>
+    <string name="dialog_ab_bookmarks_title">حلقه A-B و نشانک‌ها</string>
+    <string name="dialog_tag_editor_title">ویرایش مشخصات و کاور</string>
+    <string name="dialog_batch_tag_title">ویرایش گروهی تگ‌ها</string>
+    <string name="dialog_save_preset_title">ذخیره پیش‌تنظیم اکولایزر</string>
+    <string name="dialog_new_playlist_title">پلی‌لیست جدید</string>
+    <string name="dialog_pick_cover">انتخاب کاور از گالری</string>
+    <string name="dialog_fetch_online">سینک تیدال / اسپاتیفای / آیتونز</string>
+    <string name="dialog_use_walkman_cover">استفاده از کاور واکمن</string>
+    <string name="dialog_default_cover_active">کاور پیش‌فرض فعال است</string>
+</resources>

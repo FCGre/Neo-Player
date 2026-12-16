@@ -58,6 +58,26 @@ val ShareTechMonoFontFamily = FontFamily(
     Font(R.font.share_tech_mono, FontWeight.Bold)
 )
 
+// Lalezar — Bold Persian cyberpunk display font matching Oxanium / Arcade aesthetic
+val LalezarFontFamily = FontFamily(
+    Font(R.font.lalezar, FontWeight.Normal),
+    Font(R.font.lalezar, FontWeight.Bold)
+)
+
+// Rubik — Geometric Persian/Latin hybrid matching Michroma / Silkscreen structure
+val RubikFontFamily = FontFamily(
+    Font(R.font.rubik, FontWeight.Normal),
+    Font(R.font.rubik, FontWeight.Medium),
+    Font(R.font.rubik, FontWeight.Bold)
+)
+
+// Vazirmatn — Clean modern Persian body font matching Rajdhani / Terminal clarity
+val VazirmatnFontFamily = FontFamily(
+    Font(R.font.vazirmatn, FontWeight.Normal),
+    Font(R.font.vazirmatn, FontWeight.Medium),
+    Font(R.font.vazirmatn, FontWeight.Bold)
+)
+
 val KuroDeckTypography = Typography(
     // Main headers -> Oxanium
     displayLarge = TextStyle(
@@ -157,3 +177,107 @@ val KuroDeckTypography = Typography(
         letterSpacing = 0.25.sp
     )
 )
+
+/**
+ * Persian cyberpunk typography carefully matched in weight, angularity, and optical rhythm
+ * to the English Oxanium / Michroma / Silkscreen stack, with letterSpacing = 0.sp so Persian
+ * connected cursive script never fractures.
+ */
+val KuroDeckPersianTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = LalezarFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 31.sp,
+        lineHeight = 36.sp,
+        letterSpacing = 0.sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = LalezarFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 25.sp,
+        lineHeight = 30.sp,
+        letterSpacing = 0.sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = LalezarFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 23.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = RubikFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 23.sp,
+        letterSpacing = 0.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = RubikFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.5.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = RubikFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.5.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = RubikFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.sp
+    ),
+    // Keep Share Tech Mono for timecodes, Hz, bit depth & numeric telemetry
+    labelMedium = TextStyle(
+        fontFamily = ShareTechMonoFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.5.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.4.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = RubikFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.sp
+    )
+)
+
+fun kuroDeckTypography(isPersian: Boolean): Typography =
+    if (isPersian) KuroDeckPersianTypography else KuroDeckTypography
+

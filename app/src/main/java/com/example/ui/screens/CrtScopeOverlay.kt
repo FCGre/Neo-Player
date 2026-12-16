@@ -22,10 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -375,7 +373,7 @@ fun CrtScopeOverlay(
                         .border(1.dp, SteelBorder, CutCornerShape(6.dp))
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
+                        imageVector = WalkmanIcons.SkipPrevious,
                         contentDescription = "Previous Track",
                         tint = BoneWhite
                     )
@@ -392,7 +390,7 @@ fun CrtScopeOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        imageVector = if (isPlaying) WalkmanIcons.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = if (isPlaying) VoidBlack else CyberYellow,
                         modifier = Modifier.size(28.dp)
@@ -408,7 +406,7 @@ fun CrtScopeOverlay(
                         .border(1.dp, SteelBorder, CutCornerShape(6.dp))
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                        imageVector = WalkmanIcons.SkipNext,
                         contentDescription = "Next Track",
                         tint = BoneWhite
                     )

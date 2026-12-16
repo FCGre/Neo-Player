@@ -165,37 +165,67 @@ object NeoPalettes {
                         mutedSteel = Color(0xFF9EA6B2),
                         dimSteel = Color(0xFF636A75)
                     )
-                    else -> NeoThemeSpec(
-                        voidBlack = Color(
-                            red = (extracted.darkTint.red * 0.55f).coerceIn(0.02f, 0.08f),
-                            green = (extracted.darkTint.green * 0.55f).coerceIn(0.02f, 0.08f),
-                            blue = (extracted.darkTint.blue * 0.55f).coerceIn(0.02f, 0.08f)
-                        ),
-                        chassisDark = extracted.darkTint,
-                        panelSlate = Color(
-                            red = (extracted.darkTint.red * 1.45f + 0.03f).coerceAtMost(0.20f),
-                            green = (extracted.darkTint.green * 1.45f + 0.03f).coerceAtMost(0.20f),
-                            blue = (extracted.darkTint.blue * 1.45f + 0.03f).coerceAtMost(0.20f)
-                        ),
-                        panelElevated = Color(
-                            red = (extracted.darkTint.red * 2.0f + 0.05f).coerceAtMost(0.26f),
-                            green = (extracted.darkTint.green * 2.0f + 0.05f).coerceAtMost(0.26f),
-                            blue = (extracted.darkTint.blue * 2.0f + 0.05f).coerceAtMost(0.26f)
-                        ),
-                        steelBorder = extracted.primary.copy(alpha = 0.38f),
-                        steelBorderBright = extracted.primary.copy(alpha = 0.62f),
-                        cyberYellow = extracted.primary,
-                        cyberYellowDim = extracted.primary.copy(alpha = 0.45f),
-                        neonCyan = extracted.secondary,
-                        neonCyanDim = extracted.secondary.copy(alpha = 0.45f),
-                        katanaCrimson = extracted.accent,
-                        katanaCrimsonDim = extracted.accent.copy(alpha = 0.45f),
-                        phosphorAmber = extracted.secondary,
-                        signalGreen = extracted.primary,
-                        boneWhite = Color(0xFFF6F2EE),
-                        mutedSteel = Color(0xFFB3A9A4),
-                        dimSteel = Color(0xFF706864)
-                    )
+                    else -> {
+                        val tint = extracted.darkTint
+                        val surfaceBase = Color(
+                            red = (tint.red * 1.38f + 0.025f).coerceAtMost(0.19f),
+                            green = (tint.green * 1.38f + 0.025f).coerceAtMost(0.19f),
+                            blue = (tint.blue * 1.38f + 0.025f).coerceAtMost(0.19f)
+                        )
+                        val elevatedBase = Color(
+                            red = (tint.red * 1.92f + 0.045f).coerceAtMost(0.25f),
+                            green = (tint.green * 1.92f + 0.045f).coerceAtMost(0.25f),
+                            blue = (tint.blue * 1.92f + 0.045f).coerceAtMost(0.25f)
+                        )
+                        val blendedBorder = Color(
+                            red = (tint.red * 1.6f + extracted.primary.red * 0.24f + 0.08f).coerceIn(0.12f, 0.56f),
+                            green = (tint.green * 1.6f + extracted.primary.green * 0.24f + 0.08f).coerceIn(0.12f, 0.56f),
+                            blue = (tint.blue * 1.6f + extracted.primary.blue * 0.24f + 0.08f).coerceIn(0.12f, 0.56f)
+                        )
+                        val blendedBorderBright = Color(
+                            red = (blendedBorder.red * 1.35f + extracted.secondary.red * 0.14f).coerceIn(0.18f, 0.78f),
+                            green = (blendedBorder.green * 1.35f + extracted.secondary.green * 0.14f).coerceIn(0.18f, 0.78f),
+                            blue = (blendedBorder.blue * 1.35f + extracted.secondary.blue * 0.14f).coerceIn(0.18f, 0.78f)
+                        )
+                        val tintedBone = Color(
+                            red = (0.93f + extracted.primary.red * 0.06f).coerceIn(0.90f, 0.99f),
+                            green = (0.93f + extracted.primary.green * 0.06f).coerceIn(0.90f, 0.99f),
+                            blue = (0.93f + extracted.primary.blue * 0.06f).coerceIn(0.90f, 0.99f)
+                        )
+                        val tintedMuted = Color(
+                            red = (0.58f + extracted.primary.red * 0.14f + extracted.secondary.red * 0.06f).coerceIn(0.52f, 0.78f),
+                            green = (0.58f + extracted.primary.green * 0.14f + extracted.secondary.green * 0.06f).coerceIn(0.52f, 0.78f),
+                            blue = (0.58f + extracted.primary.blue * 0.14f + extracted.secondary.blue * 0.06f).coerceIn(0.52f, 0.78f)
+                        )
+                        val tintedDim = Color(
+                            red = (0.34f + extracted.primary.red * 0.12f).coerceIn(0.30f, 0.52f),
+                            green = (0.34f + extracted.primary.green * 0.12f).coerceIn(0.30f, 0.52f),
+                            blue = (0.34f + extracted.primary.blue * 0.12f).coerceIn(0.30f, 0.52f)
+                        )
+                        NeoThemeSpec(
+                            voidBlack = Color(
+                                red = (tint.red * 0.52f).coerceIn(0.02f, 0.075f),
+                                green = (tint.green * 0.52f).coerceIn(0.02f, 0.075f),
+                                blue = (tint.blue * 0.52f).coerceIn(0.02f, 0.075f)
+                            ),
+                            chassisDark = tint,
+                            panelSlate = surfaceBase,
+                            panelElevated = elevatedBase,
+                            steelBorder = blendedBorder,
+                            steelBorderBright = blendedBorderBright,
+                            cyberYellow = extracted.primary,
+                            cyberYellowDim = extracted.primary.copy(alpha = 0.42f),
+                            neonCyan = extracted.secondary,
+                            neonCyanDim = extracted.secondary.copy(alpha = 0.42f),
+                            katanaCrimson = extracted.accent,
+                            katanaCrimsonDim = extracted.accent.copy(alpha = 0.42f),
+                            phosphorAmber = extracted.secondary,
+                            signalGreen = extracted.accent,
+                            boneWhite = tintedBone,
+                            mutedSteel = tintedMuted,
+                            dimSteel = tintedDim
+                        )
+                    }
                 }
             }
         }

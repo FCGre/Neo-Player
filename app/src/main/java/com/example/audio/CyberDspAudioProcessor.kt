@@ -40,45 +40,7 @@ class CyberDspAudioProcessor(
 ) : BaseAudioProcessor() {
 
     companion object {
-        private const val SINC_TAPS = 8
-        private const val SINC_HALF = SINC_TAPS / 2 // 4
-        private const val SINC_PHASES = 128
         private const val MAX_LOOKAHEAD_SAMPLES = 512
-
-        // Precomputed 8-tap Blackman-Harris windowed polyphase sinc table (129 phases x 8 taps = 4 KB L1 cache)
-        private val SINC_TABLE: FloatArray = FloatArray((SINC_PHASES + 1) * SINC_TAPS).also { table ->
-            val cutoff = 0.92 // Gentle guard band just below Nyquist for crisp treble without aliasing
-            for (p in 0..SINC_PHASES) {
-                val frac = p.toDouble() / SINC_PHASES.toDouble()
-                var sum = 0.0
-                val base = p * SINC_TAPS
-                for (k in 0 until SINC_TAPS) {
-                    // Tap offsets relative to fractional position: -3, -2, -1, 0, +1, +2, +3, +4
-                    val x = (k - (SINC_HALF - 1)) - frac
-                    val sinc = if (kotlin.math.abs(x) < 1e-9) {
-                        1.0
-                    } else {
-                        val pix = kotlin.math.PI * x * cutoff
-                        kotlin.math.sin(pix) / pix
-                    }
-                    // 4-term Blackman-Harris window (~92 dB stopband attenuation)
-                    val wPos = ((k - frac + 0.5) / SINC_TAPS.toDouble()).coerceIn(0.0, 1.0)
-                    val w = 0.35875 -
-                        0.48829 * kotlin.math.cos(2.0 * kotlin.math.PI * wPos) +
-                        0.14128 * kotlin.math.cos(4.0 * kotlin.math.PI * wPos) -
-                        0.01168 * kotlin.math.cos(6.0 * kotlin.math.PI * wPos)
-                    val coeff = sinc * w
-                    table[base + k] = coeff.toFloat()
-                    sum += coeff
-                }
-                if (sum > 1e-9) {
-                    val inv = (1.0 / sum).toFloat()
-                    for (k in 0 until SINC_TAPS) {
-                        table[base + k] *= inv
-                    }
-                }
-            }
-        }
     }
 
     @Volatile
@@ -240,13 +202,13 @@ class CyberDspAudioProcessor(
             inputSampleRate = newInputRate
             outputSampleRate = newOutputRate
             lookAheadLen = (outputSampleRate * 0.003).roundToInt().coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
-            val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
+            val g = DspResampler.gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
             resampleInStep = inputSampleRate.toLong() / g
             resampleOutDenom = outputSampleRate.toLong() / g
             resetProcessingState()
         } else {
             lookAheadLen = (outputSampleRate * 0.003).roundToInt().coerceIn(32, MAX_LOOKAHEAD_SAMPLES)
-            val g = gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
+            val g = DspResampler.gcd(inputSampleRate.toLong(), outputSampleRate.toLong())
             resampleInStep = inputSampleRate.toLong() / g
             resampleOutDenom = outputSampleRate.toLong() / g
         }
@@ -372,56 +334,23 @@ class CyberDspAudioProcessor(
         }
 
         // Stage 2: Exact rational sample-rate alignment into 32-bit float DSP buffer `workL`/`workR`
-        val outFrames: Int
+        var outFrames = 0
         if (needsResample) {
-            val den = resampleOutDenom
-            val invDen = 1.0f / den.toFloat()
-            val step = resampleInStep
-            val limitNum = frameCount.toLong() * den
-            var pNum = resamplePhaseNum
-            var outIdx = 0
-            val lightResample = HardwareProfile.current.useLightweightResampler
-            if (lightResample) {
-                while (pNum < limitNum && outIdx < workL.size) {
-                    val i = 3 + (pNum / den).toInt()
-                    val t = (pNum % den).toFloat() * invDen
-                    val l0 = paddedInL[i]
-                    val r0 = paddedInR[i]
-                    workL[outIdx] = l0 + (paddedInL[i + 1] - l0) * t
-                    workR[outIdx] = r0 + (paddedInR[i + 1] - r0) * t
-                    outIdx++
-                    pNum += step
-                }
-            } else {
-                // Studio-grade 8-tap Blackman-Harris polyphase windowed-sinc interpolation
-                while (pNum < limitNum && outIdx < workL.size) {
-                    val center = 3 + (pNum / den).toInt()
-                    val t = (pNum % den).toFloat() * invDen
-                    val scaledPhase = t * SINC_PHASES
-                    val phaseIdx = scaledPhase.toInt().coerceIn(0, SINC_PHASES - 1)
-                    val phaseFrac = scaledPhase - phaseIdx
-                    val base0 = phaseIdx * SINC_TAPS
-                    val base1 = base0 + SINC_TAPS
-                    val tapStart = center - 3
-
-                    var accL = 0f
-                    var accR = 0f
-                    for (k in 0 until SINC_TAPS) {
-                        val c0 = SINC_TABLE[base0 + k]
-                        val w = c0 + (SINC_TABLE[base1 + k] - c0) * phaseFrac
-                        accL += paddedInL[tapStart + k] * w
-                        accR += paddedInR[tapStart + k] * w
-                    }
-                    workL[outIdx] = accL
-                    workR[outIdx] = accR
-                    outIdx++
-                    pNum += step
-                }
+            DspResampler.resampleStereo(
+                paddedInL = paddedInL,
+                paddedInR = paddedInR,
+                workL = workL,
+                workR = workR,
+                frameCount = frameCount,
+                decodeOffset = decodeOffset,
+                phaseNum = resamplePhaseNum,
+                inStep = resampleInStep,
+                outDenom = resampleOutDenom,
+                lightweight = HardwareProfile.current.useLightweightResampler
+            ) { produced, nextPhase ->
+                outFrames = produced
+                resamplePhaseNum = nextPhase
             }
-            resamplePhaseNum = pNum - limitNum
-            System.arraycopy(paddedInL, frameCount, paddedInL, 0, decodeOffset)
-            System.arraycopy(paddedInR, frameCount, paddedInR, 0, decodeOffset)
-            outFrames = outIdx
         } else {
             System.arraycopy(paddedInL, decodeOffset, workL, 0, frameCount)
             System.arraycopy(paddedInR, decodeOffset, workR, 0, frameCount)
@@ -1288,17 +1217,6 @@ class CyberDspAudioProcessor(
             activeParaCount = pCount
             maxParaBoostDb = peakParaBoost
         }
-    }
-
-    private fun gcd(a: Long, b: Long): Long {
-        var x = abs(a)
-        var y = abs(b)
-        while (y != 0L) {
-            val t = x % y
-            x = y
-            y = t
-        }
-        return if (x == 0L) 1L else x
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {

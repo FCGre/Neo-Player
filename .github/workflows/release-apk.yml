@@ -7,14 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Semantic version tag (e.g. v1.2.0)'
+        description: 'Semantic version tag (e.g. v1.5.0)'
         required: true
-        default: 'v1.2.0'
+        default: 'v1.5.0'
         type: string
       release_name:
         description: 'Release title'
         required: false
-        default: 'Walkman v1.2.0'
+        default: 'Walkman v1.5.0'
         type: string
 
 permissions:
@@ -154,13 +154,23 @@ jobs:
           INPUT_TAG: ${{ inputs.release_tag }}
           INPUT_NAME: ${{ inputs.release_name }}
         run: |
+          APP_VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$APP_VERSION" ]; then
+            APP_VERSION="1.5.0"
+          fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG_NAME="$INPUT_TAG"
+            TAG_NAME="${INPUT_TAG:-v$APP_VERSION}"
             RELEASE_TITLE="${INPUT_NAME:-Walkman $TAG_NAME}"
           else
             TAG_NAME="${GITHUB_REF_NAME}"
             RELEASE_TITLE="Walkman ${TAG_NAME}"
           fi
+          APK_VERSION="${TAG_NAME#v}"
+          if [ -z "$APK_VERSION" ] || [ "$APK_VERSION" = "$GITHUB_REF_NAME" ] && [[ ! "$TAG_NAME" =~ ^v?[0-9] ]]; then
+            APK_VERSION="$APP_VERSION"
+          fi
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "APK_VERSION=$APK_VERSION" >> "$GITHUB_ENV"
           echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
           echo "RELEASE_TITLE=$RELEASE_TITLE" >> "$GITHUB_ENV"
 
@@ -180,12 +190,12 @@ jobs:
             exit 1
           fi
 
-          cp "$V8A_APK" "release-apks/Walkman-${TAG_NAME}-arm64-v8a.apk"
-          cp "$V7A_APK" "release-apks/Walkman-${TAG_NAME}-armeabi-v7a.apk"
+          cp "$V8A_APK" "release-apks/Walkman-v${APK_VERSION}-arm64-v8a.apk"
+          cp "$V7A_APK" "release-apks/Walkman-v${APK_VERSION}-armeabi-v7a.apk"
 
           (
             cd release-apks
-            sha256sum "Walkman-${TAG_NAME}-arm64-v8a.apk" "Walkman-${TAG_NAME}-armeabi-v7a.apk" > SHA256SUMS.txt
+            sha256sum "Walkman-v${APK_VERSION}-arm64-v8a.apk" "Walkman-v${APK_VERSION}-armeabi-v7a.apk" > SHA256SUMS.txt
           )
 
           V8A_SHA=$(awk 'NR==1 {print $1}' release-apks/SHA256SUMS.txt)
@@ -202,17 +212,17 @@ jobs:
           name: ${{ env.RELEASE_TITLE }}
           generate_release_notes: true
           body: |
-            ## 📦 Direct Downloads (Two Standalone `.apk` Files)
+            ## 📦 Direct Downloads (Two Standalone `.apk` Files — v${{ env.APK_VERSION }})
 
             Choose and install **one** standalone `.apk` matching your device architecture (not `.apks`):
 
             | Architecture | Standalone APK | Recommended For | SHA-256 |
             | :--- | :--- | :--- | :--- |
-            | **arm64-v8a (V8A)** | `Walkman-${{ env.TAG_NAME }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
-            | **armeabi-v7a (V7A)** | `Walkman-${{ env.TAG_NAME }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
+            | **arm64-v8a (V8A)** | `Walkman-v${{ env.APK_VERSION }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
+            | **armeabi-v7a (V7A)** | `Walkman-v${{ env.APK_VERSION }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
 
             > Engineered by **FCGRE** — verify APK integrity with the attached `SHA256SUMS.txt`.
           files: |
-            release-apks/Walkman-${{ env.TAG_NAME }}-arm64-v8a.apk
-            release-apks/Walkman-${{ env.TAG_NAME }}-armeabi-v7a.apk
+            release-apks/Walkman-v${{ env.APK_VERSION }}-arm64-v8a.apk
+            release-apks/Walkman-v${{ env.APK_VERSION }}-armeabi-v7a.apk
             release-apks/SHA256SUMS.txt

@@ -18,8 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,12 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.BoneWhite
-import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.KatanaCrimson
 import com.example.ui.theme.MutedSteel
@@ -100,11 +100,10 @@ fun PlaybackSpeedDialog(
         }
     }
 
-    AlertDialog(
+    CyberModalDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChassisDark,
-        titleContentColor = CyberYellow,
-        textContentColor = BoneWhite,
+        accentColor = accent,
+        secondaryAccent = NeonCyan,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -112,9 +111,13 @@ fun PlaybackSpeedDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("CHRONOS // SPEED", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = "0.25X – 2.50X TIME-WARP // REAL-TIME SONIC",
+                        text = stringResource(R.string.dialog_speed_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = accent
+                    )
+                    Text(
+                        text = stringResource(R.string.dialog_speed_sub),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                         color = NeonCyan
                     )
@@ -126,7 +129,7 @@ fun PlaybackSpeedDialog(
                 )
             }
         },
-        text = {
+        content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -163,7 +166,7 @@ fun PlaybackSpeedDialog(
                         testTag = "speed_step_down_button"
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Remove,
+                            imageVector = WalkmanIcons.Remove,
                             contentDescription = "Decrease playback speed by 0.05x",
                             tint = BoneWhite
                         )
@@ -361,7 +364,7 @@ fun PlaybackSpeedDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("speed_dialog_done_button")
             ) {
-                Text("DONE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.dialog_done), color = CyberYellow, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {

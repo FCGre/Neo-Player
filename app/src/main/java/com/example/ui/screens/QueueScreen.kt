@@ -20,11 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -122,7 +118,7 @@ fun QueueScreen(
                             .testTag("queue_shuffle_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Shuffle,
+                            imageVector = WalkmanIcons.Shuffle,
                             contentDescription = stringResource(R.string.cd_shuffle),
                             tint = if (shuffleEnabled) NeonCyan else MutedSteel
                         )
@@ -135,9 +131,9 @@ fun QueueScreen(
                     ) {
                         Icon(
                             imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) {
-                                Icons.Filled.RepeatOne
+                                WalkmanIcons.RepeatOne
                             } else {
-                                Icons.Filled.Repeat
+                                WalkmanIcons.Repeat
                             },
                             contentDescription = stringResource(R.string.cd_repeat),
                             tint = if (repeatMode != Player.REPEAT_MODE_OFF) CyberYellow else MutedSteel
@@ -278,7 +274,7 @@ fun QueueScreen(
                                         .testTag("queue_up_$index")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.KeyboardArrowUp,
+                                        imageVector = WalkmanIcons.KeyboardArrowUp,
                                         contentDescription = "Move Up",
                                         tint = if (index > 0) BoneWhite else DimSteel,
                                         modifier = Modifier.size(18.dp)
@@ -292,7 +288,7 @@ fun QueueScreen(
                                         .testTag("queue_down_$index")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        imageVector = WalkmanIcons.KeyboardArrowDown,
                                         contentDescription = "Move Down",
                                         tint = if (index < queue.lastIndex) BoneWhite else DimSteel,
                                         modifier = Modifier.size(18.dp)

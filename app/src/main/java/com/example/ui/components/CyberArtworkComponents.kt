@@ -778,7 +778,7 @@ fun AnimatedSignalFlowBanner(
     } else {
         null
     }
-    val accent = if (pureDirectBypass) NeonCyan else CyberYellow
+    val accent = if (pureDirectBypass) CyberYellow else NeonCyan
     val nodes = if (pureDirectBypass) {
         listOf(codecLabel, "BIT-PERFECT", "DIRECT DAC")
     } else {

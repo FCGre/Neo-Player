@@ -38,35 +38,17 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Lyrics
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,10 +63,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.LinearEasing
@@ -178,7 +162,7 @@ fun DeckScreen(
     val accentColor by animateColorAsState(
         targetValue = when {
             dspConfig.chronosActive -> KatanaCrimson
-            dspConfig.pureDirectBypass -> NeonCyan
+            !dspConfig.pureDirectBypass -> NeonCyan
             else -> CyberYellow
         },
         animationSpec = tween(240),
@@ -723,13 +707,15 @@ private fun DeckHudUtilityStrip(
 ) {
     val sleepTimerRemainingMs by sleepTimerRemainingMsFlow.collectAsStateWithLifecycle()
     val sleepActive = sleepTimerRemainingMs != null || sleepTimerEndOfTrack
+    val sleepEndTrkLabel = stringResource(R.string.deck_end_trk)
+    val sleepIdleLabel = stringResource(R.string.deck_sleep)
     val sleepLabel = when {
-        sleepTimerEndOfTrack -> "END TRK"
+        sleepTimerEndOfTrack -> sleepEndTrkLabel
         sleepTimerRemainingMs != null -> {
             val totalSec = ((sleepTimerRemainingMs ?: 0L) / 1000L).coerceAtLeast(0L)
             String.format(Locale.US, "%02d:%02d", totalSec / 60L, totalSec % 60L)
         }
-        else -> "SLEEP"
+        else -> sleepIdleLabel
     }
     val stripHeight = if (compactHeight) 28.dp else 31.dp
 
@@ -742,7 +728,7 @@ private fun DeckHudUtilityStrip(
     ) {
         if (hasTrack) {
             DeckHudUtilityChip(
-                label = "EDIT TAGS",
+                label = stringResource(R.string.deck_edit_tags),
                 icon = Icons.Filled.Edit,
                 accentColor = CyberYellow,
                 highlighted = false,
@@ -752,8 +738,8 @@ private fun DeckHudUtilityStrip(
             )
         }
         DeckHudUtilityChip(
-            label = "SCOPE",
-            icon = Icons.AutoMirrored.Filled.ShowChart,
+            label = stringResource(R.string.deck_scope),
+            icon = WalkmanIcons.ShowChart,
             accentColor = NeonCyan,
             highlighted = false,
             height = stripHeight,
@@ -761,8 +747,8 @@ private fun DeckHudUtilityStrip(
             onClick = onOpenScope
         )
         DeckHudUtilityChip(
-            label = "LYRICS",
-            icon = Icons.Filled.Lyrics,
+            label = stringResource(R.string.deck_lyrics),
+            icon = WalkmanIcons.Lyrics,
             accentColor = if (hasLyrics) CyberYellow else MutedSteel,
             highlighted = hasLyrics,
             height = stripHeight,
@@ -779,8 +765,8 @@ private fun DeckHudUtilityStrip(
             onOpenAbBookmarks = onOpenAbBookmarks
         )
         DeckHudUtilityChip(
-            label = "CAR HUD",
-            icon = Icons.Filled.DirectionsCar,
+            label = stringResource(R.string.deck_car_hud),
+            icon = WalkmanIcons.DirectionsCar,
             accentColor = CyberYellow,
             highlighted = false,
             height = stripHeight,
@@ -788,8 +774,8 @@ private fun DeckHudUtilityStrip(
             onClick = onOpenCarHud
         )
         DeckHudUtilityChip(
-            label = "DESK",
-            icon = Icons.Filled.Schedule,
+            label = stringResource(R.string.deck_desk),
+            icon = WalkmanIcons.Schedule,
             accentColor = NeonCyan,
             highlighted = false,
             height = stripHeight,
@@ -797,8 +783,8 @@ private fun DeckHudUtilityStrip(
             onClick = onOpenDeskStandBy
         )
         DeckHudUtilityChip(
-            label = "STATS",
-            icon = Icons.Filled.BarChart,
+            label = stringResource(R.string.deck_stats),
+            icon = WalkmanIcons.BarChart,
             accentColor = NeonCyan,
             highlighted = false,
             height = stripHeight,
@@ -807,7 +793,7 @@ private fun DeckHudUtilityStrip(
         )
         DeckHudUtilityChip(
             label = sleepLabel,
-            icon = Icons.Filled.Bedtime,
+            icon = WalkmanIcons.Bedtime,
             accentColor = if (sleepActive) KatanaCrimson else MutedSteel,
             highlighted = sleepActive,
             height = stripHeight,
@@ -949,7 +935,7 @@ private fun DeckHeaderAbLoopSection(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.Bookmark,
+                imageVector = WalkmanIcons.Bookmark,
                 contentDescription = "A-B Loop and Bookmarks",
                 tint = if (hasBookmarks) SignalGreen else abAccent,
                 modifier = Modifier.size(13.dp)
@@ -1022,7 +1008,10 @@ private fun DeckArtworkArea(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (hasStoragePermission) "NO INTERNAL AUDIO" else "STORAGE ACCESS LOCKED",
+                        text = stringResource(
+                            if (hasStoragePermission) R.string.deck_empty_title_perm
+                            else R.string.deck_empty_title_locked
+                        ),
                         style = MaterialTheme.typography.headlineMedium,
                         color = CyberYellow,
                         maxLines = 1,
@@ -1064,7 +1053,9 @@ private fun DeckArtworkArea(
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = if (hasStoragePermission) "RESCAN" else "GRANT",
+                                    text = stringResource(
+                                        if (hasStoragePermission) R.string.deck_rescan else R.string.deck_grant
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = VoidBlack,
                                     maxLines = 1,
@@ -1088,13 +1079,13 @@ private fun DeckArtworkArea(
                                 modifier = Modifier.padding(horizontal = 6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.AudioFile,
+                                    imageVector = WalkmanIcons.AudioFile,
                                     contentDescription = null,
                                     tint = NeonCyan,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = "IMPORT",
+                                    text = stringResource(R.string.deck_import),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = NeonCyan,
                                     maxLines = 1,
@@ -1241,8 +1232,9 @@ private fun DeckFftPanel(
                 ?.name
                 ?: if (dspConfig.eqPresetId == "custom") "CUSTOM" else null
             val customSpeedActive = kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
+            val pureDirectBadge = stringResource(R.string.deck_pure_direct_badge)
             val engineStatusLabel = when {
-                dspConfig.pureDirectBypass -> "PURE DIRECT"
+                dspConfig.pureDirectBypass -> pureDirectBadge
                 customSpeedActive -> String.format(Locale.US, "SPEED %.2fX", dspConfig.playbackSpeed)
                 !compactWidth && dspConfig.eqEnabled && activePresetName != null -> "DSP // $activePresetName"
                 else -> processingPath
@@ -1309,34 +1301,38 @@ private fun DeckFftPanel(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        haptics.tick()
-                        AudioEngineBus.cycleVisualizerStyle()
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 4.dp else 5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.tick()
+                                AudioEngineBus.cycleVisualizerStyle()
+                            }
+                            .testTag("deck_visualizer_canvas")
+                    ) {
+                        PixelLedSpectrumVisualizer(
+                            bands = emptyList(),
+                            peaks = emptyList(),
+                            chronosActive = dspConfig.chronosActive,
+                            barHeight = if (compactHeight) 36.dp else 48.dp,
+                            isPlaying = isPlaying,
+                            useLiveBus = true,
+                            style = vizStyle
+                        )
                     }
-                    .testTag("deck_visualizer_canvas")
-            ) {
-                PixelLedSpectrumVisualizer(
-                    bands = emptyList(),
-                    peaks = emptyList(),
-                    chronosActive = dspConfig.chronosActive,
-                    barHeight = if (compactHeight) 36.dp else 48.dp,
-                    isPlaying = isPlaying,
-                    useLiveBus = true,
-                    style = vizStyle
-                )
-            }
 
-            DualStereoVuBar(
-                vuLeft = 0f,
-                vuRight = 0f,
-                clipLeft = false,
-                clipRight = false,
-                isPlaying = isPlaying,
-                useLiveBus = true
-            )
+                    DualStereoVuBar(
+                        vuLeft = 0f,
+                        vuRight = 0f,
+                        clipLeft = false,
+                        clipRight = false,
+                        isPlaying = isPlaying,
+                        useLiveBus = true
+                    )
+                }
+            }
         }
     }
 }
@@ -1354,17 +1350,19 @@ private fun DeckWaveformSection(
     compact: Boolean
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    TacticalWaveformScrubber(
-        positionMs = positionMs,
-        durationMs = durationMs,
-        waveformPeaks = waveformPeaks,
-        chronosActive = chronosActive,
-        loopPointAMs = loopPointAMs,
-        loopPointBMs = loopPointBMs,
-        bookmarkPositionsMs = bookmarkPositionsMs,
-        onSeekToMs = onSeekTo,
-        compact = compact
-    )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        TacticalWaveformScrubber(
+            positionMs = positionMs,
+            durationMs = durationMs,
+            waveformPeaks = waveformPeaks,
+            chronosActive = chronosActive,
+            loopPointAMs = loopPointAMs,
+            loopPointBMs = loopPointBMs,
+            bookmarkPositionsMs = bookmarkPositionsMs,
+            onSeekToMs = onSeekTo,
+            compact = compact
+        )
+    }
 }
 
 @Composable
@@ -1397,7 +1395,7 @@ private fun DeckTransportRow(
                 .testTag("transport_shuffle_button")
         ) {
             Icon(
-                imageVector = Icons.Filled.Shuffle,
+                imageVector = WalkmanIcons.Shuffle,
                 contentDescription = stringResource(R.string.cd_shuffle),
                 tint = if (shuffleEnabled) NeonCyan else MutedSteel
             )
@@ -1405,7 +1403,7 @@ private fun DeckTransportRow(
 
         CyberTransportSkipButton(
             direction = -1,
-            icon = Icons.Filled.SkipPrevious,
+            icon = WalkmanIcons.SkipPrevious,
             contentDescriptionText = stringResource(R.string.cd_previous),
             accentColor = accentColor,
             onClick = onPrevious,
@@ -1426,7 +1424,7 @@ private fun DeckTransportRow(
 
         CyberTransportSkipButton(
             direction = 1,
-            icon = Icons.Filled.SkipNext,
+            icon = WalkmanIcons.SkipNext,
             contentDescriptionText = stringResource(R.string.cd_next),
             accentColor = accentColor,
             onClick = onNext,
@@ -1444,9 +1442,9 @@ private fun DeckTransportRow(
                 .testTag("transport_repeat_button")
         ) {
             val repeatIcon = if (repeatMode == Player.REPEAT_MODE_ONE) {
-                Icons.Filled.RepeatOne
+                WalkmanIcons.RepeatOne
             } else {
-                Icons.Filled.Repeat
+                WalkmanIcons.Repeat
             }
             Icon(
                 imageVector = repeatIcon,
@@ -1491,6 +1489,8 @@ private fun DeckQuickSwitchesRow(
     val labelSpacing = if (compactWidth) 0.1.sp else 0.3.sp
     val iconSize = if (compactWidth) 14.dp else 15.dp
     val customSpeedActive = dspConfig.chronosActive || kotlin.math.abs(dspConfig.playbackSpeed - 1.0f) > 0.01f
+    val customDspActive = !dspConfig.pureDirectBypass
+    val eqEngineLit = customDspActive && (dspConfig.eqEnabled || dspConfig.parametricEnabled)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1518,7 +1518,7 @@ private fun DeckQuickSwitchesRow(
                 modifier = Modifier.padding(horizontal = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Speed,
+                    imageVector = WalkmanIcons.Speed,
                     contentDescription = null,
                     tint = if (customSpeedActive) VoidBlack else KatanaCrimson,
                     modifier = Modifier.size(iconSize)
@@ -1541,6 +1541,7 @@ private fun DeckQuickSwitchesRow(
             }
         }
 
+        // Visual Swap: resting neutral chassis in Direct (default); vibrant Cyan when Custom DSP active
         CyberTacticalButton(
             onClick = {
                 haptics.heavyToggle()
@@ -1549,9 +1550,11 @@ private fun DeckQuickSwitchesRow(
             modifier = Modifier
                 .weight(1f)
                 .height(btnHeight),
-            containerColor = if (dspConfig.pureDirectBypass) NeonCyan else PanelElevated,
-            borderColor = if (dspConfig.pureDirectBypass) BoneWhite else NeonCyan.copy(alpha = 0.6f),
+            containerColor = if (customDspActive) NeonCyan else PanelElevated,
+            borderColor = if (customDspActive) BoneWhite else SteelBorder,
             cutSize = 7.dp,
+            pulseGlowColor = NeonCyan,
+            pulseIntensity = if (customDspActive) 0.60f else 0f,
             enableDefaultHaptic = false,
             testTag = "deck_direct_button"
         ) {
@@ -1561,18 +1564,21 @@ private fun DeckQuickSwitchesRow(
                 modifier = Modifier.padding(horizontal = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.GraphicEq,
+                    imageVector = WalkmanIcons.GraphicEq,
                     contentDescription = null,
-                    tint = if (dspConfig.pureDirectBypass) VoidBlack else NeonCyan,
+                    tint = if (customDspActive) VoidBlack else BoneWhite,
                     modifier = Modifier.size(iconSize)
                 )
                 Text(
-                    text = "DIRECT",
+                    text = stringResource(
+                        if (customDspActive) R.string.deck_mode_custom
+                        else R.string.deck_mode_direct
+                    ),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = labelSize,
                         letterSpacing = labelSpacing
                     ),
-                    color = if (dspConfig.pureDirectBypass) VoidBlack else NeonCyan,
+                    color = if (customDspActive) VoidBlack else BoneWhite,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -1585,8 +1591,8 @@ private fun DeckQuickSwitchesRow(
             modifier = Modifier
                 .weight(1f)
                 .height(btnHeight),
-            containerColor = PanelElevated,
-            borderColor = CyberYellow.copy(alpha = 0.65f),
+            containerColor = if (eqEngineLit) CyberYellow else PanelElevated,
+            borderColor = if (eqEngineLit) BoneWhite else CyberYellow.copy(alpha = 0.65f),
             cutSize = 7.dp,
             testTag = "deck_open_dsp_button"
         ) {
@@ -1596,18 +1602,18 @@ private fun DeckQuickSwitchesRow(
                 modifier = Modifier.padding(horizontal = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Equalizer,
+                    imageVector = WalkmanIcons.Equalizer,
                     contentDescription = null,
-                    tint = CyberYellow,
+                    tint = if (eqEngineLit) VoidBlack else CyberYellow,
                     modifier = Modifier.size(iconSize)
                 )
                 Text(
-                    text = "10B EQ",
+                    text = stringResource(R.string.deck_eq_10b),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = labelSize,
                         letterSpacing = labelSpacing
                     ),
-                    color = CyberYellow,
+                    color = if (eqEngineLit) VoidBlack else CyberYellow,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis

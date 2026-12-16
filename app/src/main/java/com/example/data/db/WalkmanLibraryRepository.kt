@@ -1,7 +1,11 @@
 package com.example.data.db
 
+import android.content.Context
 import com.example.data.KuroDeckPreferences
+import com.example.data.RealWaveformExtractor
+import com.example.data.TrackIndexCache
 import com.example.data.WalkmanBackupPayload
+import com.example.model.AudioTrack
 import com.example.model.TrackBookmark
 import com.example.model.TrackPlayStat
 import com.example.model.TrackTagOverride
@@ -144,6 +148,60 @@ class WalkmanLibraryRepository(
 
     suspend fun clearCachedLyrics() {
         dao.clearCachedLyrics()
+    }
+
+    suspend fun loadCachedTracks(context: Context): List<AudioTrack> {
+        return runCatching {
+            RealWaveformExtractor.ensureLoaded(context)
+            val fromRoom = dao.getAllCachedTracks()
+            if (fromRoom.isNotEmpty()) {
+                return@runCatching fromRoom.map { it.toDomain() }
+            }
+            val legacy = TrackIndexCache.loadCachedTracks(context)
+            if (legacy.isNotEmpty()) {
+                dao.replaceAllCachedTracks(
+                    legacy.filter { !it.isCueChapter }.take(5000).map { CachedTrackEntity.fromDomain(it) }
+                )
+                TrackIndexCache.clear(context)
+                WalkmanDiagnostics.log("ROOM", "Migrated ${legacy.size} tracks from binary cache -> SQLite FTS4")
+            }
+            legacy
+        }.getOrElse { TrackIndexCache.loadCachedTracks(context) }
+    }
+
+    suspend fun saveCachedTracks(tracks: List<AudioTrack>) {
+        runCatching {
+            val entities = tracks
+                .asSequence()
+                .filter { !it.isCueChapter }
+                .take(5000)
+                .map { CachedTrackEntity.fromDomain(it) }
+                .toList()
+            dao.replaceAllCachedTracks(entities)
+        }
+    }
+
+    suspend fun patchCachedTrack(track: AudioTrack) {
+        if (track.isCueChapter) return
+        runCatching {
+            dao.upsertCachedTrack(CachedTrackEntity.fromDomain(track))
+        }
+    }
+
+    suspend fun searchCachedTracksFts(query: String): List<AudioTrack> {
+        val tokens = query.trim()
+            .split(Regex("\\s+"))
+            .map { token -> token.replace(Regex("[^\\p{L}\\p{N}_]"), "") }
+            .filter { it.length >= 2 }
+        if (tokens.isEmpty()) return emptyList()
+        val ftsExpr = tokens.joinToString(" AND ") { "$it*" }
+        return runCatching {
+            dao.searchCachedTracksFts(ftsExpr).map { it.toDomain() }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun clearCachedTracks() {
+        runCatching { dao.clearCachedTracks() }
     }
 
     suspend fun restoreFromBackup(payload: WalkmanBackupPayload) {

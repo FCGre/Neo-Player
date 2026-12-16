@@ -42,6 +42,8 @@ credentials = "1.5.0"
 googleid = "1.2.1"
 media3 = "1.11.1"
 documentfile = "1.1.0"
+profileinstaller = "1.4.1"
+appcompat = "1.7.0"
 
 
 [libraries]
@@ -100,6 +102,8 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
+androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 
 
 [plugins]

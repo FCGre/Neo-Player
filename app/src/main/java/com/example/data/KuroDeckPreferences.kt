@@ -139,7 +139,7 @@ class KuroDeckPreferences(private val context: Context) {
         val savedPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
 
         DspConfig(
-            pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: false,
+            pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: true,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
             eqPresetId = prefs[Keys.EQ_PRESET_ID] ?: "flat",
             bandGainsDb = bands,

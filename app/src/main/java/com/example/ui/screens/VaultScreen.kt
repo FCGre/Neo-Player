@@ -29,34 +29,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material3.AlertDialog
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -97,9 +78,11 @@ import com.example.model.UserPlaylist
 import com.example.ui.components.AnimatedMiniEqBars
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberModalDialog
 import com.example.ui.components.CyberPanel
 import com.example.ui.components.CyberPixelHeartButton
 import com.example.ui.components.CyberTacticalButton
+import com.example.ui.components.TrackBackdropBlurEffect
 import com.example.ui.components.cyberCutShape
 import com.example.ui.components.formatDurationShort
 import com.example.ui.theme.BoneWhite
@@ -348,15 +331,24 @@ fun VaultScreen(
                             }
                         }
 
+                        TrackBackdropBlurEffect(active = showVaultActionsMenu)
                         DropdownMenu(
                             expanded = showVaultActionsMenu,
                             onDismissRequest = { showVaultActionsMenu = false },
-                            containerColor = ChassisDark
+                            containerColor = ChassisDark,
+                            modifier = Modifier.border(
+                                1.dp,
+                                CyberYellow.copy(alpha = 0.65f),
+                                CutCornerShape(6.dp)
+                            )
                         ) {
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = if (hasStoragePermission) "RESCAN STORAGE" else "GRANT STORAGE ACCESS",
+                                        text = stringResource(
+                                            if (hasStoragePermission) R.string.vault_action_rescan
+                                            else R.string.vault_action_grant
+                                        ),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = CyberYellow
                                     )
@@ -378,14 +370,14 @@ fun VaultScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "IMPORT AUDIO / FLAC",
+                                        text = stringResource(R.string.vault_action_import_files),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = NeonCyan
                                     )
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Filled.AudioFile,
+                                        imageVector = WalkmanIcons.AudioFile,
                                         contentDescription = null,
                                         tint = NeonCyan,
                                         modifier = Modifier.size(18.dp)
@@ -400,14 +392,14 @@ fun VaultScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "SCAN FOLDER",
+                                        text = stringResource(R.string.vault_action_scan_folder),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = BoneWhite
                                     )
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Filled.FolderOpen,
+                                        imageVector = WalkmanIcons.FolderOpen,
                                         contentDescription = null,
                                         tint = BoneWhite,
                                         modifier = Modifier.size(18.dp)
@@ -422,14 +414,14 @@ fun VaultScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "IMPORT .M3U8 PLAYLIST",
+                                        text = stringResource(R.string.vault_action_import_m3u8),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = CyberYellow
                                     )
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Filled.FileOpen,
+                                        imageVector = WalkmanIcons.FileOpen,
                                         contentDescription = null,
                                         tint = CyberYellow,
                                         modifier = Modifier.size(18.dp)
@@ -459,7 +451,7 @@ fun VaultScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.BarChart,
+                                imageVector = WalkmanIcons.BarChart,
                                 contentDescription = "Listening Stats",
                                 tint = NeonCyan,
                                 modifier = Modifier.size(18.dp)
@@ -823,7 +815,7 @@ fun VaultScreen(
                                     .testTag("vault_group_export_m3u8")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Download,
+                                    imageVector = WalkmanIcons.Download,
                                     contentDescription = "Export M3U8 Playlist",
                                     tint = NeonCyan,
                                     modifier = Modifier.size(18.dp)
@@ -1034,7 +1026,7 @@ fun VaultScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Folder,
+                                            imageVector = WalkmanIcons.Folder,
                                             contentDescription = null,
                                             tint = CyberYellow,
                                             modifier = Modifier.size(26.dp)
@@ -1141,7 +1133,7 @@ fun VaultScreen(
                                 modifier = Modifier.padding(horizontal = 6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.FileOpen,
+                                    imageVector = WalkmanIcons.FileOpen,
                                     contentDescription = null,
                                     tint = NeonCyan,
                                     modifier = Modifier.size(16.dp)
@@ -1167,12 +1159,13 @@ fun VaultScreen(
                         } else null
                     )
                 } else {
+                    @Suppress("UNUSED_VARIABLE")
                     val groupIcon: ImageVector = when (browseMode) {
-                        VaultBrowseMode.ALBUMS -> Icons.Filled.Album
+                        VaultBrowseMode.ALBUMS -> WalkmanIcons.Album
                         VaultBrowseMode.ARTISTS -> Icons.Filled.Person
-                        VaultBrowseMode.FOLDERS -> Icons.Filled.Folder
-                        VaultBrowseMode.PLAYLISTS -> Icons.AutoMirrored.Filled.PlaylistPlay
-                        else -> Icons.Filled.LibraryMusic
+                        VaultBrowseMode.FOLDERS -> WalkmanIcons.Folder
+                        VaultBrowseMode.PLAYLISTS -> WalkmanIcons.PlaylistPlay
+                        else -> WalkmanIcons.LibraryMusic
                     }
 
                     LazyColumn(
@@ -1235,7 +1228,7 @@ fun VaultScreen(
                                             }
                                         } else {
                                             Icon(
-                                                imageVector = Icons.Filled.AutoAwesome,
+                                                imageVector = WalkmanIcons.AutoAwesome,
                                                 contentDescription = null,
                                                 tint = NeonCyan,
                                                 modifier = Modifier.size(22.dp)
@@ -1280,7 +1273,7 @@ fun VaultScreen(
                                                     .testTag("export_m3u8_${group.id}")
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Filled.Download,
+                                                    imageVector = WalkmanIcons.Download,
                                                     contentDescription = "Export M3U8",
                                                     tint = NeonCyan,
                                                     modifier = Modifier.size(18.dp)
@@ -1292,7 +1285,7 @@ fun VaultScreen(
                                             modifier = Modifier.size(38.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.DeleteOutline,
+                                                imageVector = WalkmanIcons.DeleteOutline,
                                                 contentDescription = "Delete Playlist",
                                                 tint = KatanaCrimson
                                             )
@@ -1310,15 +1303,18 @@ fun VaultScreen(
 
     // Create New Playlist Dialog
     if (showCreatePlaylistDialog) {
-        AlertDialog(
+        CyberModalDialog(
             onDismissRequest = { showCreatePlaylistDialog = false },
-            containerColor = ChassisDark,
-            titleContentColor = CyberYellow,
-            textContentColor = BoneWhite,
+            accentColor = CyberYellow,
+            secondaryAccent = NeonCyan,
             title = {
-                Text(text = "NEW PLAYLIST", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = stringResource(R.string.dialog_new_playlist_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = CyberYellow
+                )
             },
-            text = {
+            content = {
                 OutlinedTextField(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
@@ -1345,12 +1341,12 @@ fun VaultScreen(
                         }
                     }
                 ) {
-                    Text("CREATE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_create), color = CyberYellow, style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -1358,23 +1354,23 @@ fun VaultScreen(
 
     // Track Tactical Action Menu Dialog
     actionMenuTrack?.let { track ->
-        AlertDialog(
+        CyberModalDialog(
             onDismissRequest = { actionMenuTrack = null },
-            containerColor = ChassisDark,
-            titleContentColor = CyberYellow,
-            textContentColor = BoneWhite,
+            accentColor = CyberYellow,
+            secondaryAccent = NeonCyan,
             title = {
                 Text(
                     text = track.title.uppercase(),
                     style = MaterialTheme.typography.titleMedium,
+                    color = CyberYellow,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             },
-            text = {
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     TrackActionRow(
-                        icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                        icon = WalkmanIcons.PlaylistPlay,
                         label = "PLAY NEXT",
                         accent = CyberYellow
                     ) {
@@ -1382,7 +1378,7 @@ fun VaultScreen(
                         actionMenuTrack = null
                     }
                     TrackActionRow(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
+                        icon = WalkmanIcons.QueueMusic,
                         label = "ADD TO QUEUE",
                         accent = NeonCyan
                     ) {
@@ -1390,7 +1386,7 @@ fun VaultScreen(
                         actionMenuTrack = null
                     }
                     TrackActionRow(
-                        icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        icon = WalkmanIcons.PlaylistAdd,
                         label = "ADD TO PLAYLIST",
                         accent = BoneWhite
                     ) {
@@ -1398,7 +1394,7 @@ fun VaultScreen(
                         actionMenuTrack = null
                     }
                     TrackActionRow(
-                        icon = Icons.Filled.Lyrics,
+                        icon = WalkmanIcons.Lyrics,
                         label = "ATTACH .LRC LYRICS",
                         accent = NeonCyan
                     ) {
@@ -1415,7 +1411,7 @@ fun VaultScreen(
                     }
                     if (track.id.startsWith("local_")) {
                         TrackActionRow(
-                            icon = Icons.Filled.DeleteOutline,
+                            icon = WalkmanIcons.DeleteOutline,
                             label = "REMOVE IMPORT",
                             accent = KatanaCrimson
                         ) {
@@ -1427,7 +1423,7 @@ fun VaultScreen(
             },
             confirmButton = {
                 TextButton(onClick = { actionMenuTrack = null }) {
-                    Text("CLOSE", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_close), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -1435,13 +1431,14 @@ fun VaultScreen(
 
     // Pick Playlist Dialog
     playlistPickerTrack?.let { track ->
-        AlertDialog(
+        CyberModalDialog(
             onDismissRequest = { playlistPickerTrack = null },
-            containerColor = ChassisDark,
-            titleContentColor = CyberYellow,
-            textContentColor = BoneWhite,
-            title = { Text("ADD TO PLAYLIST", style = MaterialTheme.typography.titleMedium) },
-            text = {
+            accentColor = CyberYellow,
+            secondaryAccent = NeonCyan,
+            title = {
+                Text("ADD TO PLAYLIST", style = MaterialTheme.typography.titleMedium, color = CyberYellow)
+            },
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (playlists.isEmpty()) {
                         Text(
@@ -1452,7 +1449,7 @@ fun VaultScreen(
                     } else {
                         playlists.forEach { pl ->
                             TrackActionRow(
-                                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                                icon = WalkmanIcons.PlaylistPlay,
                                 label = "${pl.name.uppercase()} (${pl.trackIds.size})",
                                 accent = CyberYellow
                             ) {
@@ -1474,7 +1471,7 @@ fun VaultScreen(
             },
             confirmButton = {
                 TextButton(onClick = { playlistPickerTrack = null }) {
-                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -1482,15 +1479,18 @@ fun VaultScreen(
 
     // Batch Add-to-Playlist Dialog for Multi-Select
     if (showBatchPlaylistPicker) {
-        AlertDialog(
+        CyberModalDialog(
             onDismissRequest = { showBatchPlaylistPicker = false },
-            containerColor = ChassisDark,
-            titleContentColor = CyberYellow,
-            textContentColor = BoneWhite,
+            accentColor = CyberYellow,
+            secondaryAccent = NeonCyan,
             title = {
-                Text("ADD ${selectedTrackIds.size} TRACKS TO PLAYLIST", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "ADD ${selectedTrackIds.size} TRACKS TO PLAYLIST",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CyberYellow
+                )
             },
-            text = {
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (playlists.isEmpty()) {
                         Text(
@@ -1501,7 +1501,7 @@ fun VaultScreen(
                     } else {
                         playlists.forEach { pl ->
                             TrackActionRow(
-                                icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                                icon = WalkmanIcons.PlaylistPlay,
                                 label = "${pl.name.uppercase()} (${pl.trackIds.size})",
                                 accent = CyberYellow
                             ) {
@@ -1525,7 +1525,7 @@ fun VaultScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showBatchPlaylistPicker = false }) {
-                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -1613,7 +1613,7 @@ private fun VaultEmptyState(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.LibraryMusic,
+                imageVector = WalkmanIcons.LibraryMusic,
                 contentDescription = null,
                 tint = CyberYellow,
                 modifier = Modifier.size(36.dp)
@@ -1749,7 +1749,7 @@ private fun VaultTrackCard(
         ) {
             if (multiSelectMode) {
                 Icon(
-                    imageVector = if (isSelected) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                    imageVector = if (isSelected) WalkmanIcons.CheckBox else WalkmanIcons.CheckBoxOutlineBlank,
                     contentDescription = if (isSelected) "Selected" else "Not selected",
                     tint = if (isSelected) NeonCyan else MutedSteel,
                     modifier = Modifier.size(22.dp)

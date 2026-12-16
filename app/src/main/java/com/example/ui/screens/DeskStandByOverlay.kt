@@ -28,8 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -441,7 +440,7 @@ private fun DeskTransportBar(
     ) {
         CyberTransportSkipButton(
             direction = -1,
-            icon = Icons.Filled.SkipPrevious,
+            icon = WalkmanIcons.SkipPrevious,
             contentDescriptionText = "Previous",
             accentColor = accent,
             onClick = onPrev,
@@ -459,7 +458,7 @@ private fun DeskTransportBar(
         )
         CyberTransportSkipButton(
             direction = 1,
-            icon = Icons.Filled.SkipNext,
+            icon = WalkmanIcons.SkipNext,
             contentDescriptionText = "Next",
             accentColor = accent,
             onClick = onNext,

@@ -20,13 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.SurroundSound
-import androidx.compose.material.icons.filled.Vibration
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -163,7 +157,7 @@ internal fun SettingsProHapticsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Vibration,
+                    imageVector = WalkmanIcons.Vibration,
                     contentDescription = null,
                     tint = if (isActive) CyberYellow else MutedSteel,
                     modifier = Modifier.size(18.dp)
@@ -284,9 +278,9 @@ internal fun SettingsMechanicalSfxCard(
             ) {
                 Icon(
                     imageVector = if (mechanicalSfxEnabled) {
-                        Icons.AutoMirrored.Filled.VolumeUp
+                        WalkmanIcons.VolumeUp
                     } else {
-                        Icons.AutoMirrored.Filled.VolumeOff
+                        WalkmanIcons.VolumeOff
                     },
                     contentDescription = null,
                     tint = if (mechanicalSfxEnabled) NeonCyan else MutedSteel,
@@ -422,7 +416,7 @@ internal fun SettingsHeadsetAndSeekCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Headphones,
+                    imageVector = WalkmanIcons.Headphones,
                     contentDescription = null,
                     tint = NeonCyan,
                     modifier = Modifier.size(18.dp)
@@ -766,7 +760,7 @@ internal fun SettingsOutputAndLoudnessCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SurroundSound,
+                        imageVector = WalkmanIcons.SurroundSound,
                         contentDescription = null,
                         tint = dolbyAccent,
                         modifier = Modifier.size(18.dp)
@@ -877,7 +871,7 @@ internal fun SettingsVisualizerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Equalizer,
+                    imageVector = WalkmanIcons.Equalizer,
                     contentDescription = null,
                     tint = PhosphorAmber,
                     modifier = Modifier.size(18.dp)

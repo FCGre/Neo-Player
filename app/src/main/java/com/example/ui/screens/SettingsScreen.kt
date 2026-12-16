@@ -24,19 +24,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +58,7 @@ import com.example.model.DspConfig
 import com.example.model.NeoThemeMode
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberModalDialog
 import com.example.ui.components.CyberPanel
 import com.example.ui.components.CyberTacticalButton
 import com.example.ui.components.DspHardwareEngineCard
@@ -292,13 +286,13 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Tune,
+                                    imageVector = WalkmanIcons.Tune,
                                     contentDescription = null,
                                     tint = CyberYellow,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "DISPLAY & HUD",
+                                    text = stringResource(R.string.settings_display_hud),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = CyberYellow,
                                     maxLines = 1,
@@ -342,9 +336,88 @@ fun SettingsScreen(
                                 }
                             }
 
+                            // Per-App Language Switcher (AUTO / ENG / فارسی) powered by AppCompat
+                            val activeLocaleTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+                            val selectedLangTag = when {
+                                activeLocaleTags.startsWith("fa", ignoreCase = true) -> "fa"
+                                activeLocaleTags.startsWith("en", ignoreCase = true) -> "en"
+                                else -> ""
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = WalkmanIcons.Language,
+                                        contentDescription = null,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_language_title),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = BoneWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_language_subtitle),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MutedSteel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val langOptions = listOf(
+                                        Triple("", R.string.settings_lang_auto, "lang_auto"),
+                                        Triple("en", R.string.settings_lang_en, "lang_en"),
+                                        Triple("fa", R.string.settings_lang_fa, "lang_fa")
+                                    )
+                                    langOptions.forEach { (tag, labelRes, testId) ->
+                                        val isSel = selectedLangTag == tag
+                                        val chipShape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(34.dp)
+                                                .clip(chipShape)
+                                                .background(if (isSel) NeonCyan else PanelElevated)
+                                                .border(1.dp, if (isSel) BoneWhite else SteelBorder, chipShape)
+                                                .clickable {
+                                                    haptics.confirm()
+                                                    val locales = if (tag.isEmpty()) {
+                                                        LocaleListCompat.getEmptyLocaleList()
+                                                    } else {
+                                                        LocaleListCompat.forLanguageTags(tag)
+                                                    }
+                                                    AppCompatDelegate.setApplicationLocales(locales)
+                                                }
+                                                .testTag(testId),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = if (isSel) VoidBlack else BoneWhite,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             SettingsToggleRow(
-                                title = "OLED PURE BLACK MODE",
-                                subtitle = "Force #000000 void background across every theme for AMOLED power saving",
+                                title = stringResource(R.string.settings_oled_title),
+                                subtitle = stringResource(R.string.settings_oled_sub),
                                 checked = oledPureBlack,
                                 onToggle = onToggleOledPureBlack,
                                 accentColor = BoneWhite,
@@ -352,8 +425,8 @@ fun SettingsScreen(
                             )
 
                             SettingsToggleRow(
-                                title = "CRT SCANLINES FILTER",
-                                subtitle = "Slow retro phosphor scanline sweep behind deck & buttons",
+                                title = stringResource(R.string.settings_crt_title),
+                                subtitle = stringResource(R.string.settings_crt_sub),
                                 checked = crtScanlinesEnabled,
                                 onToggle = onToggleCrtScanlines,
                                 accentColor = NeonCyan,
@@ -361,8 +434,8 @@ fun SettingsScreen(
                             )
 
                             SettingsToggleRow(
-                                title = "KEEP SCREEN AWAKE",
-                                subtitle = "Prevent display sleep while Deck or Visualizer is open",
+                                title = stringResource(R.string.settings_keep_awake_title),
+                                subtitle = stringResource(R.string.settings_keep_awake_sub),
                                 checked = keepScreenOn,
                                 onToggle = onToggleKeepScreenOn,
                                 accentColor = CyberYellow,
@@ -466,7 +539,7 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "LIBRARY & MAINTENANCE",
+                                        text = stringResource(R.string.settings_library_maint),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = NeonCyan,
                                         maxLines = 1,
@@ -550,7 +623,7 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.FolderOff,
+                                                imageVector = WalkmanIcons.FolderOff,
                                                 contentDescription = null,
                                                 tint = KatanaCrimson,
                                                 modifier = Modifier.size(14.dp)
@@ -634,7 +707,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Backup,
+                                            imageVector = WalkmanIcons.Backup,
                                             contentDescription = null,
                                             tint = SignalGreen,
                                             modifier = Modifier.size(15.dp)
@@ -669,7 +742,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Restore,
+                                            imageVector = WalkmanIcons.Restore,
                                             contentDescription = null,
                                             tint = CyberYellow,
                                             modifier = Modifier.size(15.dp)
@@ -736,7 +809,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.AudioFile,
+                                            imageVector = WalkmanIcons.AudioFile,
                                             contentDescription = null,
                                             tint = NeonCyan,
                                             modifier = Modifier.size(15.dp)
@@ -767,7 +840,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.FolderOpen,
+                                            imageVector = WalkmanIcons.FolderOpen,
                                             contentDescription = null,
                                             tint = BoneWhite,
                                             modifier = Modifier.size(15.dp)
@@ -807,7 +880,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.CleaningServices,
+                                            imageVector = WalkmanIcons.CleaningServices,
                                             contentDescription = null,
                                             tint = PhosphorAmber,
                                             modifier = Modifier.size(15.dp)
@@ -842,13 +915,13 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.RestartAlt,
+                                            imageVector = WalkmanIcons.RestartAlt,
                                             contentDescription = null,
                                             tint = KatanaCrimson,
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Text(
-                                            text = "RESET ALL",
+                                            text = stringResource(R.string.settings_reset_all_btn),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = KatanaCrimson,
                                             maxLines = 1,
@@ -878,13 +951,13 @@ fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.BugReport,
+                                        imageVector = WalkmanIcons.BugReport,
                                         contentDescription = null,
                                         tint = NeonCyan,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = "EXPORT ENGINE DIAGNOSTICS .TXT",
+                                        text = stringResource(R.string.settings_export_diag_btn),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = NeonCyan,
                                         maxLines = 1,
@@ -917,17 +990,20 @@ fun SettingsScreen(
     }
 
     if (showResetConfirm) {
-        AlertDialog(
+        CyberModalDialog(
             onDismissRequest = { showResetConfirm = false },
-            containerColor = ChassisDark,
-            titleContentColor = KatanaCrimson,
-            textContentColor = BoneWhite,
+            accentColor = KatanaCrimson,
+            secondaryAccent = CyberYellow,
             title = {
-                Text(text = "FACTORY RESET", style = MaterialTheme.typography.headlineMedium)
-            },
-            text = {
                 Text(
-                    text = "Restore EQ, DSP effects, performance mode, haptics, theme palette, and all settings back to defaults?",
+                    text = stringResource(R.string.settings_factory_reset_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = KatanaCrimson
+                )
+            },
+            content = {
+                Text(
+                    text = stringResource(R.string.settings_factory_reset_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = BoneWhite
                 )
@@ -940,7 +1016,7 @@ fun SettingsScreen(
                         onResetAllSettings()
                     }
                 ) {
-                    Text("RESTORE", color = KatanaCrimson, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_restore), color = KatanaCrimson, style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
@@ -950,7 +1026,7 @@ fun SettingsScreen(
                         showResetConfirm = false
                     }
                 ) {
-                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         )

@@ -13,7 +13,6 @@ import android.provider.Settings
 import android.app.Activity
 import android.view.KeyEvent
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +21,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -58,15 +58,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material3.AlertDialog
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,6 +70,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,7 +100,10 @@ import com.example.ui.components.AbLoopAndBookmarksDialog
 import com.example.ui.components.CassetteSpindleIcon
 import com.example.ui.components.CrtScanlineOverlay
 import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberModalDialog
 import com.example.ui.components.CyberPanel
+import com.example.ui.components.DialogBlurController
+import com.example.ui.components.LocalDialogBlurController
 import com.example.ui.components.LyricsTerminalSheet
 import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.ReplacedTacticalNavBar
@@ -149,13 +145,13 @@ private enum class KuroTab(
     val labelRes: Int,
     val icon: ImageVector
 ) {
-    DECK("deck", "01", R.string.nav_deck, Icons.Filled.Album),
-    VAULT("vault", "02", R.string.nav_library, Icons.Filled.LibraryMusic),
-    DSP("dsp", "03", R.string.nav_dsp, Icons.Filled.Equalizer),
-    QUEUE("queue", "04", R.string.nav_queue, Icons.AutoMirrored.Filled.QueueMusic)
+    DECK("deck", "01", R.string.nav_deck, WalkmanIcons.Album),
+    VAULT("vault", "02", R.string.nav_library, WalkmanIcons.LibraryMusic),
+    DSP("dsp", "03", R.string.nav_dsp, WalkmanIcons.Equalizer),
+    QUEUE("queue", "04", R.string.nav_queue, WalkmanIcons.QueueMusic)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private val deckViewModel: KuroDeckViewModel by viewModels()
     private val keyHandler = Handler(Looper.getMainLooper())
@@ -458,7 +454,7 @@ private fun NeoPlayerApp(
     }
 
     val launchBackupExport = {
-        backupExportLauncher.launch("walkman_backup_v140.json")
+        backupExportLauncher.launch("walkman_backup_v150.json")
     }
 
     val launchBackupRestore = {
@@ -485,29 +481,32 @@ private fun NeoPlayerApp(
         }
     }
 
+    val dialogBlurController = remember { DialogBlurController() }
+
     KuroDeckTheme(
         themeMode = uiState.themeMode,
         dynamicColors = uiState.dynamicPalette,
         oledPureBlack = uiState.oledPureBlack
     ) {
-        val navLabels = KuroTab.entries.map { stringResource(it.labelRes) }
-        val navItems = remember(navLabels) {
-            KuroTab.entries.mapIndexed { idx, tab ->
-                TacticalNavItem(
-                    id = tab.route,
-                    code = tab.code,
-                    label = navLabels[idx],
-                    icon = tab.icon
-                )
+        CompositionLocalProvider(LocalDialogBlurController provides dialogBlurController) {
+            val navLabels = KuroTab.entries.map { stringResource(it.labelRes) }
+            val navItems = remember(navLabels) {
+                KuroTab.entries.mapIndexed { idx, tab ->
+                    TacticalNavItem(
+                        id = tab.route,
+                        code = tab.code,
+                        label = navLabels[idx],
+                        icon = tab.icon
+                    )
+                }
             }
-        }
 
-        val hasBackdropBlurOverlay = overlayState.needsBackdropBlur
-        val backdropBlurRadius by animateDpAsState(
-            targetValue = if (hasBackdropBlurOverlay) 22.dp else 0.dp,
-            animationSpec = tween(200),
-            label = "backdrop_blur_radius"
-        )
+            val hasBackdropBlurOverlay = overlayState.needsBackdropBlur || dialogBlurController.hasActiveDialog
+            val backdropBlurRadius by animateDpAsState(
+                targetValue = if (hasBackdropBlurOverlay) 22.dp else 0.dp,
+                animationSpec = tween(200),
+                label = "backdrop_blur_radius"
+            )
         val rootBackdropBrush = remember(
             dspConfig.chronosActive,
             uiState.themeMode,
@@ -1035,6 +1034,7 @@ private fun NeoPlayerApp(
                 )
             }
         }
+        }
     }
 }
 
@@ -1059,15 +1059,18 @@ private fun SleepTimerQuickDialog(
         else -> "AUTO-PAUSE WITH SMOOTH 15S GAIN FADE-OUT"
     }
 
-    AlertDialog(
+    CyberModalDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChassisDark,
-        titleContentColor = CyberYellow,
-        textContentColor = BoneWhite,
+        accentColor = KatanaCrimson,
+        secondaryAccent = CyberYellow,
         title = {
-            Text(text = "SLEEP TIMER", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                text = stringResource(R.string.dialog_sleep_timer),
+                style = MaterialTheme.typography.headlineSmall,
+                color = CyberYellow
+            )
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = activeLabel,
@@ -1128,7 +1131,7 @@ private fun SleepTimerQuickDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CLOSE", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.dialog_close), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
             }
         }
     )
@@ -1445,7 +1448,7 @@ private fun MiniDeckBar(
                         .testTag("mini_next_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                        imageVector = WalkmanIcons.SkipNext,
                         contentDescription = stringResource(R.string.cd_next),
                         tint = BoneWhite
                     )

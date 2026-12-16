@@ -15,13 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Memory
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -464,7 +458,7 @@ fun DspParametricAutoEqCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Headphones,
+                    imageVector = WalkmanIcons.Headphones,
                     contentDescription = null,
                     tint = SignalGreen,
                     modifier = Modifier.size(18.dp)
@@ -601,7 +595,7 @@ fun DspParametricAutoEqCard(
                         modifier = Modifier.padding(horizontal = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.FileUpload,
+                            imageVector = WalkmanIcons.FileUpload,
                             contentDescription = "Import AutoEQ TXT",
                             tint = NeonCyan,
                             modifier = Modifier.size(15.dp)
@@ -639,7 +633,7 @@ fun DspParametricAutoEqCard(
                             softWrap = false
                         )
                         Icon(
-                            imageVector = if (showEditor) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            imageVector = if (showEditor) WalkmanIcons.ExpandLess else WalkmanIcons.ExpandMore,
                             contentDescription = null,
                             tint = if (showEditor) SignalGreen else BoneWhite,
                             modifier = Modifier.size(16.dp)
@@ -873,7 +867,7 @@ fun DspHardwareEngineCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Memory,
+                    imageVector = WalkmanIcons.Memory,
                     contentDescription = null,
                     tint = tierColor,
                     modifier = Modifier.size(18.dp)
@@ -995,7 +989,7 @@ fun DspHardwareEngineCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Filled.BatteryChargingFull,
+                    imageVector = WalkmanIcons.BatteryChargingFull,
                     contentDescription = null,
                     tint = if (hardwareProfile.isIgnoringBatteryOptimizations) SignalGreen else PhosphorAmber,
                     modifier = Modifier.size(16.dp)

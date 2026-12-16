@@ -33,6 +33,7 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         HardwareProfile.init(this)
+        com.example.data.WalkmanHttpClient.init(this)
         com.example.audio.WalkmanSfxEngine.init(this)
     }
 
@@ -66,12 +67,20 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         @Suppress("DEPRECATION")
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            runCatching { Coil.imageLoader(this).memoryCache?.clear() }
-        }
-        @Suppress("DEPRECATION")
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            RealWaveformExtractor.trimMemoryCache()
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+                runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+                RealWaveformExtractor.trimMemoryCache()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                runCatching {
+                    val cache = Coil.imageLoader(this).memoryCache ?: return@runCatching
+                    if (cache.size > cache.maxSize / 2) {
+                        cache.trimMemory(level)
+                    }
+                }
+            }
         }
     }
 

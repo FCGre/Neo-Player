@@ -149,27 +149,32 @@ jobs:
         run: |
           gradle :app:lintVitalRelease --no-daemon --stacktrace
 
+      - name: Resolve app version from Gradle
+        run: |
+          APP_VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "APP_VERSION=${APP_VERSION:-1.5.0}" >> "$GITHUB_ENV"
+
       - name: Build Standalone Debug APKs (arm64-v8a & armeabi-v7a)
         run: |
           gradle :app:assembleDebug -PenableAbiSplits=true --no-daemon --stacktrace
           mkdir -p ci-apks
-          cp "$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -n 1)" ci-apks/Walkman-debug-arm64-v8a.apk
-          cp "$(ls app/build/outputs/apk/debug/*armeabi-v7a*.apk | head -n 1)" ci-apks/Walkman-debug-armeabi-v7a.apk
+          cp "$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk | head -n 1)" "ci-apks/Walkman-v${APP_VERSION}-debug-arm64-v8a.apk"
+          cp "$(ls app/build/outputs/apk/debug/*armeabi-v7a*.apk | head -n 1)" "ci-apks/Walkman-v${APP_VERSION}-debug-armeabi-v7a.apk"
           ls -lh ci-apks/
 
       - name: Build Standalone Release APKs (arm64-v8a & armeabi-v7a)
         run: |
           gradle :app:assembleRelease -PenableAbiSplits=true --no-daemon --stacktrace
           mkdir -p ci-apks
-          cp "$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)" ci-apks/Walkman-release-arm64-v8a.apk
-          cp "$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)" ci-apks/Walkman-release-armeabi-v7a.apk
+          cp "$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)" "ci-apks/Walkman-v${APP_VERSION}-release-arm64-v8a.apk"
+          cp "$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)" "ci-apks/Walkman-v${APP_VERSION}-release-armeabi-v7a.apk"
           ls -lh ci-apks/
 
       - name: Upload Standalone V8A Debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: Walkman-debug-arm64-v8a.apk
-          path: ci-apks/Walkman-debug-arm64-v8a.apk
+          name: Walkman-v${{ env.APP_VERSION }}-debug-arm64-v8a.apk
+          path: ci-apks/Walkman-v${{ env.APP_VERSION }}-debug-arm64-v8a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -177,8 +182,8 @@ jobs:
       - name: Upload Standalone V7A Debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: Walkman-debug-armeabi-v7a.apk
-          path: ci-apks/Walkman-debug-armeabi-v7a.apk
+          name: Walkman-v${{ env.APP_VERSION }}-debug-armeabi-v7a.apk
+          path: ci-apks/Walkman-v${{ env.APP_VERSION }}-debug-armeabi-v7a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -186,8 +191,8 @@ jobs:
       - name: Upload Standalone V8A Release APK
         uses: actions/upload-artifact@v7
         with:
-          name: Walkman-release-arm64-v8a.apk
-          path: ci-apks/Walkman-release-arm64-v8a.apk
+          name: Walkman-v${{ env.APP_VERSION }}-release-arm64-v8a.apk
+          path: ci-apks/Walkman-v${{ env.APP_VERSION }}-release-arm64-v8a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -195,8 +200,8 @@ jobs:
       - name: Upload Standalone V7A Release APK
         uses: actions/upload-artifact@v7
         with:
-          name: Walkman-release-armeabi-v7a.apk
-          path: ci-apks/Walkman-release-armeabi-v7a.apk
+          name: Walkman-v${{ env.APP_VERSION }}-release-armeabi-v7a.apk
+          path: ci-apks/Walkman-v${{ env.APP_VERSION }}-release-armeabi-v7a.apk
           archive: false
           if-no-files-found: error
           retention-days: 14

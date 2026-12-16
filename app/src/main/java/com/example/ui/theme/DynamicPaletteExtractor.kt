@@ -61,7 +61,7 @@ object DynamicPaletteExtractor {
                     BitmapFactory.decodeStream(it, null, boundsOpts)
                 }
                 if (boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
-                    decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 56)
+                    decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 96)
                     context.contentResolver.openInputStream(uri)?.use {
                         val bmp = BitmapFactory.decodeStream(it, null, decodeOpts)
                         if (bmp != null) return bmp
@@ -74,7 +74,7 @@ object DynamicPaletteExtractor {
 
         return try {
             BitmapFactory.decodeResource(context.resources, fallbackResId, boundsOpts)
-            decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 56)
+            decodeOpts.inSampleSize = computeSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 96)
             BitmapFactory.decodeResource(context.resources, fallbackResId, decodeOpts)
         } catch (_: Exception) {
             null
@@ -94,15 +94,15 @@ object DynamicPaletteExtractor {
      * Exposed internally for deterministic JVM / unit testing as well as runtime extraction.
      */
     internal fun extractFromPixels(pixels: IntArray, width: Int, height: Int): ExtractedNeonColors {
-        val bucketCount = 24 // 15-degree hue buckets for richer color accuracy
+        val bucketCount = 36 // 10-degree hue buckets for razor-accurate artwork color fidelity
         val bucketWeight = FloatArray(bucketCount)
         val bucketHueSum = FloatArray(bucketCount)
         val bucketSatSum = FloatArray(bucketCount)
         val bucketValSum = FloatArray(bucketCount)
         val hsv = FloatArray(3)
 
-        val stepX = (width / 28).coerceAtLeast(1)
-        val stepY = (height / 28).coerceAtLeast(1)
+        val stepX = (width / 36).coerceAtLeast(1)
+        val stepY = (height / 36).coerceAtLeast(1)
         val cx = width * 0.5f
         val cy = height * 0.5f
         val maxDist = (cx + cy).coerceAtLeast(1f)
@@ -128,16 +128,18 @@ object DynamicPaletteExtractor {
                     totalSat += s
                     totalVal += v
 
-                    // Center-weighted importance (album subjects sit nearer the center)
+                    // Center-weighted importance with gentle border falloff
                     val distFrac = (abs(x - cx) + abs(y - cy)) / maxDist
-                    val spatialWeight = 1.25f - distFrac * 0.45f
+                    val spatialWeight = 1.30f - distFrac * 0.45f
 
-                    if (s > 0.14f && v > 0.12f) {
+                    if (s > 0.12f && v > 0.10f) {
                         chromaticPixels++
-                        if (s < 0.24f && h in 20f..50f) warmGrayCount++
-                        val bIdx = ((h / 15f).toInt()).coerceIn(0, bucketCount - 1)
-                        // Reward rich saturation AND moderate-to-high brightness without ignoring dark moods
-                        val score = (s * s * 1.4f + s * 0.35f) * (0.35f + v * 0.85f) * spatialWeight
+                        if (s < 0.24f && h in 18f..52f) warmGrayCount++
+                        val bIdx = ((h / 10f).toInt()).coerceIn(0, bucketCount - 1)
+                        // Balance dominance + vibrancy so subtle pastels & dark jewel tones both register cleanly
+                        val vibrancyBoost = 0.25f + s * 0.85f + s * s * 0.90f
+                        val lumWeight = 0.30f + v * 0.85f
+                        val score = vibrancyBoost * lumWeight * spatialWeight
                         bucketWeight[bIdx] += score
                         bucketHueSum[bIdx] += h * score
                         bucketSatSum[bIdx] += s * score
@@ -166,6 +168,7 @@ object DynamicPaletteExtractor {
             return monochromeNoirPalette(highKey = avgVal > 0.62f)
         }
 
+        // Smooth 3-bucket circular kernel when picking dominant cluster center so split edge hues stay tight
         var primaryIdx = -1
         var bestPrimary = 0f
         for (i in 0 until bucketCount) {
@@ -179,57 +182,89 @@ object DynamicPaletteExtractor {
             return monochromeNoirPalette(highKey = avgVal > 0.62f)
         }
 
+        fun circularDist(a: Int, b: Int): Int = minOf(abs(a - b), bucketCount - abs(a - b))
+
         val primaryHue = (bucketHueSum[primaryIdx] / bestPrimary).coerceIn(0f, 360f)
         val rawPrimarySat = bucketSatSum[primaryIdx] / bestPrimary
         val rawPrimaryVal = bucketValSum[primaryIdx] / bestPrimary
 
-        // Preserve pastel / soft covers gently while keeping crisp legibility on dark surfaces
-        val primarySat = when {
-            rawPrimarySat < 0.35f -> rawPrimarySat.coerceIn(0.28f, 0.52f)
-            else -> rawPrimarySat.coerceIn(0.62f, 0.96f)
-        }
-        val primaryVal = if (rawPrimaryVal < 0.55f) 0.94f else 1.0f
+        val isPastelCover = rawPrimarySat in 0.14f..0.44f && rawPrimaryVal > 0.62f
+        val isMoodyCover = rawPrimaryVal < 0.42f && avgVal < 0.38f
 
-        // Pick a genuinely contrasting secondary color at least 45° away from primary
+        val primarySat = when {
+            isPastelCover -> rawPrimarySat.coerceIn(0.32f, 0.56f)
+            rawPrimarySat < 0.35f -> rawPrimarySat.coerceIn(0.34f, 0.62f)
+            else -> rawPrimarySat.coerceIn(0.64f, 0.96f)
+        }
+        val primaryVal = when {
+            isPastelCover -> 1.0f
+            isMoodyCover -> 0.88f
+            rawPrimaryVal < 0.58f -> 0.94f
+            else -> 1.0f
+        }
+
+        // Pick genuinely contrasting secondary color >= 40° away from primary
         var secondaryIdx = -1
         var bestSecondary = 0f
         for (i in 0 until bucketCount) {
-            val dist = minOf(abs(i - primaryIdx), bucketCount - abs(i - primaryIdx))
-            if (dist >= 3 && bucketWeight[i] > bestSecondary) {
+            if (circularDist(i, primaryIdx) >= 4 && bucketWeight[i] > bestSecondary) {
                 bestSecondary = bucketWeight[i]
                 secondaryIdx = i
             }
         }
 
-        val hasStrongSecondary = secondaryIdx >= 0 && bestSecondary > bestPrimary * 0.10f
+        val hasStrongSecondary = secondaryIdx >= 0 && bestSecondary > bestPrimary * 0.08f
         val secondaryHue = if (hasStrongSecondary) {
             (bucketHueSum[secondaryIdx] / bestSecondary).coerceIn(0f, 360f)
         } else {
-            // Analogous bright shift (warm covers shift golden/amber; cool covers shift ice/cyan)
-            (primaryHue + 34f) % 360f
+            // Harmonious analogous shift tailored to warm vs cool artwork
+            val warmArtwork = primaryHue < 75f || primaryHue > 300f
+            (primaryHue + if (warmArtwork) 38f else 320f) % 360f
         }
-        val secondarySat = if (hasStrongSecondary) {
-            (bucketSatSum[secondaryIdx] / bestSecondary).coerceIn(0.45f, 0.92f)
-        } else {
-            (primarySat * 0.85f).coerceIn(0.35f, 0.88f)
-        }
-
-        // Accent hue: crisp third harmonic for VU peaks & active markers
-        val accentHue = if (hasStrongSecondary) {
-            (primaryHue + 180f) % 360f
-        } else {
-            (primaryHue + 325f) % 360f
+        val rawSecondarySat = if (hasStrongSecondary) (bucketSatSum[secondaryIdx] / bestSecondary) else primarySat * 0.88f
+        val secondarySat = when {
+            isPastelCover -> rawSecondarySat.coerceIn(0.30f, 0.58f)
+            hasStrongSecondary -> rawSecondarySat.coerceIn(0.52f, 0.94f)
+            else -> rawSecondarySat.coerceIn(0.42f, 0.88f)
         }
 
-        // Keep dark deep-blue/purple primary readable on black chassis by boosting lightness slightly
-        val safePrimarySat = if (primaryHue in 215f..275f) primarySat.coerceAtMost(0.76f) else primarySat
-        val safeSecondarySat = if (secondaryHue in 215f..275f) secondarySat.coerceAtMost(0.74f) else secondarySat
+        // Authentic 3rd hue bucket when present in cover art (>= 40° from primary & secondary),
+        // otherwise balanced split-harmonic accent instead of flat 180° flip.
+        var tertiaryIdx = -1
+        var bestTertiary = 0f
+        for (i in 0 until bucketCount) {
+            val d1 = circularDist(i, primaryIdx)
+            val d2 = if (secondaryIdx >= 0) circularDist(i, secondaryIdx) else 99
+            if (d1 >= 4 && d2 >= 4 && bucketWeight[i] > bestTertiary) {
+                bestTertiary = bucketWeight[i]
+                tertiaryIdx = i
+            }
+        }
+        val hasStrongTertiary = tertiaryIdx >= 0 && bestTertiary > bestPrimary * 0.055f
+        val accentHue = if (hasStrongTertiary) {
+            (bucketHueSum[tertiaryIdx] / bestTertiary).coerceIn(0f, 360f)
+        } else if (hasStrongSecondary) {
+            (primaryHue + 150f) % 360f
+        } else {
+            (primaryHue + 312f) % 360f
+        }
+        val accentSat = if (isPastelCover) 0.62f else 0.88f
+
+        // Lift dark deep-blue/violet primary/secondary luminance safely on dark OLED surfaces
+        val safePrimarySat = if (primaryHue in 215f..278f) primarySat.coerceAtMost(0.76f) else primarySat
+        val safeSecondarySat = if (secondaryHue in 215f..278f) secondarySat.coerceAtMost(0.74f) else secondarySat
+        val safeAccentSat = if (accentHue in 215f..278f) accentSat.coerceAtMost(0.78f) else accentSat
 
         val primaryColor = hsvToComposeColor(primaryHue, safePrimarySat, primaryVal)
-        val secondaryColor = hsvToComposeColor(secondaryHue, safeSecondarySat, 1.0f)
-        val accentColor = hsvToComposeColor(accentHue, 0.86f, 0.98f)
-        val tintSat = (primarySat * 0.42f).coerceIn(0.14f, 0.42f)
-        val darkTint = hsvToComposeColor(primaryHue, tintSat, 0.085f)
+        val secondaryColor = hsvToComposeColor(secondaryHue, safeSecondarySat, if (isMoodyCover) 0.92f else 1.0f)
+        val accentColor = hsvToComposeColor(accentHue, safeAccentSat, 0.98f)
+        val tintSat = when {
+            isMoodyCover -> (primarySat * 0.50f).coerceIn(0.20f, 0.48f)
+            isPastelCover -> (primarySat * 0.34f).coerceIn(0.14f, 0.30f)
+            else -> (primarySat * 0.45f).coerceIn(0.16f, 0.44f)
+        }
+        val tintVal = if (isMoodyCover) 0.070f else 0.092f
+        val darkTint = hsvToComposeColor(primaryHue, tintSat, tintVal)
 
         return ExtractedNeonColors(
             primary = primaryColor,

@@ -20,12 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.DeleteOutline
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,18 +43,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.MetadataSourceFilter
 import com.example.data.OnlineMetadataFetcher
 import com.example.data.OnlineTrackMetadataMatch
 import com.example.model.AudioTrack
 import com.example.model.TrackBookmark
 import kotlinx.coroutines.launch
 import com.example.ui.theme.BoneWhite
-import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.KatanaCrimson
 import com.example.ui.theme.MutedSteel
@@ -94,14 +91,17 @@ fun AbLoopAndBookmarksDialog(
         if (track == null) emptyList() else bookmarks.filter { it.trackId == track.id }
     }
 
-    AlertDialog(
+    CyberModalDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChassisDark,
-        titleContentColor = CyberYellow,
-        textContentColor = BoneWhite,
+        accentColor = CyberYellow,
+        secondaryAccent = NeonCyan,
         title = {
             Column {
-                Text("A-B LOOP & BOOKMARKS", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = stringResource(R.string.dialog_ab_bookmarks_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = CyberYellow
+                )
                 Text(
                     text = track?.title?.uppercase() ?: "NO TRACK",
                     style = MaterialTheme.typography.labelSmall,
@@ -111,7 +111,7 @@ fun AbLoopAndBookmarksDialog(
                 )
             }
         },
-        text = {
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // A-B Loop Control Row
                 Row(
@@ -190,7 +190,7 @@ fun AbLoopAndBookmarksDialog(
                             .testTag("add_bookmark_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.BookmarkAdd,
+                            imageVector = WalkmanIcons.BookmarkAdd,
                             contentDescription = "Save Bookmark",
                             tint = VoidBlack
                         )
@@ -248,7 +248,7 @@ fun AbLoopAndBookmarksDialog(
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.DeleteOutline,
+                                        imageVector = WalkmanIcons.DeleteOutline,
                                         contentDescription = "Delete Bookmark",
                                         tint = KatanaCrimson,
                                         modifier = Modifier.size(18.dp)
@@ -262,7 +262,7 @@ fun AbLoopAndBookmarksDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("CLOSE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.dialog_close), color = CyberYellow, style = MaterialTheme.typography.labelLarge)
             }
         }
     )
@@ -345,6 +345,7 @@ fun TagAndCoverEditorDialog(
     var isDownloadingCover by remember(track.id) { mutableStateOf(false) }
     var onlineMatches by remember(track.id) { mutableStateOf<List<OnlineTrackMetadataMatch>>(emptyList()) }
     var onlineStatus by remember(track.id) { mutableStateOf<String?>(null) }
+    var selectedSourceFilter by remember(track.id) { mutableStateOf(MetadataSourceFilter.ALL) }
 
     val resolvedNewCoverUri = when {
         clearCoverRequested -> null
@@ -366,14 +367,17 @@ fun TagAndCoverEditorDialog(
         unfocusedLabelColor = MutedSteel
     )
 
-    AlertDialog(
+    CyberModalDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChassisDark,
-        titleContentColor = CyberYellow,
-        textContentColor = BoneWhite,
+        accentColor = CyberYellow,
+        secondaryAccent = NeonCyan,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("TRACK METADATA & COVER", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = stringResource(R.string.dialog_tag_editor_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = CyberYellow
+                )
                 Text(
                     text = "${track.techSpecSummary} // ${track.folderName}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
@@ -383,11 +387,10 @@ fun TagAndCoverEditorDialog(
                 )
             }
         },
-        text = {
+        content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
@@ -442,7 +445,7 @@ fun TagAndCoverEditorDialog(
                             testTag = "tag_pick_cover_button"
                         ) {
                             Text(
-                                text = "PICK COVER ART",
+                                text = stringResource(R.string.dialog_pick_cover),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NeonCyan
                             )
@@ -452,9 +455,14 @@ fun TagAndCoverEditorDialog(
                                 if (!isSearchingOnline && !isDownloadingCover) {
                                     haptics.confirm()
                                     isSearchingOnline = true
-                                    onlineStatus = "SEARCHING ITUNES / MUSICBRAINZ..."
+                                    onlineStatus = "SEARCHING ${selectedSourceFilter.label}..."
                                     scope.launch {
-                                        val results = OnlineMetadataFetcher.searchTrack(title, artist, album)
+                                        val results = OnlineMetadataFetcher.searchTrack(
+                                            queryTitle = title,
+                                            queryArtist = artist,
+                                            queryAlbum = album,
+                                            sourceFilter = selectedSourceFilter
+                                        )
                                         onlineMatches = results
                                         isSearchingOnline = false
                                         onlineStatus = if (results.isEmpty()) {
@@ -484,16 +492,24 @@ fun TagAndCoverEditorDialog(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Filled.CloudDownload,
+                                        imageVector = WalkmanIcons.CloudDownload,
                                         contentDescription = "Fetch Online Info & Cover",
                                         tint = CyberYellow,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
                                 Text(
-                                    text = if (isSearchingOnline) "SEARCHING..." else if (isDownloadingCover) "DOWNLOADING..." else "AUTO-FETCH ONLINE",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = CyberYellow
+                                    text = if (isSearchingOnline) {
+                                        "SEARCHING..."
+                                    } else if (isDownloadingCover) {
+                                        "DOWNLOADING..."
+                                    } else {
+                                        stringResource(R.string.dialog_fetch_online)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = CyberYellow,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -510,9 +526,54 @@ fun TagAndCoverEditorDialog(
                             testTag = "tag_clear_cover_button"
                         ) {
                             Text(
-                                text = if (clearCoverRequested) "DEFAULT COVER ACTIVE" else "USE WALKMAN COVER",
+                                text = stringResource(
+                                    if (clearCoverRequested) R.string.dialog_default_cover_active
+                                    else R.string.dialog_use_walkman_cover
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = if (clearCoverRequested) KatanaCrimson else MutedSteel
+                            )
+                        }
+                    }
+                }
+
+                // Online Provider Filter Chips (ALL / TIDAL / SPOTIFY / ITUNES)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MetadataSourceFilter.entries.forEach { filter ->
+                        val active = selectedSourceFilter == filter
+                        val filterAccent = when (filter) {
+                            MetadataSourceFilter.TIDAL -> NeonCyan
+                            MetadataSourceFilter.SPOTIFY -> SignalGreen
+                            MetadataSourceFilter.ITUNES -> PhosphorAmber
+                            MetadataSourceFilter.ALL -> CyberYellow
+                        }
+                        val chipShape = CutCornerShape(4.dp)
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(chipShape)
+                                .background(if (active) filterAccent else PanelElevated)
+                                .border(1.dp, if (active) BoneWhite else filterAccent.copy(alpha = 0.45f), chipShape)
+                                .clickable {
+                                    haptics.click()
+                                    selectedSourceFilter = filter
+                                }
+                                .padding(horizontal = 9.dp)
+                                .testTag("tag_source_${filter.id.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = if (active) VoidBlack else filterAccent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -536,13 +597,19 @@ fun TagAndCoverEditorDialog(
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        onlineMatches.take(4).forEachIndexed { idx, match ->
+                        onlineMatches.take(6).forEachIndexed { idx, match ->
+                            val sourceBadgeColor = when (match.source.uppercase()) {
+                                "TIDAL" -> NeonCyan
+                                "SPOTIFY" -> SignalGreen
+                                "ITUNES" -> PhosphorAmber
+                                else -> CyberYellow
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(CutCornerShape(4.dp))
                                     .background(PanelElevated)
-                                    .border(0.8.dp, SteelBorder, CutCornerShape(4.dp))
+                                    .border(0.8.dp, sourceBadgeColor.copy(alpha = 0.45f), CutCornerShape(4.dp))
                                     .clickable(enabled = !isDownloadingCover) {
                                         haptics.confirm()
                                         title = match.title
@@ -555,7 +622,7 @@ fun TagAndCoverEditorDialog(
                                         val artUrl = match.artworkUrl
                                         if (!artUrl.isNullOrBlank()) {
                                             isDownloadingCover = true
-                                            onlineStatus = "DOWNLOADING HIGH-RES COVER..."
+                                            onlineStatus = "DOWNLOADING HIGH-RES COVER (${match.source})..."
                                             scope.launch {
                                                 val savedUri = OnlineMetadataFetcher.downloadCoverToLocal(
                                                     context = context,
@@ -592,7 +659,7 @@ fun TagAndCoverEditorDialog(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CutCornerShape(4.dp))
-                                        .border(0.8.dp, NeonCyan.copy(alpha = 0.5f), CutCornerShape(4.dp))
+                                        .border(0.8.dp, sourceBadgeColor.copy(alpha = 0.65f), CutCornerShape(4.dp))
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -614,11 +681,21 @@ fun TagAndCoverEditorDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = match.source,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                    color = NeonCyan
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CutCornerShape(3.dp))
+                                        .background(sourceBadgeColor.copy(alpha = 0.14f))
+                                        .border(0.8.dp, sourceBadgeColor.copy(alpha = 0.7f), CutCornerShape(3.dp))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = match.source,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                        color = sourceBadgeColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -788,7 +865,7 @@ fun TagAndCoverEditorDialog(
                 },
                 modifier = Modifier.testTag("tag_save_button")
             ) {
-                Text("SAVE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.dialog_save), color = CyberYellow, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
@@ -800,10 +877,10 @@ fun TagAndCoverEditorDialog(
                     },
                     modifier = Modifier.testTag("tag_reset_button")
                 ) {
-                    Text("RESET", color = KatanaCrimson, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_reset), color = KatanaCrimson, style = MaterialTheme.typography.labelLarge)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -843,14 +920,17 @@ fun BatchTagEditorDialog(
         unfocusedLabelColor = MutedSteel
     )
 
-    AlertDialog(
+    CyberModalDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChassisDark,
-        titleContentColor = CyberYellow,
-        textContentColor = BoneWhite,
+        accentColor = CyberYellow,
+        secondaryAccent = NeonCyan,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("BATCH TAG EDITOR", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = stringResource(R.string.dialog_batch_tag_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = CyberYellow
+                )
                 Text(
                     text = "APPLYING TO $selectedCount SELECTED TRACKS (LEAVE BLANK TO KEEP)",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
@@ -858,7 +938,7 @@ fun BatchTagEditorDialog(
                 )
             }
         },
-        text = {
+        content = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -951,12 +1031,12 @@ fun BatchTagEditorDialog(
                 },
                 modifier = Modifier.testTag("batch_tag_apply_button")
             ) {
-                Text("APPLY ALL", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.dialog_apply_all), color = CyberYellow, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
             }
         }
     )

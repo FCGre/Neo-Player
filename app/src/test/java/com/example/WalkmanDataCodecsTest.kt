@@ -307,4 +307,99 @@ class WalkmanDataCodecsTest {
         assertTrue("QCY T13 Pro profile must lift vocal presence", t13Pro.bands[2].gainDb > 0f)
         assertTrue("QCY T13 Pro profile must apply negative preamp headroom", t13Pro.preampDb < 0f)
     }
+
+    @Test
+    fun dspConfig_defaultsToPureDirectBypass() {
+        val defaultConfig = DspConfig()
+        assertTrue("Pure Direct must default to enabled in v1.5.0", defaultConfig.pureDirectBypass)
+    }
+
+    @Test
+    fun onlineMetadataFetcher_parsesTidalAndSpotifyViaOdesliAndItunes() {
+        val itunesJson = """
+            {
+              "results": [
+                {
+                  "trackName": "Midnight Signal",
+                  "artistName": "Kuro Synth",
+                  "collectionName": "Neon Tape",
+                  "primaryGenreName": "Electronic",
+                  "releaseDate": "2025-11-04T08:00:00Z",
+                  "trackNumber": 3,
+                  "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg",
+                  "trackViewUrl": "https://music.apple.com/us/album/123"
+                }
+              ]
+            }
+        """.trimIndent()
+        val itunesMatches = com.example.data.OnlineMetadataFetcher.parseItunesJson(itunesJson)
+        assertEquals(1, itunesMatches.size)
+        val seed = itunesMatches.first()
+        assertEquals("ITUNES", seed.source)
+        assertEquals("2025", seed.year)
+        assertEquals("3", seed.trackNumber)
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg", seed.artworkUrl)
+
+        val odesliJson = """
+            {
+              "linksByPlatform": {
+                "tidal": {
+                  "entityUniqueId": "TIDAL_SONG::999",
+                  "url": "https://listen.tidal.com/track/999"
+                },
+                "spotify": {
+                  "entityUniqueId": "SPOTIFY_SONG::abc",
+                  "url": "https://open.spotify.com/track/abc"
+                }
+              },
+              "entitiesByUniqueId": {
+                "TIDAL_SONG::999": {
+                  "apiProvider": "tidal",
+                  "title": "Midnight Signal (Master)",
+                  "artistName": "Kuro Synth",
+                  "thumbnailUrl": "https://resources.tidal.com/images/aa/640x640.jpg"
+                },
+                "SPOTIFY_SONG::abc": {
+                  "apiProvider": "spotify",
+                  "title": "Midnight Signal",
+                  "artistName": "Kuro Synth",
+                  "thumbnailUrl": "https://i.scdn.co/image/sp640"
+                }
+              }
+            }
+        """.trimIndent()
+        val odesliMatches = com.example.data.OnlineMetadataFetcher.parseOdesliJson(odesliJson, seed)
+        assertEquals(2, odesliMatches.size)
+        val tidal = odesliMatches.first { it.source == "TIDAL" }
+        val spotify = odesliMatches.first { it.source == "SPOTIFY" }
+        assertEquals("https://resources.tidal.com/images/aa/1280x1280.jpg", tidal.artworkUrl)
+        assertEquals("Neon Tape", tidal.album)
+        assertEquals("https://i.scdn.co/image/sp640", spotify.artworkUrl)
+        assertEquals("https://open.spotify.com/track/abc", spotify.externalUrl)
+    }
+
+    @Test
+    fun dynamicPaletteExtractor_classifiesMonochromeAndChromaticCovers() {
+        val w = 16
+        val h = 16
+        // 1. Monochrome B&W cover -> isMonochrome = true
+        val monoPixels = IntArray(w * h) { idx ->
+            if (idx % 2 == 0) 0xFF141414.toInt() else 0xFFEAEAEA.toInt()
+        }
+        val mono = com.example.ui.theme.DynamicPaletteExtractor.extractFromPixels(monoPixels, w, h)
+        assertTrue("Grayscale pixels must classify as monochrome", mono.isMonochrome)
+
+        // 2. Vivid cyan-blue cover -> isMonochrome = false & rich chromatic primary
+        val cyanPixels = IntArray(w * h) { 0xFF00D4FF.toInt() }
+        val cyan = com.example.ui.theme.DynamicPaletteExtractor.extractFromPixels(cyanPixels, w, h)
+        assertFalse("Vibrant cyan cover must not classify as monochrome", cyan.isMonochrome)
+        assertTrue("Cyan cover primary should keep strong blue channel", cyan.primary.blue > 0.7f)
+
+        // 3. Soft pastel pink cover -> preserves pastel hue instead of graying out
+        val pastelPixels = IntArray(w * h) { 0xFFF4B8D4.toInt() }
+        val pastel = com.example.ui.theme.DynamicPaletteExtractor.extractFromPixels(pastelPixels, w, h)
+        assertFalse("Pastel cover must not collapse to monochrome", pastel.isMonochrome)
+        assertTrue("Pastel cover primary should remain bright", pastel.primary.red > 0.65f)
+    }
 }
+

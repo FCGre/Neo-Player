@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -67,6 +66,7 @@ import com.example.ui.components.AnimatedSignalFlowBanner
 import com.example.ui.components.ChronosWarpHeaderCanvas
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.CyberMarqueeText
+import com.example.ui.components.CyberModalDialog
 import com.example.ui.components.CyberPanel
 import com.example.ui.components.CyberTacticalButton
 import com.example.ui.components.DspParametricAutoEqCard
@@ -209,10 +209,13 @@ fun DspConsoleScreen(
                 isPlaying = isPlaying
             )
 
-            // Pure Direct Master Bypass Switch
+            // Pure Direct Master Bypass Switch (resting baseline when Direct; glowing Cyan when Custom DSP active)
+            val customDspEngaged = !dspConfig.pureDirectBypass
             CyberPanel(
                 modifier = Modifier.fillMaxWidth(),
-                borderColor = if (dspConfig.pureDirectBypass) NeonCyan else SteelBorder
+                borderColor = if (customDspEngaged) NeonCyan else SteelBorder,
+                glowAccent = if (customDspEngaged) NeonCyan else null,
+                pulseBorder = customDspEngaged && isPlaying
             ) {
                 Row(
                     modifier = Modifier
@@ -225,14 +228,17 @@ fun DspConsoleScreen(
                         Text(
                             text = stringResource(R.string.dsp_pure_direct),
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (dspConfig.pureDirectBypass) NeonCyan else BoneWhite,
+                            color = if (customDspEngaged) NeonCyan else BoneWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = stringResource(R.string.dsp_pure_direct_desc),
+                            text = stringResource(
+                                if (customDspEngaged) R.string.dsp_custom_active_desc
+                                else R.string.dsp_pure_direct_desc
+                            ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedSteel,
+                            color = if (customDspEngaged) NeonCyan.copy(alpha = 0.85f) else MutedSteel,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -245,10 +251,10 @@ fun DspConsoleScreen(
                         },
                         modifier = Modifier.testTag("dsp_pure_direct_switch"),
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = VoidBlack,
-                            checkedTrackColor = NeonCyan,
-                            uncheckedThumbColor = MutedSteel,
-                            uncheckedTrackColor = PanelElevated
+                            checkedThumbColor = CyberYellow,
+                            checkedTrackColor = SteelBorder,
+                            uncheckedThumbColor = VoidBlack,
+                            uncheckedTrackColor = NeonCyan
                         )
                     )
                 }
@@ -726,15 +732,18 @@ fun DspConsoleScreen(
     }
 
     if (showSavePresetDialog) {
-        AlertDialog(
+        CyberModalDialog(
             onDismissRequest = { showSavePresetDialog = false },
-            containerColor = com.example.ui.theme.ChassisDark,
-            titleContentColor = CyberYellow,
-            textContentColor = BoneWhite,
+            accentColor = CyberYellow,
+            secondaryAccent = NeonCyan,
             title = {
-                Text(text = "SAVE CUSTOM EQ PRESET", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = stringResource(R.string.dialog_save_preset_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = CyberYellow
+                )
             },
-            text = {
+            content = {
                 OutlinedTextField(
                     value = newPresetName,
                     onValueChange = { newPresetName = it },
@@ -761,12 +770,12 @@ fun DspConsoleScreen(
                         }
                     }
                 ) {
-                    Text("SAVE", color = CyberYellow, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_save), color = CyberYellow, style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSavePresetDialog = false }) {
-                    Text("CANCEL", color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dialog_cancel), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -783,9 +792,9 @@ private fun DspLiveSignalCard(
     val dolbyState by AudioEngineBus.dolbySpatialState.collectAsStateWithLifecycle()
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = if (pureDirectBypass) NeonCyan else CyberYellow.copy(alpha = 0.65f),
-        glowAccent = if (pureDirectBypass) NeonCyan else CyberYellow,
-        pulseBorder = isPlaying
+        borderColor = if (pureDirectBypass) SteelBorder else NeonCyan,
+        glowAccent = if (pureDirectBypass) null else NeonCyan,
+        pulseBorder = isPlaying && !pureDirectBypass
     ) {
         Column(
             modifier = Modifier.padding(12.dp),

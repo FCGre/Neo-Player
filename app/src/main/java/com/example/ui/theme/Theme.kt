@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.example.model.NeoThemeMode
 
@@ -25,6 +26,10 @@ fun KuroDeckTheme(
     oledPureBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val activeLocale = configuration.locales[0]
+    val isPersian = activeLocale?.language?.equals("fa", ignoreCase = true) == true
+
     val target = NeoPalettes.resolve(themeMode, dynamicColors, oledPureBlack)
     val animSpec = tween<androidx.compose.ui.graphics.Color>(durationMillis = 420)
 
@@ -95,7 +100,7 @@ fun KuroDeckTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = KuroDeckTypography,
+        typography = kuroDeckTypography(isPersian),
         shapes = KuroDeckShapes,
         content = content
     )

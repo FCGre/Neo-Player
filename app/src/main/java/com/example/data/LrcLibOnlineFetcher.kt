@@ -5,8 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 data class OnlineLyricsResult(
@@ -16,16 +14,12 @@ data class OnlineLyricsResult(
 )
 
 /**
- * Keyless HTTPS client for LRCLIB (https://lrclib.net) that fetches synchronized .LRC lyrics
- * (or plain fallback lyrics) using standard HttpURLConnection on Dispatchers.IO with zero
- * third-party network library bloat.
+ * Keyless HTTPS client for LRCLIB (https://lrclib.net) backed by shared [WalkmanHttpClient]
+ * OkHttp connection pooling & cache to fetch synchronized .LRC lyrics on Dispatchers.IO.
  */
 object LrcLibOnlineFetcher {
 
     private const val BASE_URL = "https://lrclib.net/api"
-    private const val CONNECT_TIMEOUT_MS = 7000
-    private const val READ_TIMEOUT_MS = 9000
-    private const val USER_AGENT = "Walkman-Android/1.3.0 (https://github.com/FCGre/Walkman)"
 
     suspend fun fetchLyrics(track: AudioTrack): OnlineLyricsResult? = withContext(Dispatchers.IO) {
         val cleanTitle = sanitizeQueryPart(track.title)
@@ -130,28 +124,8 @@ object LrcLibOnlineFetcher {
         }.getOrNull()
     }
 
-    private fun fetchJson(urlString: String): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "application/json")
-            }
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
+    private fun fetchJson(urlString: String): String? =
+        WalkmanHttpClient.getString(url = urlString, accept = "application/json")
 
     private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
 }

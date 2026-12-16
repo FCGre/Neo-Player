@@ -4,6 +4,28 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
+## [1.5.0] - 2026-12-16
+
+### Added
+- **Full Persian Localization (`fa`) & Tactical Persian Typography Engine:**
+  - Translated all UI strings across Deck, Audio Vault, DSP Core, Lyrics Terminal, Tag Editor, Dialogs, and Settings into natural Persian (`res/values-fa/strings.xml`), plus an instant **Language** switcher in Settings (`AUTO / ENG / فارسی`) powered by AndroidX per-app locales (`AppCompatDelegate`).
+  - Integrated local Google Fonts **Lalezar** (bold display headings & hero logo), **Rubik** (geometric tactical labels & badges), and **Vazirmatn** (crisp UI & RTL lyrics readability) with zero-letter-spacing cursive safety so Persian ligatures render unbroken while preserving the English tactical visual rhythm, and locked audio meters/FFT/waveforms to `LTR`.
+- **Tidal & Spotify Metadata + Cover Art Sync (`OnlineMetadataFetcher`):**
+  - Expanded online tag & cover auto-fetch inside the Track Tag Editor with **TIDAL** (`1280×1280` high-res art) and **SPOTIFY** (`640px` official SCdn art) resolution via Songlink/Odesli alongside **iTunes**, **Deezer**, and **MusicBrainz**.
+  - Added source filter chips (`ALL / TIDAL / SPOTIFY / ITUNES`) and color-coded provider badges, plus direct Spotify/Tidal/Apple Music track link resolution.
+- **Backdrop-Blurred Theme-Matched Popups (`CyberModalDialog`):**
+  - Redesigned all popups and dropdown menus (Playback Speed, Sleep Timer, Tag Editor, Bookmarks, AutoEQ Profile Picker, Batch Tag Editor, Playlist Pickers, and Factory Reset) with hardware-accelerated `RenderEffect` background blur (`API 31+` + smooth dimmed scrim fallback) and chamfered cut-corner glass frames tinted by the active theme.
+- **Versioned GitHub Release APKs & Performance Infrastructure:**
+  - Updated `.github/workflows/release-apk.yml` so built release and debug APK artifacts automatically embed the version tag (e.g., `Walkman-v1.5.0-arm64-release.apk`, `Walkman-v1.5.0-universal-release.apk`).
+  - Migrated all network fetches and cover downloads to a shared **OkHttp 4** pool (`WalkmanHttpClient`), upgraded Room database to **v2 with FTS4 full-text track search (`track_fts`)**, added **Baseline Profile Installer** (`androidx.profileinstaller`) for faster cold startup, and replaced `material-icons-extended` with lightweight custom vector definitions (`WalkmanIcons`), trimming release APK size by ~7 MB.
+
+### Changed
+- **Pure Direct Audio Default & Visual State Swap:**
+  - Set **Pure Direct** bit-transparent bypass (`pureDirectBypass = true`) as the out-of-the-box default so untouched playback preserves native studio dynamics.
+  - Swapped the visual identity between Pure Direct and Custom DSP: **PURE DIRECT** now rests in clean matte neutral styling (`PURE DIRECT // REST`), while engaging **CUSTOM DSP** (`EQ + DSP ACTIVE`) illuminates vibrant neon theme accents and active signal indicators across the Deck pill, cassette badge, and DSP Core.
+- **High-Precision Multi-Cover Auto Theme (`DynamicPaletteExtractor`):**
+  - Upgraded cover extraction to **36-hue-bucket (`10°`) circular smoothing** with dynamic theme-harmonized background slates and broader saturation/luminance classification across **vivid neon**, **pastel soft**, **moody low-key jewel**, and **monochrome B&W noir** album covers.
+
 ## [1.4.0] - 2026-12-15
 
 ### Added

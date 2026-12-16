@@ -20,13 +20,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -137,7 +132,7 @@ fun CarHudOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.DirectionsCar,
+                        imageVector = WalkmanIcons.DirectionsCar,
                         contentDescription = null,
                         tint = CyberYellow,
                         modifier = Modifier.size(22.dp)
@@ -310,7 +305,7 @@ fun CarHudOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.SkipPrevious,
+                            imageVector = WalkmanIcons.SkipPrevious,
                             contentDescription = "Previous Track",
                             tint = BoneWhite,
                             modifier = Modifier.size(40.dp)
@@ -332,7 +327,7 @@ fun CarHudOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            imageVector = if (isPlaying) WalkmanIcons.Pause else Icons.Filled.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = if (isPlaying) VoidBlack else CyberYellow,
                             modifier = Modifier.size(48.dp)
@@ -354,7 +349,7 @@ fun CarHudOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.SkipNext,
+                            imageVector = WalkmanIcons.SkipNext,
                             contentDescription = "Next Track",
                             tint = BoneWhite,
                             modifier = Modifier.size(40.dp)

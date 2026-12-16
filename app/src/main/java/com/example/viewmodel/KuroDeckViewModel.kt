@@ -129,6 +129,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         dao = com.example.data.db.WalkmanDatabase.getInstance(application).walkmanDao(),
         legacyPrefs = prefs
     )
+    private val metadataCoordinator = TrackMetadataCoordinator(application, libraryRepository)
     private val deviceProfiler = OutputDeviceProfiler(application)
     private val dspManager = DspProfileManager(prefs, viewModelScope)
     private val sleepTimer = SleepTimerController(viewModelScope)
@@ -529,7 +530,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             // followed by a silent background auto-rescan for newly added/removed audio files.
             var loadedFromCache = false
             val cachedTracks = withContext(Dispatchers.IO) {
-                com.example.data.TrackIndexCache.loadCachedTracks(context)
+                libraryRepository.loadCachedTracks(context)
             }
             if (cachedTracks.isNotEmpty() && _uiState.value.tracks.isEmpty()) {
                 val savedFavs = prefs.favoriteIdsFlow.first()
@@ -626,6 +627,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     loader.diskCache?.clear()
                 }
                 com.example.data.TrackIndexCache.clear(ctx)
+                libraryRepository.clearCachedTracks()
                 com.example.data.FlacMetadataCache.clear(ctx)
                 RealWaveformExtractor.trimMemoryCache()
                 val freedMb = beforeBytes / (1024.0 * 1024.0)
@@ -889,14 +891,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val report = withContext(Dispatchers.Default) {
                 com.example.util.WalkmanDiagnostics.buildReport(ctx)
             }
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    ctx.contentResolver.openOutputStream(destinationUri)
-                        ?.bufferedWriter(Charsets.UTF_8)
-                        ?.use { it.write(report) }
-                    true
-                }.getOrDefault(false)
-            }
+            val ok = metadataCoordinator.writeUtf8TextToUri(destinationUri, report)
             com.example.util.WalkmanDiagnostics.log("DIAG", "Export diagnostics -> ok=$ok")
             _uiState.update {
                 it.copy(statusBanner = if (ok) "DIAGNOSTICS LOG EXPORTED (.TXT)" else "DIAGNOSTICS EXPORT FAILED")
@@ -1141,7 +1136,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
             if (merged.isNotEmpty()) {
                 viewModelScope.launch(Dispatchers.IO) {
-                    com.example.data.TrackIndexCache.saveCachedTracks(context, merged)
+                    libraryRepository.saveCachedTracks(merged)
                 }
             }
 
@@ -1165,7 +1160,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                             )
                         }
                         viewModelScope.launch(Dispatchers.IO) {
-                            com.example.data.TrackIndexCache.saveCachedTracks(context, _uiState.value.tracks)
+                            libraryRepository.saveCachedTracks(_uiState.value.tracks)
                         }
                         _uiState.value.currentTrack?.let { cur ->
                             if (cur.id in inspected) {
@@ -1812,14 +1807,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val plTracks = pl.trackIds.mapNotNull { byId[it] }
         val m3u8Text = com.example.data.M3u8PlaylistCodec.encode(pl.name, plTracks)
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    getApplication<Application>().contentResolver.openOutputStream(destinationUri)
-                        ?.bufferedWriter(Charsets.UTF_8)
-                        ?.use { it.write(m3u8Text) }
-                    true
-                }.getOrDefault(false)
-            }
+            val ok = metadataCoordinator.writeUtf8TextToUri(destinationUri, m3u8Text)
             _uiState.update {
                 it.copy(
                     statusBanner = if (ok) "EXPORTED ${pl.name.uppercase()}.M3U8 (${plTracks.size})" else "M3U8 EXPORT FAILED"
@@ -1877,14 +1865,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val json = withContext(Dispatchers.Default) {
                 com.example.data.WalkmanBackupManager.serialize(payload)
             }
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    getApplication<Application>().contentResolver.openOutputStream(destinationUri)
-                        ?.bufferedWriter(Charsets.UTF_8)
-                        ?.use { it.write(json) }
-                    true
-                }.getOrDefault(false)
-            }
+            val ok = metadataCoordinator.writeUtf8TextToUri(destinationUri, json)
             com.example.util.WalkmanDiagnostics.log("BACKUP", "Export JSON -> ok=$ok (${state.playlists.size} playlists)")
             _uiState.update {
                 it.copy(
@@ -1896,14 +1877,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun restoreFullBackupFromUri(sourceUri: Uri) {
         viewModelScope.launch {
-            val ctx = getApplication<Application>()
-            val raw = withContext(Dispatchers.IO) {
-                LocalLibraryScanner.readTextFromUri(ctx, sourceUri)
-            }
-            val payload = if (!raw.isNullOrBlank()) {
-                withContext(Dispatchers.Default) { com.example.data.WalkmanBackupManager.deserialize(raw) }
-            } else null
-
+            val payload = metadataCoordinator.readBackupFromUri(sourceUri)
             if (payload == null) {
                 _uiState.update { it.copy(statusBanner = "INVALID WALKMAN BACKUP FILE") }
                 return@launch
@@ -2350,7 +2324,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 viewModelScope.launch(Dispatchers.IO) {
-                    com.example.data.TrackIndexCache.saveCachedTracks(context, updatedList)
+                    libraryRepository.saveCachedTracks(updatedList)
                 }
                 selectAndPlayTrack(firstNew)
             } else {
@@ -2628,7 +2602,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     fun resetDspFlat() {
         val reset = dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) { current ->
             DspConfig(
-                pureDirectBypass = false,
+                pureDirectBypass = true,
                 eqEnabled = true,
                 eqPresetId = "flat",
                 bandGainsDb = DspConfig.FLAT_BANDS,
@@ -2860,44 +2834,25 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         composer: String = "",
         comment: String = ""
     ) {
-        val cleanTitle = title.trim().ifBlank { "UNTITLED" }
-        val cleanArtist = artist.trim().ifBlank { "UNKNOWN ARTIST" }
-        val cleanAlbum = album.trim().ifBlank { "UNKNOWN ALBUM" }
-        val cleanAlbumArtist = albumArtist.trim()
-        val cleanGenre = genre.trim()
-        val cleanYear = year.filter { it.isDigit() }.take(4)
-        val cleanTrackNum = trackNumber.filter { it.isDigit() }.take(3)
-        val cleanComposer = composer.trim()
-        val cleanComment = comment.trim()
         val context = getApplication<Application>()
-
         viewModelScope.launch {
-            val persistedArtworkUri: String? = when {
-                clearCover -> CLEAR_ARTWORK_SENTINEL
-                customArtworkUri.isNullOrBlank() -> _uiState.value.tagOverrides[trackId]?.customArtworkUri
-                    ?.takeUnless { it == CLEAR_ARTWORK_SENTINEL }
-                customArtworkUri.startsWith("file://") -> customArtworkUri
-                else -> com.example.data.TrackTagOverrideHelper.persistCustomCoverLocally(
-                    context = context,
+            val override = withContext(Dispatchers.IO) {
+                metadataCoordinator.buildSingleOverride(
                     trackId = trackId,
-                    sourceUriString = customArtworkUri
-                ) ?: customArtworkUri
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    customArtworkUri = customArtworkUri,
+                    existingCoverUri = _uiState.value.tagOverrides[trackId]?.customArtworkUri,
+                    clearCover = clearCover,
+                    albumArtist = albumArtist,
+                    genre = genre,
+                    year = year,
+                    trackNumber = trackNumber,
+                    composer = composer,
+                    comment = comment
+                ).also { metadataCoordinator.saveSingleOverride(it) }
             }
-
-            val override = TrackTagOverride(
-                trackId = trackId,
-                title = cleanTitle,
-                artist = cleanArtist,
-                album = cleanAlbum,
-                customArtworkUri = persistedArtworkUri,
-                albumArtist = cleanAlbumArtist,
-                genre = cleanGenre,
-                year = cleanYear,
-                trackNumber = cleanTrackNum,
-                composer = cleanComposer,
-                comment = cleanComment
-            )
-            withContext(Dispatchers.IO) { libraryRepository.saveTagOverride(override) }
             val nextOverrides = _uiState.value.tagOverrides + (trackId to override)
 
             var updatedTargetTrack: AudioTrack? = null
@@ -2914,7 +2869,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     queueTracks = updatedQueue,
                     currentTrack = updatedCurrent,
                     tagOverrides = nextOverrides,
-                    statusBanner = "TAGS UPDATED // ${cleanTitle.uppercase()}"
+                    statusBanner = "TAGS UPDATED // ${override.title.uppercase()}"
                 )
             }
 
@@ -2925,13 +2880,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     refreshActiveTrackAssets(finalTrack)
                     syncAllWidgetsAndTile(context, finalTrack, _uiState.value.isPlaying)
                 }
-            }
-
-            val tracksSnapshot = _uiState.value.tracks
-            if (tracksSnapshot.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    com.example.data.TrackIndexCache.saveCachedTracks(context, tracksSnapshot)
-                }
+                withContext(Dispatchers.IO) { libraryRepository.patchCachedTrack(finalTrack) }
             }
         }
     }
@@ -2945,49 +2894,18 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         customArtworkUri: String?
     ) {
         if (tracks.isEmpty()) return
-        val cleanArtist = artist?.trim()?.takeIf { it.isNotBlank() }
-        val cleanAlbum = album?.trim()?.takeIf { it.isNotBlank() }
-        val cleanGenre = genre?.trim()?.takeIf { it.isNotBlank() }
-        val cleanYear = year?.filter { it.isDigit() }?.take(4)?.takeIf { it.isNotBlank() }
         val context = getApplication<Application>()
-
         viewModelScope.launch {
-            val sharedCoverUri: String? = if (!customArtworkUri.isNullOrBlank()) {
-                if (customArtworkUri.startsWith("file://")) {
-                    customArtworkUri
-                } else {
-                    com.example.data.TrackTagOverrideHelper.persistCustomCoverLocally(
-                        context = context,
-                        trackId = "batch_${UUID.randomUUID().toString().take(8)}",
-                        sourceUriString = customArtworkUri
-                    ) ?: customArtworkUri
-                }
-            } else null
-
-            val existingOverrides = _uiState.value.tagOverrides
-            val newOverrides = existingOverrides.toMutableMap()
+            val newOverrides = metadataCoordinator.applyBatchOverrides(
+                tracks = tracks,
+                existingOverrides = _uiState.value.tagOverrides,
+                artist = artist,
+                album = album,
+                genre = genre,
+                year = year,
+                customArtworkUri = customArtworkUri
+            )
             val targetIds = tracks.mapTo(HashSet(tracks.size)) { it.id }
-
-            withContext(Dispatchers.IO) {
-                tracks.forEach { t ->
-                    val prev = existingOverrides[t.id]
-                    val merged = TrackTagOverride(
-                        trackId = t.id,
-                        title = prev?.title ?: t.title,
-                        artist = cleanArtist ?: prev?.artist ?: t.artist,
-                        album = cleanAlbum ?: prev?.album ?: t.album,
-                        customArtworkUri = sharedCoverUri ?: prev?.customArtworkUri,
-                        albumArtist = prev?.albumArtist ?: t.albumArtist,
-                        genre = cleanGenre ?: prev?.genre ?: t.genre,
-                        year = cleanYear ?: prev?.year ?: t.year,
-                        trackNumber = prev?.trackNumber ?: t.trackNumber,
-                        composer = prev?.composer ?: t.composer,
-                        comment = prev?.comment ?: t.comment
-                    )
-                    libraryRepository.saveTagOverride(merged)
-                    newOverrides[t.id] = merged
-                }
-            }
 
             _uiState.update { state ->
                 val updatedTracks = state.tracks.map { t ->
@@ -3013,18 +2931,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
             val tracksSnapshot = _uiState.value.tracks
             if (tracksSnapshot.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    com.example.data.TrackIndexCache.saveCachedTracks(context, tracksSnapshot)
-                }
+                withContext(Dispatchers.IO) { libraryRepository.saveCachedTracks(tracksSnapshot) }
             }
         }
     }
 
     fun resetTagOverride(trackId: String) {
-        val context = getApplication<Application>()
         viewModelScope.launch {
-            com.example.data.TrackTagOverrideHelper.deleteCustomCoversForTrack(context, trackId)
-            withContext(Dispatchers.IO) { libraryRepository.clearTagOverride(trackId) }
+            metadataCoordinator.resetOverride(trackId)
             _uiState.update {
                 it.copy(
                     tagOverrides = it.tagOverrides - trackId,
@@ -3034,6 +2948,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             refreshDeviceLibrary(silentBackground = true)
         }
     }
+
+    suspend fun searchLibraryFts(query: String): List<AudioTrack> =
+        withContext(Dispatchers.IO) { libraryRepository.searchCachedTracksFts(query) }
 
     private fun applyPlaybackParameters(config: DspConfig) {
         activeControllerOrNull()?.setPlaybackParameters(

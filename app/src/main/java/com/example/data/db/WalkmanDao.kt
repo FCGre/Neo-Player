@@ -113,4 +113,30 @@ interface WalkmanDao {
 
     @Query("DELETE FROM cached_lyrics")
     suspend fun clearCachedLyrics()
+
+    // --- Cached Track Index & FTS4 Search ---
+    @Query("SELECT * FROM cached_tracks")
+    suspend fun getAllCachedTracks(): List<CachedTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedTrack(entity: CachedTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedTracks(entities: List<CachedTrackEntity>)
+
+    @Query("DELETE FROM cached_tracks")
+    suspend fun clearCachedTracks()
+
+    @Transaction
+    suspend fun replaceAllCachedTracks(entities: List<CachedTrackEntity>) {
+        clearCachedTracks()
+        if (entities.isNotEmpty()) upsertCachedTracks(entities)
+    }
+
+    @Query(
+        "SELECT cached_tracks.* FROM cached_tracks " +
+            "JOIN cached_tracks_fts ON cached_tracks.rowid = cached_tracks_fts.docid " +
+            "WHERE cached_tracks_fts MATCH :ftsQuery LIMIT 250"
+    )
+    suspend fun searchCachedTracksFts(ftsQuery: String): List<CachedTrackEntity>
 }

@@ -25,9 +25,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Share
+import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -218,7 +217,7 @@ fun LyricsTerminalSheet(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Filled.CloudDownload,
+                                    imageVector = WalkmanIcons.CloudDownload,
                                     contentDescription = "Fetch Online Lyrics",
                                     tint = CyberYellow,
                                     modifier = Modifier.size(14.dp)
@@ -246,7 +245,7 @@ fun LyricsTerminalSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.FileOpen,
+                                imageVector = WalkmanIcons.FileOpen,
                                 contentDescription = "Import LRC",
                                 tint = NeonCyan,
                                 modifier = Modifier.size(14.dp)

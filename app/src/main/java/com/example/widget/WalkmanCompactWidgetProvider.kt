@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.content.edit
 import com.example.MainActivity
@@ -134,8 +135,13 @@ class WalkmanCompactWidgetProvider : AppWidgetProvider() {
             return views
         }
 
+        private val artworkCache = object : LruCache<String, Bitmap>(6) {
+            override fun sizeOf(key: String, value: Bitmap): Int = 1
+        }
+
         private fun decodeWidgetThumb(context: Context, uriString: String?): Bitmap? {
             if (uriString.isNullOrBlank()) return null
+            artworkCache.get(uriString)?.takeIf { !it.isRecycled }?.let { return it }
             return runCatching {
                 val uri = Uri.parse(uriString)
                 val optsBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -155,13 +161,15 @@ class WalkmanCompactWidgetProvider : AppWidgetProvider() {
                 val decoded = openUriStream(context, uri)?.use {
                     BitmapFactory.decodeStream(it, null, optsDecode)
                 } ?: return null
-                if (decoded.width > 144 || decoded.height > 144) {
+                val finalBmp = if (decoded.width > 144 || decoded.height > 144) {
                     Bitmap.createScaledBitmap(decoded, 128, 128, true).also {
                         if (it != decoded) decoded.recycle()
                     }
                 } else {
                     decoded
                 }
+                artworkCache.put(uriString, finalBmp)
+                finalBmp
             }.getOrNull()
         }
 
