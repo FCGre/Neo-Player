@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +47,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -57,7 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.AudioEngineBus
+import com.example.audio.EqResponseCurveMath
 import com.example.audio.VisualizerStyle
+import com.example.model.DspConfig
+import com.example.model.ParametricBand
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
@@ -1134,15 +1140,20 @@ fun AnimatedMiniEqBars(
 }
 
 /**
- * Smoothly animated motorized 10-Band Frequency Response Curve Canvas (reused Paths, zero allocations).
+ * Interactive 20 Hz–20 kHz logarithmic combined 10-Band GEQ + 5-Band Parametric AutoEQ response curve.
+ * Supports touch/drag directly on the frequency graph to sculpt GEQ band gains in real time.
  */
 @Composable
 fun EqResponseCurveCanvas(
     bandGainsDb: List<Float>,
     enabled: Boolean,
     pureDirectBypass: Boolean,
+    parametricEnabled: Boolean = false,
+    parametricBands: List<ParametricBand> = emptyList(),
+    onBandDrag: ((Int, Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberCyberHaptics()
     val animatedBands = List(10) { idx ->
         animateFloatAsState(
             targetValue = bandGainsDb.getOrElse(idx) { 0f },
@@ -1153,72 +1164,226 @@ fun EqResponseCurveCanvas(
             label = "eq_curve_band_$idx"
         )
     }
+    var activeDragBand by remember { mutableIntStateOf(-1) }
     val curvePath = remember { Path() }
     val fillPath = remember { Path() }
+    val peqPath = remember { Path() }
+    val peqDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f) }
 
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(86.dp)
+    val canInteract = !pureDirectBypass && enabled && onBandDrag != null
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        val gridRows = 4
-        for (r in 0..gridRows) {
-            val y = size.height * (r.toFloat() / gridRows)
-            drawLine(
-                color = if (r == 2) NeonCyan.copy(alpha = 0.38f) else SteelBorder.copy(alpha = 0.35f),
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = if (r == 2) 1.5.dp.toPx() else 1.dp.toPx()
-            )
-        }
-
-        val count = animatedBands.size.coerceAtLeast(2)
-        val points = List(count) { idx ->
-            val gain = animatedBands[idx].value
-            val x = size.width * (idx.toFloat() / (count - 1))
-            val normY = 0.5f - (gain.coerceIn(-12f, 12f) / 26f)
-            Offset(x, size.height * normY)
-        }
-
-        curvePath.reset()
-        curvePath.moveTo(points.first().x, points.first().y)
-        for (i in 0 until points.lastIndex) {
-            val p0 = points[i]
-            val p1 = points[i + 1]
-            val midX = (p0.x + p1.x) / 2f
-            curvePath.cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
-        }
-
-        fillPath.reset()
-        fillPath.addPath(curvePath)
-        fillPath.lineTo(size.width, size.height * 0.5f)
-        fillPath.lineTo(0f, size.height * 0.5f)
-        fillPath.close()
-
-        val strokeColor = when {
-            pureDirectBypass -> DimSteel
-            enabled -> CyberYellow
-            else -> MutedSteel
-        }
-
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    strokeColor.copy(alpha = if (pureDirectBypass) 0.05f else 0.26f),
-                    Color.Transparent
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CutCornerShape(5.dp))
+                .background(VoidBlack.copy(alpha = 0.55f))
+                .border(
+                    1.dp,
+                    if (activeDragBand >= 0) CyberYellow.copy(alpha = 0.7f) else SteelBorder.copy(alpha = 0.6f),
+                    CutCornerShape(5.dp)
                 )
-            )
-        )
-        drawPath(
-            path = curvePath,
-            color = strokeColor,
-            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-        )
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .pointerInput(canInteract) {
+                        if (!canInteract) return@pointerInput
+                        detectTapGestures { offset ->
+                            val normX = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val bandIdx = EqResponseCurveMath.nearestGeqBandIndex(normX)
+                            val normY = (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val gain = ((0.5f - normY) * 28f).coerceIn(-12f, 12f)
+                            val snapped = (gain * 2f).toInt() / 2f
+                            haptics.tick()
+                            onBandDrag?.invoke(bandIdx, snapped)
+                        }
+                    }
+                    .pointerInput(canInteract) {
+                        if (!canInteract) return@pointerInput
+                        detectDragGestures(
+                            onDragStart = { startOffset ->
+                                val normX = (startOffset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                activeDragBand = EqResponseCurveMath.nearestGeqBandIndex(normX)
+                                haptics.click()
+                            },
+                            onDragEnd = { activeDragBand = -1 },
+                            onDragCancel = { activeDragBand = -1 },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val pos = change.position
+                                val normX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val normY = (pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val bandIdx = EqResponseCurveMath.nearestGeqBandIndex(normX)
+                                if (bandIdx != activeDragBand) {
+                                    activeDragBand = bandIdx
+                                    haptics.tick()
+                                }
+                                val gain = ((0.5f - normY) * 28f).coerceIn(-12f, 12f)
+                                val snapped = (gain * 2f).toInt() / 2f
+                                onBandDrag?.invoke(bandIdx, snapped)
+                            }
+                        )
+                    }
+            ) {
+                // Horizontal dB grid (+12, +6, 0 dB center, -6, -12)
+                for (r in 0..4) {
+                    val y = size.height * (r.toFloat() / 4f)
+                    drawLine(
+                        color = if (r == 2) NeonCyan.copy(alpha = 0.42f) else SteelBorder.copy(alpha = 0.30f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = if (r == 2) 1.4.dp.toPx() else 0.9.dp.toPx()
+                    )
+                }
 
-        points.forEach { pt ->
-            drawCircle(color = VoidBlack, radius = 4.5.dp.toPx(), center = pt)
-            drawCircle(color = if (pureDirectBypass) DimSteel else NeonCyan, radius = 2.8.dp.toPx(), center = pt)
+                // Vertical logarithmic decade lines (50, 200, 1k, 4k, 16k)
+                listOf(50f, 200f, 1000f, 4000f, 16000f).forEach { gridHz ->
+                    val gx = size.width * EqResponseCurveMath.freqHzToNorm(gridHz)
+                    drawLine(
+                        color = SteelBorder.copy(alpha = 0.25f),
+                        start = Offset(gx, 0f),
+                        end = Offset(gx, size.height),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                }
+
+                val currentGains = List(10) { animatedBands[it].value }
+                val sampleCount = 72
+                val combinedPoints = ArrayList<Offset>(sampleCount)
+                val peqPoints = ArrayList<Offset>(sampleCount)
+
+                for (s in 0 until sampleCount) {
+                    val normX = s.toFloat() / (sampleCount - 1)
+                    val freq = EqResponseCurveMath.normToFreqHz(normX)
+                    val combinedDb = EqResponseCurveMath.evaluateCombinedDb(
+                        freqHz = freq,
+                        bandGainsDb = currentGains,
+                        eqEnabled = enabled,
+                        parametricBands = parametricBands,
+                        parametricEnabled = parametricEnabled
+                    )
+                    val cy = (0.5f - (combinedDb.coerceIn(-14f, 14f) / 28f)) * size.height
+                    combinedPoints.add(Offset(normX * size.width, cy))
+
+                    if (parametricEnabled) {
+                        val peqDb = EqResponseCurveMath.evaluateParametricDb(
+                            freqHz = freq,
+                            parametricBands = parametricBands,
+                            parametricEnabled = true
+                        )
+                        val py = (0.5f - (peqDb.coerceIn(-14f, 14f) / 28f)) * size.height
+                        peqPoints.add(Offset(normX * size.width, py))
+                    }
+                }
+
+                // Secondary AutoEQ dashed overlay when Parametric is active
+                if (parametricEnabled && peqPoints.isNotEmpty() && !pureDirectBypass) {
+                    peqPath.reset()
+                    peqPath.moveTo(peqPoints.first().x, peqPoints.first().y)
+                    for (i in 1 until peqPoints.size) {
+                        peqPath.lineTo(peqPoints[i].x, peqPoints[i].y)
+                    }
+                    drawPath(
+                        path = peqPath,
+                        color = NeonCyan.copy(alpha = 0.72f),
+                        style = Stroke(width = 1.6.dp.toPx(), pathEffect = peqDashEffect, cap = StrokeCap.Round)
+                    )
+                }
+
+                // Primary combined response curve + gradient fill
+                curvePath.reset()
+                curvePath.moveTo(combinedPoints.first().x, combinedPoints.first().y)
+                for (i in 0 until combinedPoints.lastIndex) {
+                    val p0 = combinedPoints[i]
+                    val p1 = combinedPoints[i + 1]
+                    val midX = (p0.x + p1.x) * 0.5f
+                    curvePath.cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                }
+
+                fillPath.reset()
+                fillPath.addPath(curvePath)
+                fillPath.lineTo(size.width, size.height * 0.5f)
+                fillPath.lineTo(0f, size.height * 0.5f)
+                fillPath.close()
+
+                val strokeColor = when {
+                    pureDirectBypass -> DimSteel
+                    enabled || parametricEnabled -> CyberYellow
+                    else -> MutedSteel
+                }
+
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            strokeColor.copy(alpha = if (pureDirectBypass) 0.05f else 0.28f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                drawPath(
+                    path = curvePath,
+                    color = strokeColor,
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                // Draggable control nodes positioned accurately at log(EQ_FREQUENCIES_HZ)
+                DspConfig.EQ_FREQUENCIES_HZ.forEachIndexed { idx, fc ->
+                    val nodeX = size.width * EqResponseCurveMath.freqHzToNorm(fc.toFloat())
+                    val gain = currentGains.getOrElse(idx) { 0f }
+                    val nodeY = (0.5f - (gain.coerceIn(-14f, 14f) / 28f)) * size.height
+                    val center = Offset(nodeX, nodeY)
+                    val isDragging = idx == activeDragBand
+                    drawCircle(
+                        color = VoidBlack,
+                        radius = if (isDragging) 6.5.dp.toPx() else 4.2.dp.toPx(),
+                        center = center
+                    )
+                    drawCircle(
+                        color = when {
+                            pureDirectBypass -> DimSteel
+                            isDragging -> CyberYellow
+                            else -> NeonCyan
+                        },
+                        radius = if (isDragging) 4.4.dp.toPx() else 2.6.dp.toPx(),
+                        center = center
+                    )
+                }
+            }
+
+            if (activeDragBand in DspConfig.EQ_LABELS.indices) {
+                val freqLbl = DspConfig.EQ_LABELS[activeDragBand]
+                val g = bandGainsDb.getOrElse(activeDragBand) { 0f }
+                Text(
+                    text = String.format(java.util.Locale.US, "%s HZ // %+.1f dB", freqLbl, g),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = VoidBlack,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .clip(CutCornerShape(3.dp))
+                        .background(CyberYellow)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("20HZ", "200HZ", "1KHZ", "4KHZ", "20KHZ").forEach { tick ->
+                Text(
+                    text = tick,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                    color = MutedSteel
+                )
+            }
         }
     }
 }

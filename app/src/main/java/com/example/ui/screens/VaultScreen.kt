@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -109,12 +110,14 @@ fun VaultScreen(
     hasStoragePermission: Boolean,
     statusBanner: String?,
     onDismissStatusBanner: () -> Unit = {},
+    onSearchFts: (suspend (String) -> List<AudioTrack>)? = null,
     onSelectTrack: (AudioTrack) -> Unit,
     onSelectTrackFromSubset: (List<AudioTrack>, AudioTrack) -> Unit,
     onPlayNext: (AudioTrack) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onRemoveImportedTrack: (AudioTrack) -> Unit,
+    onDeleteTracks: (List<AudioTrack>) -> Unit = {},
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onAddTrackToPlaylist: (String, String) -> Unit,
@@ -148,6 +151,7 @@ fun VaultScreen(
     var showBatchPlaylistPicker by remember { mutableStateOf(false) }
 
     var actionMenuTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var pendingDeleteTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
     var playlistPickerTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -174,13 +178,26 @@ fun VaultScreen(
         tracks,
         searchQuery,
         activeFilter,
-        activeSort
+        activeSort,
+        onSearchFts
     ) {
-        value = if (tracks.size <= VaultQueryEngine.ASYNC_OFFLOAD_THRESHOLD) {
+        val trimmed = searchQuery.trim()
+        value = if (tracks.size <= VaultQueryEngine.ASYNC_OFFLOAD_THRESHOLD && (trimmed.length < 2 || onSearchFts == null)) {
             VaultQueryEngine.filterAndSortTracks(tracks, searchQuery, activeFilter, activeSort)
         } else {
+            val ftsPool = if (trimmed.length >= 2 && tracks.size > 200 && onSearchFts != null) {
+                val ftsHits = runCatching { onSearchFts(trimmed) }.getOrNull()
+                if (!ftsHits.isNullOrEmpty()) {
+                    val trackById = tracks.associateBy { it.id }
+                    ftsHits.mapNotNull { hit -> trackById[hit.id] }.ifEmpty { tracks }
+                } else {
+                    tracks
+                }
+            } else {
+                tracks
+            }
             withContext(Dispatchers.Default) {
-                VaultQueryEngine.filterAndSortTracks(tracks, searchQuery, activeFilter, activeSort)
+                VaultQueryEngine.filterAndSortTracks(ftsPool, searchQuery, activeFilter, activeSort)
             }
         }
     }
@@ -217,6 +234,7 @@ fun VaultScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val compactWidth = maxWidth < 420.dp
+        val wideTablet = maxWidth >= 840.dp
         val showBannerInVault = statusBanner != null &&
             !statusBanner.startsWith("PLAYBACK SPEED", ignoreCase = true) &&
             !statusBanner.startsWith("VISUAL MODE", ignoreCase = true) &&
@@ -225,7 +243,7 @@ fun VaultScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = if (wideTablet) 1160.dp else 640.dp)
                 .padding(horizontal = if (compactWidth) 10.dp else 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
@@ -716,6 +734,14 @@ fun VaultScreen(
                             multiSelectMode = false
                             selectedTrackIds = emptySet()
                         }
+                        VaultBatchMiniChip(
+                            label = stringResource(R.string.vault_batch_del),
+                            accent = KatanaCrimson,
+                            enabled = selCount > 0,
+                            tag = "vault_batch_delete"
+                        ) {
+                            pendingDeleteTracks = selectedTrackObjs
+                        }
                     }
                 }
 
@@ -767,7 +793,7 @@ fun VaultScreen(
                         }
                     }
                 }
-            } else if (activeGroup != null) {
+            } else if (!wideTablet && activeGroup != null) {
                 // Drill-Down View for Album / Artist / Folder / Playlist
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -867,12 +893,12 @@ fun VaultScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "EMPTY PLAYLIST",
+                                text = stringResource(R.string.vault_empty_playlist_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = CyberYellow
                             )
                             Text(
-                                text = "Tap the menu icon (⋮) on any track to add it here.",
+                                text = stringResource(R.string.vault_empty_playlist_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedSteel
                             )
@@ -1078,6 +1104,256 @@ fun VaultScreen(
                                     onOpenActions = { actionMenuTrack = track },
                                     modifier = Modifier.animateItem()
                                 )
+                            }
+                        }
+                    }
+                } else if (wideTablet) {
+                    val detailGroup = activeGroup ?: groups.firstOrNull()
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (browseMode == VaultBrowseMode.PLAYLISTS) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CyberTacticalButton(
+                                        onClick = { showCreatePlaylistDialog = true },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp),
+                                        containerColor = PanelElevated,
+                                        borderColor = CyberYellow,
+                                        cutSize = 8.dp,
+                                        testTag = "vault_create_playlist_button"
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Add,
+                                                contentDescription = null,
+                                                tint = CyberYellow,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "NEW PLAYLIST",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                                color = CyberYellow,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                    CyberTacticalButton(
+                                        onClick = onImportM3u8Click,
+                                        modifier = Modifier
+                                            .weight(0.85f)
+                                            .height(42.dp),
+                                        containerColor = PanelElevated,
+                                        borderColor = NeonCyan,
+                                        cutSize = 8.dp,
+                                        testTag = "vault_playlists_import_m3u8_button"
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = WalkmanIcons.FileOpen,
+                                                contentDescription = null,
+                                                tint = NeonCyan,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "IMPORT .M3U8",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                                color = NeonCyan,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (groups.isEmpty()) {
+                                VaultEmptyState(
+                                    hasStoragePermission = hasStoragePermission,
+                                    overrideTitle = if (browseMode == VaultBrowseMode.PLAYLISTS) "NO PLAYLISTS YET" else null,
+                                    overrideHint = if (browseMode == VaultBrowseMode.PLAYLISTS) {
+                                        "Create a custom playlist above, then add any tracks using the ⋮ menu."
+                                    } else null
+                                )
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(groups, key = { it.id }) { group ->
+                                        val isChosen = detailGroup?.id == group.id
+                                        CyberPanel(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { selectedGroupKey = group.id }
+                                                .testTag("vault_group_${group.id}"),
+                                            borderColor = when {
+                                                isChosen -> CyberYellow
+                                                group.isSmart -> NeonCyan.copy(alpha = 0.65f)
+                                                else -> SteelBorder
+                                            },
+                                            cutSize = 8.dp
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    CyberMarqueeText(
+                                                        text = group.title.uppercase(),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = if (isChosen) CyberYellow else BoneWhite
+                                                    )
+                                                    Text(
+                                                        text = group.subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = NeonCyan,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                if (group.isPlaylist) {
+                                                    IconButton(
+                                                        onClick = { onDeletePlaylist(group.id) },
+                                                        modifier = Modifier.size(48.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = WalkmanIcons.DeleteOutline,
+                                                            contentDescription = "Delete Playlist",
+                                                            tint = KatanaCrimson,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (detailGroup != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        CyberMarqueeText(
+                                            text = detailGroup.title.uppercase(),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = CyberYellow
+                                        )
+                                        Text(
+                                            text = detailGroup.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MutedSteel,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (detailGroup.isPlaylist) {
+                                        val plObj = playlists.firstOrNull { it.id == detailGroup.id }
+                                        if (plObj != null) {
+                                            IconButton(
+                                                onClick = { onExportPlaylistM3u8(plObj) },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CutCornerShape(6.dp))
+                                                    .background(PanelElevated)
+                                                    .border(1.dp, NeonCyan.copy(alpha = 0.7f), CutCornerShape(6.dp))
+                                                    .testTag("vault_tablet_export_m3u8")
+                                            ) {
+                                                Icon(
+                                                    imageVector = WalkmanIcons.Download,
+                                                    contentDescription = "Export M3U8 Playlist",
+                                                    tint = NeonCyan,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (detailGroup.tracks.isNotEmpty()) {
+                                        CyberTacticalButton(
+                                            onClick = {
+                                                onSelectTrackFromSubset(detailGroup.tracks, detailGroup.tracks.first())
+                                            },
+                                            modifier = Modifier.height(38.dp),
+                                            containerColor = CyberYellow,
+                                            borderColor = BoneWhite,
+                                            cutSize = 6.dp,
+                                            testTag = "vault_tablet_group_play_all"
+                                        ) {
+                                            Text(
+                                                text = "PLAY",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = VoidBlack,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (detailGroup.tracks.isEmpty()) {
+                                    VaultEmptyState(
+                                        hasStoragePermission = hasStoragePermission,
+                                        overrideTitle = stringResource(R.string.vault_empty_playlist_title),
+                                        overrideHint = stringResource(R.string.vault_empty_playlist_hint)
+                                    )
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(bottom = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(detailGroup.tracks, key = { "tab_${detailGroup.id}_${it.id}" }) { track ->
+                                            val isCurrent = track.id == currentTrackId
+                                            VaultTrackCard(
+                                                track = track,
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlaying,
+                                                compactWidth = compactWidth,
+                                                onClick = { onSelectTrackFromSubset(detailGroup.tracks, track) },
+                                                onToggleFavorite = { onToggleFavorite(track.id) },
+                                                onOpenActions = { actionMenuTrack = track },
+                                                onRemoveFromPlaylist = if (detailGroup.isPlaylist) {
+                                                    { onRemoveTrackFromPlaylist(detailGroup.id, track.id) }
+                                                } else null,
+                                                modifier = Modifier.animateItem()
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                VaultEmptyState(hasStoragePermission = hasStoragePermission)
                             }
                         }
                     }
@@ -1371,7 +1647,7 @@ fun VaultScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     TrackActionRow(
                         icon = WalkmanIcons.PlaylistPlay,
-                        label = "PLAY NEXT",
+                        label = stringResource(R.string.vault_action_play_next),
                         accent = CyberYellow
                     ) {
                         onPlayNext(track)
@@ -1379,7 +1655,7 @@ fun VaultScreen(
                     }
                     TrackActionRow(
                         icon = WalkmanIcons.QueueMusic,
-                        label = "ADD TO QUEUE",
+                        label = stringResource(R.string.vault_action_add_queue),
                         accent = NeonCyan
                     ) {
                         onAddToQueue(track)
@@ -1387,7 +1663,7 @@ fun VaultScreen(
                     }
                     TrackActionRow(
                         icon = WalkmanIcons.PlaylistAdd,
-                        label = "ADD TO PLAYLIST",
+                        label = stringResource(R.string.vault_action_add_playlist),
                         accent = BoneWhite
                     ) {
                         playlistPickerTrack = track
@@ -1395,7 +1671,7 @@ fun VaultScreen(
                     }
                     TrackActionRow(
                         icon = WalkmanIcons.Lyrics,
-                        label = "ATTACH .LRC LYRICS",
+                        label = stringResource(R.string.vault_action_attach_lrc),
                         accent = NeonCyan
                     ) {
                         onAttachLrcForTrack(track)
@@ -1403,7 +1679,7 @@ fun VaultScreen(
                     }
                     TrackActionRow(
                         icon = Icons.Filled.Edit,
-                        label = "EDIT TAGS & COVER",
+                        label = stringResource(R.string.vault_action_edit_tags),
                         accent = CyberYellow
                     ) {
                         onEditTrackTags(track)
@@ -1411,19 +1687,85 @@ fun VaultScreen(
                     }
                     if (track.id.startsWith("local_")) {
                         TrackActionRow(
-                            icon = WalkmanIcons.DeleteOutline,
-                            label = "REMOVE IMPORT",
-                            accent = KatanaCrimson
+                            icon = Icons.Filled.Close,
+                            label = stringResource(R.string.vault_action_remove_import),
+                            accent = MutedSteel
                         ) {
                             onRemoveImportedTrack(track)
                             actionMenuTrack = null
                         }
+                    }
+                    TrackActionRow(
+                        icon = WalkmanIcons.DeleteOutline,
+                        label = stringResource(R.string.vault_action_delete_device),
+                        accent = KatanaCrimson
+                    ) {
+                        pendingDeleteTracks = listOf(track)
+                        actionMenuTrack = null
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { actionMenuTrack = null }) {
                     Text(stringResource(R.string.dialog_close), color = MutedSteel, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        )
+    }
+
+    // Blurred Confirmation Modal for Permanent Audio Track Deletion
+    if (pendingDeleteTracks.isNotEmpty()) {
+        val deleteTargets = pendingDeleteTracks
+        val message = when {
+            deleteTargets.size == 1 && deleteTargets.first().isCueChapter ->
+                stringResource(R.string.vault_delete_confirm_cue, deleteTargets.first().title)
+            deleteTargets.size == 1 ->
+                stringResource(R.string.vault_delete_confirm_single, deleteTargets.first().title)
+            else ->
+                stringResource(R.string.vault_delete_confirm_multi, deleteTargets.size)
+        }
+        CyberModalDialog(
+            onDismissRequest = { pendingDeleteTracks = emptyList() },
+            accentColor = KatanaCrimson,
+            secondaryAccent = CyberYellow,
+            title = {
+                Text(
+                    text = stringResource(R.string.vault_delete_confirm_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = KatanaCrimson
+                )
+            },
+            content = {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BoneWhite
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteTracks(deleteTargets)
+                        pendingDeleteTracks = emptyList()
+                        multiSelectMode = false
+                        selectedTrackIds = emptySet()
+                    },
+                    modifier = Modifier.testTag("vault_confirm_delete_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.dialog_delete),
+                        color = KatanaCrimson,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTracks = emptyList() }) {
+                    Text(
+                        text = stringResource(R.string.dialog_cancel),
+                        color = MutedSteel,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         )
@@ -1622,7 +1964,7 @@ private fun VaultEmptyState(
                 text = overrideTitle ?: if (hasStoragePermission) {
                     stringResource(R.string.vault_empty_title)
                 } else {
-                    "AUDIO PERMISSION REQUIRED"
+                    stringResource(R.string.vault_permission_required_title)
                 },
                 style = MaterialTheme.typography.headlineMedium,
                 color = BoneWhite
@@ -1631,7 +1973,7 @@ private fun VaultEmptyState(
                 text = overrideHint ?: if (hasStoragePermission) {
                     stringResource(R.string.vault_empty_hint)
                 } else {
-                    "Tap GRANT STORAGE above to auto-load all music files from internal storage."
+                    stringResource(R.string.vault_permission_required_hint)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MutedSteel

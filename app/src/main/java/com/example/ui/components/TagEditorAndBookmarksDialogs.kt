@@ -28,6 +28,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.InFileTagWriter
 import com.example.data.MetadataSourceFilter
 import com.example.data.OnlineMetadataFetcher
 import com.example.data.OnlineTrackMetadataMatch
@@ -322,7 +325,8 @@ fun TagAndCoverEditorDialog(
         year: String,
         trackNumber: String,
         composer: String,
-        comment: String
+        comment: String,
+        writeToFile: Boolean
     ) -> Unit,
     onResetOriginal: () -> Unit,
     onDismiss: () -> Unit
@@ -346,6 +350,10 @@ fun TagAndCoverEditorDialog(
     var onlineMatches by remember(track.id) { mutableStateOf<List<OnlineTrackMetadataMatch>>(emptyList()) }
     var onlineStatus by remember(track.id) { mutableStateOf<String?>(null) }
     var selectedSourceFilter by remember(track.id) { mutableStateOf(MetadataSourceFilter.ALL) }
+    val supportsFileWrite = remember(track.id, track.uri, track.formatLabel) {
+        InFileTagWriter.isSupportedUri(track.uri, track.formatLabel, track.isCueChapter)
+    }
+    var writeToAudioFile by remember(track.id) { mutableStateOf(false) }
 
     val resolvedNewCoverUri = when {
         clearCoverRequested -> null
@@ -838,6 +846,46 @@ fun TagAndCoverEditorDialog(
                         .testTag("tag_comment_input")
                 )
 
+                if (supportsFileWrite) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CutCornerShape(5.dp))
+                            .background(PanelSlate)
+                            .border(
+                                1.dp,
+                                if (writeToAudioFile) NeonCyan.copy(alpha = 0.75f) else SteelBorder,
+                                CutCornerShape(5.dp)
+                            )
+                            .clickable {
+                                haptics.click()
+                                writeToAudioFile = !writeToAudioFile
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tag_write_to_file),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (writeToAudioFile) NeonCyan else BoneWhite,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = writeToAudioFile,
+                            onCheckedChange = {
+                                haptics.click()
+                                writeToAudioFile = it
+                            },
+                            modifier = Modifier.testTag("tag_write_to_file_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = VoidBlack,
+                                checkedTrackColor = NeonCyan
+                            )
+                        )
+                    }
+                }
+
                 Text(
                     text = "APPLIES INSTANTLY TO DECK, VAULT, WIDGET & MEDIA NOTIFICATION",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
@@ -860,7 +908,8 @@ fun TagAndCoverEditorDialog(
                         year,
                         trackNumber,
                         composer,
-                        comment
+                        comment,
+                        writeToAudioFile && supportsFileWrite
                     )
                 },
                 modifier = Modifier.testTag("tag_save_button")

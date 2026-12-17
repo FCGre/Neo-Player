@@ -200,6 +200,15 @@ class WalkmanLibraryRepository(
         }.getOrDefault(emptyList())
     }
 
+    suspend fun deleteCachedTracksByIds(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        runCatching {
+            trackIds.chunked(200).forEach { chunk ->
+                dao.deleteCachedTracksByIds(chunk)
+            }
+        }
+    }
+
     suspend fun clearCachedTracks() {
         runCatching { dao.clearCachedTracks() }
     }

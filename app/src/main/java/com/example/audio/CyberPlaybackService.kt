@@ -43,6 +43,7 @@ import com.example.R
 import com.example.util.HardwareProfile
 import com.example.widget.NeoPlayerWidgetProvider
 import com.example.widget.WalkmanCompactWidgetProvider
+import com.example.widget.WalkmanExpandedWidgetProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -69,6 +70,8 @@ class CyberPlaybackService : MediaSessionService() {
         const val ACTION_WIDGET_NEXT = "com.example.neoplayer.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.example.neoplayer.action.WIDGET_PREV"
         const val ACTION_WIDGET_FAVORITE = "com.example.neoplayer.action.WIDGET_FAVORITE"
+        const val ACTION_WIDGET_SHUFFLE = "com.example.neoplayer.action.WIDGET_SHUFFLE"
+        const val ACTION_WIDGET_REPEAT = "com.example.neoplayer.action.WIDGET_REPEAT"
         const val EXTRA_MEDIA_URI = "com.example.walkman.extra.MEDIA_URI"
 
         private const val TAG = "WalkmanPlayback"
@@ -653,6 +656,37 @@ class CyberPlaybackService : MediaSessionService() {
                     launchMainActivity()
                 }
             }
+            ACTION_WIDGET_SHUFFLE -> {
+                val nextShuffle = !AudioEngineBus.shuffleEnabled
+                AudioEngineBus.shuffleEnabled = nextShuffle
+                player?.shuffleModeEnabled = false
+                AudioEngineBus.notificationShuffleToggleEvents.tryEmit(Unit)
+                serviceScope.launch(Dispatchers.IO) {
+                    com.example.data.KuroDeckPreferences(applicationContext).saveShuffleEnabled(nextShuffle)
+                }
+                player?.let {
+                    refreshNotificationMediaButtons(it)
+                    syncHomeWidget(it)
+                }
+            }
+            ACTION_WIDGET_REPEAT -> {
+                if (player != null) {
+                    val nextRepeat = when (player.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    player.repeatMode = nextRepeat
+                    AudioEngineBus.lastWidgetRepeatMode = nextRepeat
+                    serviceScope.launch(Dispatchers.IO) {
+                        com.example.data.KuroDeckPreferences(applicationContext).saveRepeatMode(nextRepeat)
+                    }
+                    refreshNotificationMediaButtons(player)
+                    syncHomeWidget(player)
+                } else {
+                    launchMainActivity()
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -681,6 +715,7 @@ class CyberPlaybackService : MediaSessionService() {
         AudioEngineBus.lastWidgetTitle = title
         AudioEngineBus.lastWidgetArtist = artist
         AudioEngineBus.lastWidgetIsPlaying = isPlaying
+        AudioEngineBus.lastWidgetRepeatMode = player.repeatMode
 
         NeoPlayerWidgetProvider.updateAllWidgets(
             context = this,
@@ -700,6 +735,18 @@ class CyberPlaybackService : MediaSessionService() {
                 isPlaying = isPlaying,
                 isFavorite = forcedFavorite
             )
+            WalkmanExpandedWidgetProvider.updateAllWidgets(
+                context = this,
+                title = title,
+                artist = artist,
+                spec = spec,
+                lyricLine = AudioEngineBus.lastWidgetLyricLine,
+                artworkUri = artworkUri,
+                isPlaying = isPlaying,
+                isFavorite = forcedFavorite,
+                shuffleEnabled = AudioEngineBus.shuffleEnabled,
+                repeatMode = player.repeatMode
+            )
         } else {
             serviceScope.launch(Dispatchers.IO) {
                 val fav = if (trackId != null) {
@@ -716,6 +763,18 @@ class CyberPlaybackService : MediaSessionService() {
                     artworkUri = artworkUri,
                     isPlaying = isPlaying,
                     isFavorite = fav
+                )
+                WalkmanExpandedWidgetProvider.updateAllWidgets(
+                    context = this@CyberPlaybackService,
+                    title = title,
+                    artist = artist,
+                    spec = spec,
+                    lyricLine = AudioEngineBus.lastWidgetLyricLine,
+                    artworkUri = artworkUri,
+                    isPlaying = isPlaying,
+                    isFavorite = fav,
+                    shuffleEnabled = AudioEngineBus.shuffleEnabled,
+                    repeatMode = player.repeatMode
                 )
             }
         }

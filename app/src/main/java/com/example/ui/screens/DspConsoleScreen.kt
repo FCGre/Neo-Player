@@ -133,12 +133,13 @@ fun DspConsoleScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val compactWidth = maxWidth < 420.dp
+        val wideTablet = maxWidth >= 840.dp
         val screenPad = if (compactWidth) 12.dp else 16.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = if (wideTablet) 1120.dp else 640.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = screenPad, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -209,9 +210,10 @@ fun DspConsoleScreen(
                 isPlaying = isPlaying
             )
 
-            // Pure Direct Master Bypass Switch (resting baseline when Direct; glowing Cyan when Custom DSP active)
-            val customDspEngaged = !dspConfig.pureDirectBypass
-            CyberPanel(
+            val primaryEqColumn: @Composable () -> Unit = {
+                // Pure Direct Master Bypass Switch (resting baseline when Direct; glowing Cyan when Custom DSP active)
+                val customDspEngaged = !dspConfig.pureDirectBypass
+                CyberPanel(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = if (customDspEngaged) NeonCyan else SteelBorder,
                 glowAccent = if (customDspEngaged) NeonCyan else null,
@@ -423,12 +425,35 @@ fun DspConsoleScreen(
                         }
                     }
 
-                    // Real-time Frequency Response Curve
-                    EqResponseCurveCanvas(
-                        bandGainsDb = dspConfig.bandGainsDb,
-                        enabled = dspConfig.eqEnabled,
-                        pureDirectBypass = dspConfig.pureDirectBypass
-                    )
+                    // Interactive 20Hz-20kHz Combined GEQ + AutoEQ Response Curve
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.dsp_eq_curve_title),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberYellow
+                            )
+                            Text(
+                                text = stringResource(R.string.dsp_eq_curve_hint),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                                color = MutedSteel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        EqResponseCurveCanvas(
+                            bandGainsDb = dspConfig.bandGainsDb,
+                            enabled = dspConfig.eqEnabled,
+                            pureDirectBypass = dspConfig.pureDirectBypass,
+                            parametricEnabled = dspConfig.parametricEnabled,
+                            parametricBands = dspConfig.parametricBands,
+                            onBandDrag = onBandGainChange
+                        )
+                    }
 
                     // 10-Band Vertical Faders
                     Row(
@@ -450,7 +475,9 @@ fun DspConsoleScreen(
                     }
                 }
             }
+            }
 
+            val secondaryStageColumn: @Composable () -> Unit = {
             // 5-Band Parametric EQ & AutoEQ Headphone Calibration
             DspParametricAutoEqCard(
                 dspConfig = dspConfig,
@@ -725,6 +752,31 @@ fun DspConsoleScreen(
                         tag = "dsp_pitch_slider"
                     )
                 }
+            }
+            }
+
+            if (wideTablet) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        primaryEqColumn()
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        secondaryStageColumn()
+                    }
+                }
+            } else {
+                primaryEqColumn()
+                secondaryStageColumn()
             }
 
             Spacer(modifier = Modifier.height(12.dp))

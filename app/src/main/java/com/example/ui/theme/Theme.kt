@@ -1,11 +1,13 @@
 package com.example.ui.theme
 
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
@@ -27,8 +29,10 @@ fun KuroDeckTheme(
     content: @Composable () -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val activeLocale = configuration.locales[0]
-    val isPersian = activeLocale?.language?.equals("fa", ignoreCase = true) == true
+    val appLocaleTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+    val configLocale = configuration.locales[0]
+    val isPersian = appLocaleTags.startsWith("fa", ignoreCase = true) ||
+        (appLocaleTags.isBlank() && configLocale?.language?.equals("fa", ignoreCase = true) == true)
 
     val target = NeoPalettes.resolve(themeMode, dynamicColors, oledPureBlack)
     val animSpec = tween<androidx.compose.ui.graphics.Color>(durationMillis = 420)
@@ -69,34 +73,65 @@ fun KuroDeckTheme(
     NeoThemeState.mutedSteel = mutedSteel
     NeoThemeState.dimSteel = dimSteel
 
-    val colorScheme = darkColorScheme(
-        primary = cyberYellow,
-        onPrimary = voidBlack,
-        primaryContainer = cyberYellowDim,
-        onPrimaryContainer = boneWhite,
-        secondary = neonCyan,
-        onSecondary = voidBlack,
-        secondaryContainer = neonCyanDim,
-        onSecondaryContainer = boneWhite,
-        tertiary = katanaCrimson,
-        onTertiary = boneWhite,
-        tertiaryContainer = katanaCrimsonDim,
-        onTertiaryContainer = boneWhite,
-        background = voidBlack,
-        onBackground = boneWhite,
-        surface = chassisDark,
-        onSurface = boneWhite,
-        surfaceVariant = panelSlate,
-        onSurfaceVariant = mutedSteel,
-        surfaceContainerLowest = voidBlack,
-        surfaceContainerLow = chassisDark,
-        surfaceContainer = panelSlate,
-        surfaceContainerHigh = panelElevated,
-        outline = steelBorder,
-        outlineVariant = steelBorderBright,
-        error = katanaCrimson,
-        onError = boneWhite
-    )
+    val colorScheme = if (themeMode.isLightTheme) {
+        lightColorScheme(
+            primary = cyberYellow,
+            onPrimary = voidBlack,
+            primaryContainer = cyberYellowDim,
+            onPrimaryContainer = boneWhite,
+            secondary = neonCyan,
+            onSecondary = voidBlack,
+            secondaryContainer = neonCyanDim,
+            onSecondaryContainer = boneWhite,
+            tertiary = katanaCrimson,
+            onTertiary = voidBlack,
+            tertiaryContainer = katanaCrimsonDim,
+            onTertiaryContainer = boneWhite,
+            background = voidBlack,
+            onBackground = boneWhite,
+            surface = chassisDark,
+            onSurface = boneWhite,
+            surfaceVariant = panelSlate,
+            onSurfaceVariant = mutedSteel,
+            surfaceContainerLowest = panelElevated,
+            surfaceContainerLow = chassisDark,
+            surfaceContainer = panelSlate,
+            surfaceContainerHigh = panelElevated,
+            outline = steelBorder,
+            outlineVariant = steelBorderBright,
+            error = katanaCrimson,
+            onError = voidBlack
+        )
+    } else {
+        darkColorScheme(
+            primary = cyberYellow,
+            onPrimary = voidBlack,
+            primaryContainer = cyberYellowDim,
+            onPrimaryContainer = boneWhite,
+            secondary = neonCyan,
+            onSecondary = voidBlack,
+            secondaryContainer = neonCyanDim,
+            onSecondaryContainer = boneWhite,
+            tertiary = katanaCrimson,
+            onTertiary = boneWhite,
+            tertiaryContainer = katanaCrimsonDim,
+            onTertiaryContainer = boneWhite,
+            background = voidBlack,
+            onBackground = boneWhite,
+            surface = chassisDark,
+            onSurface = boneWhite,
+            surfaceVariant = panelSlate,
+            onSurfaceVariant = mutedSteel,
+            surfaceContainerLowest = voidBlack,
+            surfaceContainerLow = chassisDark,
+            surfaceContainer = panelSlate,
+            surfaceContainerHigh = panelElevated,
+            outline = steelBorder,
+            outlineVariant = steelBorderBright,
+            error = katanaCrimson,
+            onError = boneWhite
+        )
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,

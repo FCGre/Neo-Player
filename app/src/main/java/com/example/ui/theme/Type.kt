@@ -1,9 +1,12 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -52,170 +55,200 @@ val RajdhaniFontFamily = FontFamily(
     Font(R.font.rajdhani, FontWeight.Bold)
 )
 
-// Share Tech Mono — Playback timecodes & technical audio specs
+// Share Tech Mono — Playback timecodes & technical audio specs (ASCII numeric telemetry)
 val ShareTechMonoFontFamily = FontFamily(
     Font(R.font.share_tech_mono, FontWeight.Normal),
     Font(R.font.share_tech_mono, FontWeight.Bold)
 )
 
-// Lalezar — Bold Persian cyberpunk display font matching Oxanium / Arcade aesthetic
+// Vazirmatn — Static weights with full Persian/Arabic + Latin/Digit coverage
+val VazirmatnFontFamily = FontFamily(
+    Font(R.font.vazirmatn, FontWeight.Normal),
+    Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold)
+)
+
+// Lalezar — Bold Persian cyberpunk display font with full Arabic/Persian glyph table
 val LalezarFontFamily = FontFamily(
     Font(R.font.lalezar, FontWeight.Normal),
     Font(R.font.lalezar, FontWeight.Bold)
 )
 
-// Rubik — Geometric Persian/Latin hybrid matching Michroma / Silkscreen structure
-val RubikFontFamily = FontFamily(
-    Font(R.font.rubik, FontWeight.Normal),
-    Font(R.font.rubik, FontWeight.Medium),
-    Font(R.font.rubik, FontWeight.Bold)
-)
-
-// Vazirmatn — Clean modern Persian body font matching Rajdhani / Terminal clarity
-val VazirmatnFontFamily = FontFamily(
-    Font(R.font.vazirmatn, FontWeight.Normal),
-    Font(R.font.vazirmatn, FontWeight.Medium),
-    Font(R.font.vazirmatn, FontWeight.Bold)
-)
+// Rubik — Geometric Persian/Latin hybrid with full Arabic/Persian glyph coverage & API 26+ weight axis
+@OptIn(ExperimentalTextApi::class)
+val RubikFontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    FontFamily(
+        Font(
+            R.font.rubik,
+            FontWeight.Normal,
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))
+        ),
+        Font(
+            R.font.rubik,
+            FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))
+        ),
+        Font(
+            R.font.rubik,
+            FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))
+        )
+    )
+} else {
+    VazirmatnFontFamily
+}
 
 val KuroDeckTypography = Typography(
     // Main headers -> Oxanium
     displayLarge = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 34.sp,
-        letterSpacing = 1.4.sp
+        fontSize = 28.sp,
+        lineHeight = 33.sp,
+        letterSpacing = 1.1.sp
     ),
     displayMedium = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
+        fontSize = 23.sp,
         lineHeight = 28.sp,
-        letterSpacing = 1.2.sp
+        letterSpacing = 0.9.sp
     ),
     headlineLarge = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 1.1.sp
+        fontSize = 20.sp,
+        lineHeight = 25.sp,
+        letterSpacing = 0.8.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = OxaniumFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
+        fontSize = 17.5.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.9.sp
+        letterSpacing = 0.65.sp
     ),
-    // Track titles & artist names -> Michroma
+    headlineSmall = TextStyle(
+        fontFamily = OxaniumFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.5.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.55.sp
+    ),
+    // Track titles & artist names -> Michroma (balanced optical width to reduce truncation)
     titleLarge = TextStyle(
         fontFamily = MichromaFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 16.5.sp,
-        lineHeight = 21.sp,
-        letterSpacing = 0.5.sp
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.35.sp
     ),
     titleMedium = TextStyle(
         fontFamily = MichromaFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 12.5.sp,
+        lineHeight = 16.5.sp,
+        letterSpacing = 0.25.sp
     ),
     titleSmall = TextStyle(
         fontFamily = MichromaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.35.sp
+        lineHeight = 14.5.sp,
+        letterSpacing = 0.2.sp
     ),
-    // Menus, UI descriptions & terminal body -> Crisp CRT VT323 pixel font
+    // Menus, UI descriptions & terminal body -> Crisp CRT VT323 + clean Rajdhani subtitles
     bodyLarge = TextStyle(
         fontFamily = TerminalPixelFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 19.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.45.sp
+        fontSize = 19.5.sp,
+        lineHeight = 23.sp,
+        letterSpacing = 0.35.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = TerminalPixelFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 17.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 17.5.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.3.sp
     ),
     bodySmall = TextStyle(
         fontFamily = RajdhaniFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 13.5.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.3.sp
     ),
-    // Buttons, tabs, filter chips & nav labels -> Razor-sharp Silkscreen Pixel
+    // Buttons, tabs, filter chips & nav labels -> Silkscreen scaled so boxy glyphs don't clip
     labelLarge = TextStyle(
         fontFamily = MinecraftPixelFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.25.sp
+        fontSize = 10.5.sp,
+        lineHeight = 13.5.sp,
+        letterSpacing = 0.2.sp
     ),
     // Playback timecodes & technical specs -> Share Tech Mono
     labelMedium = TextStyle(
         fontFamily = ShareTechMonoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.6.sp
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.5.sp
     ),
-    // Badges, HUD micro-tags & slot indices -> Crisp Silkscreen Pixel
+    // Badges & HUD tags -> Readable Silkscreen Pixel
     labelSmall = TextStyle(
         fontFamily = MinecraftHudFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 9.sp,
-        lineHeight = 12.sp,
-        letterSpacing = 0.25.sp
+        fontSize = 9.5.sp,
+        lineHeight = 12.5.sp,
+        letterSpacing = 0.2.sp
     )
 )
 
 /**
- * Persian cyberpunk typography carefully matched in weight, angularity, and optical rhythm
- * to the English Oxanium / Michroma / Silkscreen stack, with letterSpacing = 0.sp so Persian
- * connected cursive script never fractures.
+ * Persian tactical typography backed by full-glyph local Lalezar, Rubik, and Vazirmatn `.ttf`
+ * fonts with zero letter-spacing so Persian cursive ligatures remain completely unbroken.
  */
 val KuroDeckPersianTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = LalezarFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 31.sp,
-        lineHeight = 36.sp,
+        fontSize = 29.sp,
+        lineHeight = 35.sp,
         letterSpacing = 0.sp
     ),
     displayMedium = TextStyle(
         fontFamily = LalezarFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 25.sp,
-        lineHeight = 30.sp,
+        fontSize = 24.sp,
+        lineHeight = 29.sp,
         letterSpacing = 0.sp
     ),
     headlineLarge = TextStyle(
         fontFamily = LalezarFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 23.sp,
-        lineHeight = 28.sp,
+        fontSize = 21.sp,
+        lineHeight = 26.sp,
         letterSpacing = 0.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = RubikFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
+        fontSize = 17.5.sp,
         lineHeight = 23.sp,
+        letterSpacing = 0.sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = RubikFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.5.sp,
+        lineHeight = 20.sp,
         letterSpacing = 0.sp
     ),
     titleLarge = TextStyle(
         fontFamily = RubikFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 16.5.sp,
+        fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.sp
     ),
@@ -229,8 +262,8 @@ val KuroDeckPersianTypography = Typography(
     titleSmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         letterSpacing = 0.sp
     ),
     bodyLarge = TextStyle(
@@ -261,23 +294,23 @@ val KuroDeckPersianTypography = Typography(
         lineHeight = 15.sp,
         letterSpacing = 0.sp
     ),
-    // Keep Share Tech Mono for timecodes, Hz, bit depth & numeric telemetry
+    // Use Vazirmatn with tabular numerals (`tnum`) so telemetry + mixed Persian strings render cleanly
     labelMedium = TextStyle(
-        fontFamily = ShareTechMonoFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        lineHeight = 15.sp,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelSmall = TextStyle(
         fontFamily = RubikFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
-        lineHeight = 13.sp,
+        lineHeight = 13.5.sp,
         letterSpacing = 0.sp
     )
 )
 
 fun kuroDeckTypography(isPersian: Boolean): Typography =
     if (isPersian) KuroDeckPersianTypography else KuroDeckTypography
-

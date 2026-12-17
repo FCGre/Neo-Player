@@ -401,5 +401,34 @@ class WalkmanDataCodecsTest {
         assertFalse("Pastel cover must not collapse to monochrome", pastel.isMonochrome)
         assertTrue("Pastel cover primary should remain bright", pastel.primary.red > 0.65f)
     }
+
+    @Test
+    fun classicSilverThemeAndWcacContrastGuard_maintainAccessibleLegibility() {
+        val silverSpec = com.example.ui.theme.NeoPalettes.resolve(
+            mode = com.example.model.NeoThemeMode.CLASSIC_SILVER,
+            extracted = null,
+            oledPureBlack = true // Light theme must stay bright even if OLED black switch is toggled
+        )
+        assertTrue(com.example.model.NeoThemeMode.CLASSIC_SILVER.isLightTheme)
+        assertTrue(
+            "Silver Metallic voidBlack must remain bright daytime background",
+            com.example.ui.theme.DynamicPaletteExtractor.relativeLuminance(silverSpec.voidBlack) > 0.5
+        )
+        val inkContrast = com.example.ui.theme.DynamicPaletteExtractor.contrastRatio(
+            silverSpec.boneWhite,
+            silverSpec.voidBlack
+        )
+        assertTrue("Silver Metallic text contrast must satisfy WCAG >= 4.5:1 (got $inkContrast)", inkContrast >= 4.5)
+
+        val lowContrastNeon = androidx.compose.ui.graphics.Color(0xFF1A2233)
+        val darkBg = androidx.compose.ui.graphics.Color(0xFF0A0D14)
+        val guarded = com.example.ui.theme.DynamicPaletteExtractor.ensureMinContrast(
+            foreground = lowContrastNeon,
+            background = darkBg,
+            minRatio = 4.5
+        )
+        val finalRatio = com.example.ui.theme.DynamicPaletteExtractor.contrastRatio(guarded, darkBg)
+        assertTrue("Contrast guard must lift foreground >= 4.5:1 (got $finalRatio)", finalRatio >= 4.5)
+    }
 }
 

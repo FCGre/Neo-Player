@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +72,7 @@ fun QueueScreen(
     onRemoveFromQueue: (Int) -> Unit,
     onEditTrackTags: (AudioTrack) -> Unit = {},
     onToggleShuffle: () -> Unit,
+    onReshuffleQueue: () -> Unit = {},
     onCycleRepeat: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -110,11 +113,25 @@ fun QueueScreen(
                     )
                 }
 
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (shuffleEnabled) {
+                        IconButton(
+                            onClick = onReshuffleQueue,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("queue_reshuffle_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.cd_reshuffle),
+                                tint = CyberYellow
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onToggleShuffle,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("queue_shuffle_button")
                     ) {
                         Icon(
@@ -126,7 +143,7 @@ fun QueueScreen(
                     IconButton(
                         onClick = onCycleRepeat,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("queue_repeat_button")
                     ) {
                         Icon(

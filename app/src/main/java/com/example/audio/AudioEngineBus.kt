@@ -152,6 +152,12 @@ object AudioEngineBus {
     @Volatile
     var lastWidgetIsPlaying: Boolean = false
 
+    @Volatile
+    var lastWidgetLyricLine: String = ""
+
+    @Volatile
+    var lastWidgetRepeatMode: Int = 0
+
     val notificationShuffleToggleEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
     val widgetFavoriteToggleEvents = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)

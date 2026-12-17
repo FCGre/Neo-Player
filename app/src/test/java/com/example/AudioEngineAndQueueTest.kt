@@ -379,4 +379,103 @@ class AudioEngineAndQueueTest {
         val opusGain = com.example.data.ReplayGainTagParser.parseFromHeaderBytes(opusBytes, "OPUS")
         assertEquals(0.0f, opusGain!!, 0.01f)
     }
+
+    @Test
+    fun walkmanShuffleEngine_preservesBijectionPinsAnchorAvoidsRecentAndSpreadsAttributes() {
+        val library = (1..24).map { idx ->
+            sampleTrack(
+                id = "t_$idx",
+                title = "Track $idx",
+                artist = "Artist ${(idx - 1) % 4}",
+                album = "Album ${(idx - 1) % 3}"
+            ).copy(folderName = "Folder ${(idx - 1) % 3}")
+        }
+        val anchorId = "t_5"
+        val recentCooldown = setOf("t_1", "t_2", "t_3", "t_4", "t_6", "t_7")
+
+        val shuffled = com.example.viewmodel.WalkmanShuffleEngine.generateBalancedShuffle(
+            tracks = library,
+            anchorTrackId = anchorId,
+            recentTrackIds = recentCooldown,
+            random = kotlin.random.Random(42)
+        )
+
+        // Exact 1-to-1 bijection & pinned anchor
+        assertEquals(library.size, shuffled.size)
+        assertEquals(library.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
+        assertEquals(anchorId, shuffled.first().id)
+
+        // Immediate follow-up slots (indices 1..4) should avoid recent cooldown tracks when non-recent candidates exist
+        val earlyNonAnchorIds = shuffled.subList(1, 5).map { it.id }
+        assertTrue(
+            "Early shuffle slots should deprioritize recent cooldown tracks (got $earlyNonAnchorIds)",
+            earlyNonAnchorIds.count { it in recentCooldown } <= 1
+        )
+
+        // No adjacent duplicate artists
+        for (i in 0 until shuffled.lastIndex) {
+            assertFalse(
+                "Adjacent tracks at $i and ${i + 1} repeated artist ${shuffled[i].artist}",
+                shuffled[i].artist == shuffled[i + 1].artist
+            )
+        }
+    }
+
+    @Test
+    fun eqResponseCurveMath_mapsLogFrequenciesAndCombinesGeqPlusParametric() {
+        // Log midpoint of 20..20,000 Hz is sqrt(20 * 20000) = ~632.45 Hz
+        val midHz = com.example.audio.EqResponseCurveMath.normToFreqHz(0.5f)
+        assertEquals(632.45f, midHz, 2.0f)
+        assertEquals(0.5f, com.example.audio.EqResponseCurveMath.freqHzToNorm(midHz), 0.005f)
+
+        val idx1k = DspConfig.EQ_FREQUENCIES_HZ.indexOf(1000)
+        val geqBands = List(10) { idx -> if (idx == idx1k) 6f else 0f } // +6 dB @ 1kHz
+        val peqBands = listOf(com.example.model.ParametricBand(freqHz = 1000f, gainDb = -3f, q = 1.4f, enabled = true))
+        val combinedAt1k = com.example.audio.EqResponseCurveMath.evaluateCombinedDb(
+            freqHz = 1000f,
+            bandGainsDb = geqBands,
+            eqEnabled = true,
+            parametricBands = peqBands,
+            parametricEnabled = true
+        )
+        assertEquals(3.0f, combinedAt1k, 0.25f)
+    }
+
+    @Test
+    fun inFileTagWriter_rewritesMp3Id3v23AndFlacVorbisWithoutCorruptingAudioPayload() {
+        val payload = com.example.data.InFileTagWriter.TagWritePayload(
+            title = "سلام Walkman",
+            artist = "Kuro Artist",
+            album = "Neon 1.6",
+            genre = "Synthwave",
+            year = "2026",
+            trackNumber = "4"
+        )
+
+        // 1. Minimal synthetic MP3 frame payload after empty ID3v2 header
+        val mp3AudioTail = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x64.toByte(), 0x12, 0x34, 0x56, 0x78)
+        val mp3Original = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0, 0, 0, 0, 0) + mp3AudioTail
+        val mp3Updated = com.example.data.InFileTagWriter.rewriteMp3Id3v2(mp3Original, payload)
+        assertTrue(mp3Updated.size > mp3Original.size)
+        assertEquals('I'.code.toByte(), mp3Updated[0])
+        assertEquals('D'.code.toByte(), mp3Updated[1])
+        assertEquals('3'.code.toByte(), mp3Updated[2])
+        assertTrue(mp3Updated.takeLast(mp3AudioTail.size).toByteArray().contentEquals(mp3AudioTail))
+        val mp3Ascii = String(mp3Updated, Charsets.ISO_8859_1)
+        assertTrue(mp3Ascii.contains("TIT2"))
+        assertTrue(mp3Ascii.contains("TPE1"))
+        assertTrue(mp3Ascii.contains("TALB"))
+
+        // 2. Minimal synthetic FLAC container (fLaC + STREAMINFO(last=1) + compressed audio frame)
+        val streamInfoBlock = byteArrayOf(0x80.toByte(), 0, 0, 34) + ByteArray(34) { 0x11 }
+        val flacAudioTail = byteArrayOf(0xFF.toByte(), 0xF8.toByte(), 0x55, 0x66)
+        val flacOriginal = "fLaC".toByteArray(Charsets.ISO_8859_1) + streamInfoBlock + flacAudioTail
+        val flacUpdated = requireNotNull(com.example.data.InFileTagWriter.rewriteFlacVorbis(flacOriginal, payload))
+        assertEquals("FLAC", com.example.data.InFileTagWriter.detectContainer(flacUpdated, ""))
+        assertTrue(flacUpdated.takeLast(flacAudioTail.size).toByteArray().contentEquals(flacAudioTail))
+        val flacText = String(flacUpdated, Charsets.UTF_8)
+        assertTrue(flacText.contains("TITLE=سلام Walkman"))
+        assertTrue(flacText.contains("ARTIST=Kuro Artist"))
+        assertTrue(flacText.contains("ALBUM=Neon 1.6"))
+    }
 }

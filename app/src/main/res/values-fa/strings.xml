@@ -138,4 +138,33 @@
     <string name="dialog_fetch_online">سینک تیدال / اسپاتیفای / آیتونز</string>
     <string name="dialog_use_walkman_cover">استفاده از کاور واکمن</string>
     <string name="dialog_default_cover_active">کاور پیش‌فرض فعال است</string>
+    <string name="dialog_delete">حذف</string>
+
+    <!-- صف پخش و شافل نسخه ۱.۶.۰ -->
+    <string name="cd_reshuffle">پخش تصادفی مجدد صف</string>
+    <string name="queue_reshuffle_btn">شافل مجدد</string>
+
+    <!-- حذف آهنگ و منوی آرشیو -->
+    <string name="vault_action_play_next">پخش بعدی</string>
+    <string name="vault_action_add_queue">افزودن به صف</string>
+    <string name="vault_action_add_playlist">افزودن به پلی‌لیست</string>
+    <string name="vault_action_attach_lrc">اتصال فایل متن LRC</string>
+    <string name="vault_action_edit_tags">ویرایش تگ و کاور</string>
+    <string name="vault_action_remove_import">حذف از لیست</string>
+    <string name="vault_action_delete_device">حذف فایل از حافظه</string>
+    <string name="vault_batch_del">حذف</string>
+    <string name="vault_delete_confirm_title">حذف فایل صوتی</string>
+    <string name="vault_delete_confirm_single">آیا «%1$s» برای همیشه از حافظه دستگاه حذف شود؟ این عملیات قابل بازگشت نیست.</string>
+    <string name="vault_delete_confirm_multi">آیا %1$d قطعه انتخاب‌شده برای همیشه از حافظه دستگاه حذف شوند؟ این عملیات قابل بازگشت نیست.</string>
+    <string name="vault_delete_confirm_cue">قطعه مجازی CUE «%1$s» از کتابخانه حذف شود؟</string>
+    <string name="vault_empty_playlist_title">پلی‌لیست خالی است</string>
+    <string name="vault_empty_playlist_hint">برای افزودن آهنگ، منوی سه‌نقطه (⋮) هر قطعه را لمس کنید.</string>
+    <string name="vault_permission_required_title">دسترسی حافظه لازم است</string>
+    <string name="vault_permission_required_hint">برای بارگذاری خودکار تمام فایل‌های موسیقی، دکمه اعطای دسترسی را بزنید.</string>
+
+    <!-- نمودار EQ، ذخیره تگ درون فایل و ویجت ۴×۲ -->
+    <string name="dsp_eq_curve_title">نمودار ترکیبی پاسخ فرکانسی</string>
+    <string name="dsp_eq_curve_hint">لمس و کشیدن روی نمودار برای تنظیم گین • GEQ + AutoEQ</string>
+    <string name="tag_write_to_file">نوشتن تگ درون فایل (MP3 / FLAC)</string>
+    <string name="widget_expanded_description">ویجت گسترده ۴×۲ کاور، متن آهنگ، شافل و کنترل کامل واکمن</string>
 </resources>

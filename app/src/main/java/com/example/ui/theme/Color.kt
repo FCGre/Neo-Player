@@ -132,6 +132,27 @@ object NeoPalettes {
         dimSteel = Color(0xFF5C5C6E)
     )
 
+    // 6. CLASSIC SILVER (Daylight Walkman Brushed Aluminum & Anodized Copper-Orange / Teal)
+    val ClassicSilver = NeoThemeSpec(
+        voidBlack = Color(0xFFE9EEF4),
+        chassisDark = Color(0xFFF5F8FC),
+        panelSlate = Color(0xFFDDE4EE),
+        panelElevated = Color(0xFFFFFFFF),
+        steelBorder = Color(0xFFB3C0D1),
+        steelBorderBright = Color(0xFF7D8FA6),
+        cyberYellow = Color(0xFFC23D00),
+        cyberYellowDim = Color(0xFFE8B49A),
+        neonCyan = Color(0xFF00617A),
+        neonCyanDim = Color(0xFFA7D4DF),
+        katanaCrimson = Color(0xFFB5162E),
+        katanaCrimsonDim = Color(0xFFEAB3BC),
+        phosphorAmber = Color(0xFF9C4700),
+        signalGreen = Color(0xFF006B47),
+        boneWhite = Color(0xFF101722),
+        mutedSteel = Color(0xFF47556B),
+        dimSteel = Color(0xFF6B798F)
+    )
+
     fun resolve(
         mode: NeoThemeMode,
         extracted: ExtractedNeonColors?,
@@ -143,6 +164,7 @@ object NeoPalettes {
             NeoThemeMode.KATANA_CYAN -> KatanaCyan
             NeoThemeMode.CRT_PHOSPHOR -> CrtPhosphor
             NeoThemeMode.AMOLED_VOID -> AmoledVoid
+            NeoThemeMode.CLASSIC_SILVER -> ClassicSilver
             NeoThemeMode.DYNAMIC_COVER -> {
                 when {
                     extracted == null -> ReplacedEmber
@@ -187,16 +209,27 @@ object NeoPalettes {
                             green = (blendedBorder.green * 1.35f + extracted.secondary.green * 0.14f).coerceIn(0.18f, 0.78f),
                             blue = (blendedBorder.blue * 1.35f + extracted.secondary.blue * 0.14f).coerceIn(0.18f, 0.78f)
                         )
-                        val tintedBone = Color(
-                            red = (0.93f + extracted.primary.red * 0.06f).coerceIn(0.90f, 0.99f),
-                            green = (0.93f + extracted.primary.green * 0.06f).coerceIn(0.90f, 0.99f),
-                            blue = (0.93f + extracted.primary.blue * 0.06f).coerceIn(0.90f, 0.99f)
+                        val tintedBone = DynamicPaletteExtractor.ensureMinContrast(
+                            foreground = Color(
+                                red = (0.93f + extracted.primary.red * 0.06f).coerceIn(0.90f, 0.99f),
+                                green = (0.93f + extracted.primary.green * 0.06f).coerceIn(0.90f, 0.99f),
+                                blue = (0.93f + extracted.primary.blue * 0.06f).coerceIn(0.90f, 0.99f)
+                            ),
+                            background = elevatedBase,
+                            minRatio = 7.0
                         )
-                        val tintedMuted = Color(
-                            red = (0.58f + extracted.primary.red * 0.14f + extracted.secondary.red * 0.06f).coerceIn(0.52f, 0.78f),
-                            green = (0.58f + extracted.primary.green * 0.14f + extracted.secondary.green * 0.06f).coerceIn(0.52f, 0.78f),
-                            blue = (0.58f + extracted.primary.blue * 0.14f + extracted.secondary.blue * 0.06f).coerceIn(0.52f, 0.78f)
+                        val tintedMuted = DynamicPaletteExtractor.ensureMinContrast(
+                            foreground = Color(
+                                red = (0.58f + extracted.primary.red * 0.14f + extracted.secondary.red * 0.06f).coerceIn(0.52f, 0.78f),
+                                green = (0.58f + extracted.primary.green * 0.14f + extracted.secondary.green * 0.06f).coerceIn(0.52f, 0.78f),
+                                blue = (0.58f + extracted.primary.blue * 0.14f + extracted.secondary.blue * 0.06f).coerceIn(0.52f, 0.78f)
+                            ),
+                            background = elevatedBase,
+                            minRatio = 4.5
                         )
+                        val safePrimary = DynamicPaletteExtractor.ensureMinContrast(extracted.primary, elevatedBase, 4.5)
+                        val safeSecondary = DynamicPaletteExtractor.ensureMinContrast(extracted.secondary, elevatedBase, 4.5)
+                        val safeAccent = DynamicPaletteExtractor.ensureMinContrast(extracted.accent, elevatedBase, 4.5)
                         val tintedDim = Color(
                             red = (0.34f + extracted.primary.red * 0.12f).coerceIn(0.30f, 0.52f),
                             green = (0.34f + extracted.primary.green * 0.12f).coerceIn(0.30f, 0.52f),
@@ -213,14 +246,14 @@ object NeoPalettes {
                             panelElevated = elevatedBase,
                             steelBorder = blendedBorder,
                             steelBorderBright = blendedBorderBright,
-                            cyberYellow = extracted.primary,
-                            cyberYellowDim = extracted.primary.copy(alpha = 0.42f),
-                            neonCyan = extracted.secondary,
-                            neonCyanDim = extracted.secondary.copy(alpha = 0.42f),
-                            katanaCrimson = extracted.accent,
-                            katanaCrimsonDim = extracted.accent.copy(alpha = 0.42f),
-                            phosphorAmber = extracted.secondary,
-                            signalGreen = extracted.accent,
+                            cyberYellow = safePrimary,
+                            cyberYellowDim = safePrimary.copy(alpha = 0.42f),
+                            neonCyan = safeSecondary,
+                            neonCyanDim = safeSecondary.copy(alpha = 0.42f),
+                            katanaCrimson = safeAccent,
+                            katanaCrimsonDim = safeAccent.copy(alpha = 0.42f),
+                            phosphorAmber = safeSecondary,
+                            signalGreen = safeAccent,
                             boneWhite = tintedBone,
                             mutedSteel = tintedMuted,
                             dimSteel = tintedDim
@@ -229,7 +262,7 @@ object NeoPalettes {
                 }
             }
         }
-        return if (oledPureBlack) {
+        return if (oledPureBlack && !mode.isLightTheme) {
             base.copy(
                 voidBlack = Color(0xFF000000),
                 chassisDark = Color(0xFF000000),

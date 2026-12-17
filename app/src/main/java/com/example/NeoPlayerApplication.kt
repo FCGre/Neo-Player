@@ -43,6 +43,7 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
         val diskBytes = if (hw.isLowRamDevice) 24L * 1024L * 1024L else 48L * 1024L * 1024L
 
         return ImageLoader.Builder(this)
+            .okHttpClient { com.example.data.WalkmanHttpClient.client() }
             .components {
                 add(EmbeddedAudioArtFetcher.Factory(this@NeoPlayerApplication))
             }

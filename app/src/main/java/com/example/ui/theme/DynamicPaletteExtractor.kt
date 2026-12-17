@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.pow
 
 data class ExtractedNeonColors(
     val primary: Color,
@@ -255,9 +256,6 @@ object DynamicPaletteExtractor {
         val safeSecondarySat = if (secondaryHue in 215f..278f) secondarySat.coerceAtMost(0.74f) else secondarySat
         val safeAccentSat = if (accentHue in 215f..278f) accentSat.coerceAtMost(0.78f) else accentSat
 
-        val primaryColor = hsvToComposeColor(primaryHue, safePrimarySat, primaryVal)
-        val secondaryColor = hsvToComposeColor(secondaryHue, safeSecondarySat, if (isMoodyCover) 0.92f else 1.0f)
-        val accentColor = hsvToComposeColor(accentHue, safeAccentSat, 0.98f)
         val tintSat = when {
             isMoodyCover -> (primarySat * 0.50f).coerceIn(0.20f, 0.48f)
             isPastelCover -> (primarySat * 0.34f).coerceIn(0.14f, 0.30f)
@@ -266,6 +264,22 @@ object DynamicPaletteExtractor {
         val tintVal = if (isMoodyCover) 0.070f else 0.092f
         val darkTint = hsvToComposeColor(primaryHue, tintSat, tintVal)
 
+        val primaryColor = ensureMinContrast(
+            foreground = hsvToComposeColor(primaryHue, safePrimarySat, primaryVal),
+            background = darkTint,
+            minRatio = 4.5
+        )
+        val secondaryColor = ensureMinContrast(
+            foreground = hsvToComposeColor(secondaryHue, safeSecondarySat, if (isMoodyCover) 0.92f else 1.0f),
+            background = darkTint,
+            minRatio = 4.5
+        )
+        val accentColor = ensureMinContrast(
+            foreground = hsvToComposeColor(accentHue, safeAccentSat, 0.98f),
+            background = darkTint,
+            minRatio = 4.5
+        )
+
         return ExtractedNeonColors(
             primary = primaryColor,
             secondary = secondaryColor,
@@ -273,6 +287,64 @@ object DynamicPaletteExtractor {
             darkTint = darkTint,
             isMonochrome = false
         )
+    }
+
+    /**
+     * WCAG 2.1 sRGB relative luminance in `[0.0, 1.0]`.
+     */
+    fun relativeLuminance(color: Color): Double {
+        fun linearize(channel: Float): Double {
+            val c = channel.toDouble().coerceIn(0.0, 1.0)
+            return if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * linearize(color.red) +
+            0.7152 * linearize(color.green) +
+            0.0722 * linearize(color.blue)
+    }
+
+    /**
+     * WCAG 2.1 contrast ratio in `[1.0, 21.0]`.
+     */
+    fun contrastRatio(foreground: Color, background: Color): Double {
+        val l1 = relativeLuminance(foreground)
+        val l2 = relativeLuminance(background)
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /**
+     * Automatically brightens (on dark surfaces) or darkens (on light surfaces) [foreground]
+     * toward white/ink while preserving hue until [contrastRatio] >= [minRatio].
+     */
+    fun ensureMinContrast(
+        foreground: Color,
+        background: Color,
+        minRatio: Double = 4.5
+    ): Color {
+        if (contrastRatio(foreground, background) >= minRatio) return foreground
+        val bgLum = relativeLuminance(background)
+        val lighten = bgLum < 0.5
+        val target = if (lighten) Color.White else Color(0xFF0A0D14)
+        var lo = 0f
+        var hi = 1f
+        var best = target
+        for (step in 0 until 12) {
+            val mid = (lo + hi) * 0.5f
+            val candidate = Color(
+                red = foreground.red + (target.red - foreground.red) * mid,
+                green = foreground.green + (target.green - foreground.green) * mid,
+                blue = foreground.blue + (target.blue - foreground.blue) * mid,
+                alpha = foreground.alpha
+            )
+            if (contrastRatio(candidate, background) >= minRatio) {
+                best = candidate
+                hi = mid
+            } else {
+                lo = mid
+            }
+        }
+        return best
     }
 
     private fun argbToHsv(argb: Int, out: FloatArray) {

@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -76,8 +77,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -95,6 +98,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.audio.AudioEngineBus
+import com.example.data.InFileTagWriter
+import com.example.data.TrackDeletionHelper
 import com.example.model.AudioTrack
 import com.example.ui.components.AbLoopAndBookmarksDialog
 import com.example.ui.components.CassetteSpindleIcon
@@ -263,6 +268,23 @@ private fun NeoPlayerApp(
         }
     }
 
+    val isLightTheme = uiState.themeMode.isLightTheme
+    DisposableEffect(appContext, isLightTheme) {
+        val componentActivity = appContext as? AppCompatActivity
+        if (componentActivity != null) {
+            val barStyle = if (isLightTheme) {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            }
+            componentActivity.enableEdgeToEdge(
+                statusBarStyle = barStyle,
+                navigationBarStyle = barStyle
+            )
+        }
+        onDispose {}
+    }
+
     val openBatterySettings: () -> Unit = remember(appContext) {
         {
             val opened = runCatching {
@@ -290,6 +312,67 @@ private fun NeoPlayerApp(
     val overlayState = rememberWalkmanOverlayState()
     var pendingLrcTrackId by remember { mutableStateOf<String?>(null) }
     var pendingExportPlaylistId by remember { mutableStateOf<String?>(null) }
+    val mainScope = rememberCoroutineScope()
+    var pendingDeleteConsentTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    var pendingAlreadyDeletedTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    var pendingFileTagWrite by remember {
+        mutableStateOf<Triple<String, String, InFileTagWriter.TagWritePayload>?>(null)
+    }
+
+    val writeTagConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val pending = pendingFileTagWrite
+        pendingFileTagWrite = null
+        if (result.resultCode == Activity.RESULT_OK && pending != null) {
+            mainScope.launch {
+                when (val retry = InFileTagWriter.writeTags(appContext, pending.first, pending.second, pending.third)) {
+                    is InFileTagWriter.WriteOutcome.Success ->
+                        viewModel.publishTagWriteStatus("TAGS WRITTEN TO ${retry.format} FILE")
+                    is InFileTagWriter.WriteOutcome.UnsupportedOrFailed ->
+                        viewModel.publishTagWriteStatus("FILE TAG WRITE FAILED // ${retry.reason.uppercase()}")
+                    is InFileTagWriter.WriteOutcome.RequiresSystemConsent ->
+                        viewModel.publishTagWriteStatus("FILE WRITE PERMISSION DENIED")
+                }
+            }
+        }
+    }
+
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val consented = if (result.resultCode == Activity.RESULT_OK) {
+            pendingDeleteConsentTracks
+        } else {
+            emptyList()
+        }
+        val deletedAll = pendingAlreadyDeletedTracks + consented
+        val failedCount = if (result.resultCode == Activity.RESULT_OK) 0 else pendingDeleteConsentTracks.size
+        pendingDeleteConsentTracks = emptyList()
+        pendingAlreadyDeletedTracks = emptyList()
+        if (deletedAll.isNotEmpty() || failedCount > 0) {
+            viewModel.finalizeDeletedTracks(deletedAll, failedCount = failedCount)
+        }
+    }
+
+    val triggerDeleteTracks: (List<AudioTrack>) -> Unit = { targets ->
+        if (targets.isNotEmpty()) {
+            mainScope.launch {
+                when (val outcome = TrackDeletionHelper.deleteTracks(appContext, targets)) {
+                    is TrackDeletionHelper.DeleteOutcome.Completed -> {
+                        viewModel.finalizeDeletedTracks(outcome.deletedTracks, outcome.failedCount)
+                    }
+                    is TrackDeletionHelper.DeleteOutcome.RequiresSystemConsent -> {
+                        pendingDeleteConsentTracks = outcome.pendingConsentTracks
+                        pendingAlreadyDeletedTracks = outcome.alreadyDeletedTracks
+                        deleteConsentLauncher.launch(
+                            IntentSenderRequest.Builder(outcome.intentSender).build()
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     BackHandler(
         enabled = currentTab != KuroTab.DECK && !overlayState.hasFullScreenOverlay
@@ -454,7 +537,7 @@ private fun NeoPlayerApp(
     }
 
     val launchBackupExport = {
-        backupExportLauncher.launch("walkman_backup_v150.json")
+        backupExportLauncher.launch("walkman_backup_v160.json")
     }
 
     val launchBackupRestore = {
@@ -517,7 +600,16 @@ private fun NeoPlayerApp(
             ChassisDark,
             VoidBlack
         ) {
-            if (uiState.oledPureBlack) {
+            if (uiState.themeMode.isLightTheme) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        ChassisDark,
+                        VoidBlack,
+                        CyberYellow.copy(alpha = 0.06f),
+                        VoidBlack
+                    )
+                )
+            } else if (uiState.oledPureBlack) {
                 Brush.verticalGradient(colors = listOf(VoidBlack, VoidBlack))
             } else {
                 val isAmoled = uiState.themeMode == com.example.model.NeoThemeMode.AMOLED_VOID
@@ -637,7 +729,8 @@ private fun NeoPlayerApp(
                                 onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
                                 onRequestStorageOrRescan = requestStorageOrRescan,
                                 onImportFiles = launchAudioPicker,
-                                onScanFolder = { folderScanLauncher.launch(null) }
+                                onScanFolder = { folderScanLauncher.launch(null) },
+                                onDeleteTracks = triggerDeleteTracks
                             )
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = currentTab != KuroTab.DECK && uiState.currentTrack != null,
@@ -712,7 +805,8 @@ private fun NeoPlayerApp(
                                 onAttachLrcForTrack = { track -> launchLrcPicker(track.id) },
                                 onRequestStorageOrRescan = requestStorageOrRescan,
                                 onImportFiles = launchAudioPicker,
-                                onScanFolder = { folderScanLauncher.launch(null) }
+                                onScanFolder = { folderScanLauncher.launch(null) },
+                                onDeleteTracks = triggerDeleteTracks
                             )
 
                             AnimatedVisibility(
@@ -953,7 +1047,7 @@ private fun NeoPlayerApp(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    onSave = { title, artist, album, coverUri, clearCover, albumArtist, genre, year, trackNumber, composer, comment ->
+                    onSave = { title, artist, album, coverUri, clearCover, albumArtist, genre, year, trackNumber, composer, comment, writeToFile ->
                         viewModel.saveTagOverride(
                             trackId = targetTrack.id,
                             title = title,
@@ -968,6 +1062,38 @@ private fun NeoPlayerApp(
                             composer = composer,
                             comment = comment
                         )
+                        if (writeToFile) {
+                            mainScope.launch {
+                                val effectiveCover = if (clearCover) null else (coverUri ?: targetTrack.artworkUri)
+                                val artBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    InFileTagWriter.loadArtworkBytes(appContext, effectiveCover)
+                                }
+                                val payload = InFileTagWriter.TagWritePayload(
+                                    title = title,
+                                    artist = artist,
+                                    album = album,
+                                    albumArtist = albumArtist,
+                                    genre = genre,
+                                    year = year,
+                                    trackNumber = trackNumber,
+                                    composer = composer,
+                                    comment = comment,
+                                    artworkBytes = artBytes
+                                )
+                                when (val out = InFileTagWriter.writeTags(appContext, targetTrack.uri, targetTrack.formatLabel, payload)) {
+                                    is InFileTagWriter.WriteOutcome.Success ->
+                                        viewModel.publishTagWriteStatus("TAGS WRITTEN TO ${out.format} FILE")
+                                    is InFileTagWriter.WriteOutcome.RequiresSystemConsent -> {
+                                        pendingFileTagWrite = Triple(targetTrack.uri, targetTrack.formatLabel, payload)
+                                        writeTagConsentLauncher.launch(
+                                            IntentSenderRequest.Builder(out.intentSender).build()
+                                        )
+                                    }
+                                    is InFileTagWriter.WriteOutcome.UnsupportedOrFailed ->
+                                        viewModel.publishTagWriteStatus("FILE TAG WRITE FAILED // ${out.reason.uppercase()}")
+                                }
+                            }
+                        }
                         overlayState.dismissTagEditor()
                     },
                     onResetOriginal = {
@@ -1165,7 +1291,8 @@ private fun NeoTabContent(
     onAttachLrcForTrack: (AudioTrack) -> Unit,
     onRequestStorageOrRescan: () -> Unit,
     onImportFiles: () -> Unit,
-    onScanFolder: () -> Unit
+    onScanFolder: () -> Unit,
+    onDeleteTracks: (List<AudioTrack>) -> Unit
 ) {
     val nonDeckBottomPad = if (bottomClearanceForMiniBar) 74.dp else 0.dp
     AnimatedContent(
@@ -1244,6 +1371,7 @@ private fun NeoTabContent(
                 hasStoragePermission = uiState.hasStoragePermission,
                 statusBanner = uiState.statusBanner,
                 onDismissStatusBanner = viewModel::dismissStatusBanner,
+                onSearchFts = viewModel::searchLibraryFts,
                 onSelectTrack = { track ->
                     viewModel.selectAndPlayTrack(track)
                     onNavigateToTab(KuroTab.DECK)
@@ -1256,6 +1384,7 @@ private fun NeoTabContent(
                 onAddToQueue = viewModel::addToQueue,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onRemoveImportedTrack = viewModel::removeImportedTrack,
+                onDeleteTracks = onDeleteTracks,
                 onCreatePlaylist = viewModel::createPlaylist,
                 onDeletePlaylist = viewModel::deletePlaylist,
                 onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
@@ -1322,6 +1451,7 @@ private fun NeoTabContent(
                 onRemoveFromQueue = viewModel::removeFromQueue,
                 onEditTrackTags = onEditTrackTags,
                 onToggleShuffle = viewModel::toggleShuffle,
+                onReshuffleQueue = viewModel::reshuffleQueue,
                 onCycleRepeat = viewModel::cycleRepeatMode,
                 modifier = Modifier.padding(bottom = nonDeckBottomPad)
             )

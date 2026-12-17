@@ -140,4 +140,33 @@
     <string name="dialog_fetch_online">SYNC TIDAL / SPOTIFY / ITUNES</string>
     <string name="dialog_use_walkman_cover">USE WALKMAN COVER</string>
     <string name="dialog_default_cover_active">DEFAULT COVER ACTIVE</string>
+    <string name="dialog_delete">DELETE</string>
+
+    <!-- Queue & Shuffle v1.6.0 -->
+    <string name="cd_reshuffle">Reshuffle playback queue</string>
+    <string name="queue_reshuffle_btn">RESHUFFLE</string>
+
+    <!-- Vault Deletion & Actions v1.6.0 -->
+    <string name="vault_action_play_next">PLAY NEXT</string>
+    <string name="vault_action_add_queue">ADD TO QUEUE</string>
+    <string name="vault_action_add_playlist">ADD TO PLAYLIST</string>
+    <string name="vault_action_attach_lrc">ATTACH .LRC LYRICS</string>
+    <string name="vault_action_edit_tags">EDIT TAGS &amp; COVER</string>
+    <string name="vault_action_remove_import">REMOVE IMPORT</string>
+    <string name="vault_action_delete_device">DELETE FROM DEVICE</string>
+    <string name="vault_batch_del">DEL</string>
+    <string name="vault_delete_confirm_title">DELETE AUDIO FILE</string>
+    <string name="vault_delete_confirm_single">Permanently delete \"%1$s\" from device storage? This cannot be undone.</string>
+    <string name="vault_delete_confirm_multi">Permanently delete %1$d selected audio tracks from device storage? This cannot be undone.</string>
+    <string name="vault_delete_confirm_cue">Remove virtual CUE chapter \"%1$s\" from library?</string>
+    <string name="vault_empty_playlist_title">EMPTY PLAYLIST</string>
+    <string name="vault_empty_playlist_hint">Tap the menu icon (⋮) on any track to add it here.</string>
+    <string name="vault_permission_required_title">AUDIO PERMISSION REQUIRED</string>
+    <string name="vault_permission_required_hint">Tap GRANT STORAGE above to auto-load all music files from internal storage.</string>
+
+    <!-- DSP Curve, File Tags & Expanded Widget v1.6.0 -->
+    <string name="dsp_eq_curve_title">COMBINED RESPONSE CURVE</string>
+    <string name="dsp_eq_curve_hint">DRAG GRAPH TO SCULPT GAIN • GEQ + AUTOEQ</string>
+    <string name="tag_write_to_file">WRITE TO AUDIO FILE (MP3 / FLAC)</string>
+    <string name="widget_expanded_description">Walkman 4x2 expanded cover art, lyrics, shuffle &amp; repeat controller</string>
 </resources>

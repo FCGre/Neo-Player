@@ -133,6 +133,9 @@ interface WalkmanDao {
         if (entities.isNotEmpty()) upsertCachedTracks(entities)
     }
 
+    @Query("DELETE FROM cached_tracks WHERE id IN (:ids)")
+    suspend fun deleteCachedTracksByIds(ids: List<String>)
+
     @Query(
         "SELECT cached_tracks.* FROM cached_tracks " +
             "JOIN cached_tracks_fts ON cached_tracks.rowid = cached_tracks_fts.docid " +

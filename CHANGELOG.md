@@ -4,6 +4,32 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
+## [1.6.0] - 2026-12-17
+
+### Added
+- **In-File MP3 & FLAC Metadata Tag Writer (`InFileTagWriter`):**
+  - Added a **Write to Audio File (MP3 / FLAC)** toggle inside the Track Metadata & Cover Editor so edits to Title, Artist, Album, Album Artist, Genre, Year, Track Number, Composer, Comment, and Cover Art can be embedded directly into MP3 (`ID3v2.3` UTF-16LE + `APIC`) and FLAC (`VORBIS_COMMENT` + `PICTURE`) headers.
+  - Compliant with Android Scoped Storage using `MediaStore.createWriteRequest` (Android 11+) and `RecoverableSecurityException` consent sheets (Android 10) with zero broad storage permissions.
+- **Native Song Deletion (`TrackDeletionHelper` & `TrackDeletionCoordinator`):**
+  - Added **Delete from Device** in the Vault track menu and batch **DEL** in multi-select mode with a backdrop-blurred confirmation modal.
+  - Cleanly executes Scoped Storage deletion (`MediaStore.createDeleteRequest` / `RecoverableSecurityException` / SAF `DocumentFile`) and cascades removals across Room FTS4 cache, playlists, bookmarks, tag overrides, favorites, and the active playback queue.
+- **Interactive 20 Hz–20 kHz Combined EQ + AutoEQ Response Curve (`EqResponseCurveMath`):**
+  - Upgraded the DSP Core equalizer graph into an interactive logarithmic `20 Hz–20 kHz` response curve displaying both the active 10-band Graphic EQ and overlaid dashed 5-band Parametric AutoEQ compensation curve, with touch-drag sculpting and a live active-band HUD pill.
+- **Classic Silver Metallic Light Theme & WCAG Contrast Guard (`NeoThemeMode.CLASSIC_SILVER`):**
+  - Added a brushed titanium/aluminum **Silver Metallic** daytime theme alongside adaptive light/dark Android system bars (`SystemBarStyle`), plus WCAG 2.1 (`>= 4.5:1`) contrast enforcement in `DynamicPaletteExtractor` and `NeoPalettes` so extracted album cover colors always remain readable.
+- **4×2 Expanded Home Screen Widget (`WalkmanExpandedWidgetProvider`):**
+  - Added a resizable 4×2 Home Screen controller featuring large cover art, codec telemetry, live synced LRC lyric strip, **Shuffle**, **Previous**, **Play/Pause**, **Next**, **Repeat**, and **Favorite** controls.
+- **Adaptive Tablet & Foldable Two-Pane Layouts + Performance Infrastructure:**
+  - Added side-by-side two-pane List-Detail browsing in **Audio Vault** (Albums / Artists / Folders / Playlists) and a dual-column dashboard in **DSP Core** for `>= 840dp` screens.
+  - Wired Coil's image pipeline to share Walkman's **OkHttp 4** pool (`WalkmanHttpClient`), enabled **Room FTS4** hybrid search inside Audio Vault for large libraries, exported Room schema verification (`exportSchema = true`), bundled real **ART Baseline Profile** rules (`baseline-prof.txt`), and automated `.github/workflows/release-apk.yml` release-note extraction directly from `CHANGELOG.md`.
+
+### Changed
+- **Fixed True Persian Fonts & Refined English Typography Scale:**
+  - Replaced stub font binaries with verified full-glyph (`32/32` Persian letters + Arabic ligatures) TTF families (**Lalezar**, **Rubik**, and **Vazirmatn** Regular/Medium/Bold) so every Persian label, headline, and badge renders natively in Persian without fallback fonts, and fixed `labelMedium` cursive spacing (`0.sp`) when Persian locale is active.
+  - Balanced English typography font sizes across headlines, titles, track metadata, and compact badges for sharper visual hierarchy.
+- **Recency-Aware Multi-Attribute Balanced Shuffle (`WalkmanShuffleEngine`):**
+  - Upgraded the fixed non-repeating shuffle engine with a 14-track **recency cooldown**, multi-attribute windowed diversity scoring (spacing consecutive artists, albums, and source folders), and a one-tap **Reshuffle** button inside the active Queue screen.
+
 ## [1.5.0] - 2026-12-16
 
 ### Added

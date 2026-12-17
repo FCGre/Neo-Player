@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedTrackFtsEntity::class
     ],
     version = 2,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class WalkmanDatabase : RoomDatabase() {
     abstract fun walkmanDao(): WalkmanDao

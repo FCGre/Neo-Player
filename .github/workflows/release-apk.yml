@@ -7,14 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Semantic version tag (e.g. v1.5.0)'
+        description: 'Semantic version tag (e.g. v1.6.0)'
         required: true
-        default: 'v1.5.0'
+        default: 'v1.6.0'
         type: string
       release_name:
         description: 'Release title'
         required: false
-        default: 'Walkman v1.5.0'
+        default: 'Walkman v1.6.0'
         type: string
 
 permissions:
@@ -156,7 +156,7 @@ jobs:
         run: |
           APP_VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           if [ -z "$APP_VERSION" ]; then
-            APP_VERSION="1.5.0"
+            APP_VERSION="1.6.0"
           fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG_NAME="${INPUT_TAG:-v$APP_VERSION}"
@@ -202,6 +202,33 @@ jobs:
           V7A_SHA=$(awk 'NR==2 {print $1}' release-apks/SHA256SUMS.txt)
           echo "V8A_SHA=$V8A_SHA" >> "$GITHUB_ENV"
           echo "V7A_SHA=$V7A_SHA" >> "$GITHUB_ENV"
+
+          CHANGELOG_SECTION=$(awk -v ver="## [${APK_VERSION}]" '
+            index($0, ver) == 1 { capture=1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md || true)
+
+          {
+            echo "## 📦 Direct Downloads (Two Standalone \`.apk\` Files — v${APK_VERSION})"
+            echo ""
+            echo "Choose and install **one** standalone \`.apk\` matching your device architecture (not \`.apks\`):"
+            echo ""
+            echo "| Architecture | Standalone APK | Recommended For | SHA-256 |"
+            echo "| :--- | :--- | :--- | :--- |"
+            echo "| **arm64-v8a (V8A)** | \`Walkman-v${APK_VERSION}-arm64-v8a.apk\` | Modern 64-bit Android devices | \`${V8A_SHA}\` |"
+            echo "| **armeabi-v7a (V7A)** | \`Walkman-v${APK_VERSION}-armeabi-v7a.apk\` | Legacy 32-bit Android devices | \`${V7A_SHA}\` |"
+            echo ""
+            if [ -n "$CHANGELOG_SECTION" ]; then
+              echo "---"
+              echo ""
+              echo "## 🚀 What's New in v${APK_VERSION}"
+              printf '%s\n' "$CHANGELOG_SECTION"
+              echo ""
+            fi
+            echo "> Engineered by **FCGRE** — verify APK integrity with the attached \`SHA256SUMS.txt\`."
+          } > release-apks/RELEASE_NOTES.md
+
           ls -lh release-apks/
 
       - name: Publish GitHub Release with Separate V8A & V7A APKs
@@ -211,17 +238,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ env.RELEASE_TITLE }}
           generate_release_notes: true
-          body: |
-            ## 📦 Direct Downloads (Two Standalone `.apk` Files — v${{ env.APK_VERSION }})
-
-            Choose and install **one** standalone `.apk` matching your device architecture (not `.apks`):
-
-            | Architecture | Standalone APK | Recommended For | SHA-256 |
-            | :--- | :--- | :--- | :--- |
-            | **arm64-v8a (V8A)** | `Walkman-v${{ env.APK_VERSION }}-arm64-v8a.apk` | Modern 64-bit Android devices | `${{ env.V8A_SHA }}` |
-            | **armeabi-v7a (V7A)** | `Walkman-v${{ env.APK_VERSION }}-armeabi-v7a.apk` | Legacy 32-bit Android devices | `${{ env.V7A_SHA }}` |
-
-            > Engineered by **FCGRE** — verify APK integrity with the attached `SHA256SUMS.txt`.
+          body_path: release-apks/RELEASE_NOTES.md
           files: |
             release-apks/Walkman-v${{ env.APK_VERSION }}-arm64-v8a.apk
             release-apks/Walkman-v${{ env.APK_VERSION }}-armeabi-v7a.apk

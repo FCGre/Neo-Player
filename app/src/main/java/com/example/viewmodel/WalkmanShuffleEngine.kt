@@ -5,22 +5,27 @@ import java.util.Locale
 import kotlin.random.Random
 
 /**
- * Balanced non-repeating Shuffle Engine combining the **Fisher-Yates (Knuth) Shuffle**
- * with **Martin Fiedler's Stratified Artist-Spread Algorithm** (the famous Spotify Shuffle algorithm).
- *
- * Guarantees:
- * 1. Exact bijection (every track in the source queue appears **strictly once** — zero repeats).
- * 2. Produces a **single fixed deterministic order** for the entire shuffle session so Next/Previous
- *    and the Queue view stay 100% consistent without re-rolling tracks.
- * 3. Evenly distributes songs by the same artist/album across the timeline with natural random jitter
- *    so identical artists don't clump back-to-back.
- * 4. Pins the currently playing anchor track at index 0 so toggling Shuffle never interrupts playback.
+ * Multi-tier Balanced Non-Repeating Shuffle Engine combining:
+ * 1. **Fisher-Yates (Knuth) unbiased permutation** within each artist bucket.
+ * 2. **Martin Fiedler's Stratified Artist-Spread Algorithm** across `[0.0, 1.0)`.
+ * 3. **Recency Cooldown Bias**: tracks in [recentTrackIds] are shifted away from immediate
+ *    replay slots (`0.42..0.98`) so reshuffling avoids repeating recently heard songs right away.
+ * 4. **Multi-Attribute Windowed Diversity Optimization**: penalizes artist collisions within a
+ *    3-track lookback window, album collisions within 2 tracks, and adjacent identical folders,
+ *    performing strictly improving swaps without breaking exact 1-to-1 bijection or pinning of [anchorTrackId].
  */
 object WalkmanShuffleEngine {
+
+    private data class AttrKeys(
+        val artist: String,
+        val album: String,
+        val folder: String
+    )
 
     fun generateBalancedShuffle(
         tracks: List<AudioTrack>,
         anchorTrackId: String? = null,
+        recentTrackIds: Set<String> = emptySet(),
         random: Random = Random.Default
     ): List<AudioTrack> {
         if (tracks.size <= 1) return tracks
@@ -35,96 +40,192 @@ object WalkmanShuffleEngine {
             return if (anchor != null) listOf(anchor) + pool else pool
         }
 
-        // 1. Group tracks by normalized artist (or album fallback if artist is unknown)
+        // 1. Bucket by normalized artist
         val buckets = LinkedHashMap<String, MutableList<AudioTrack>>()
         for (track in pool) {
-            val key = normalizedArtistKey(track)
-            buckets.getOrPut(key) { mutableListOf() }.add(track)
+            buckets.getOrPut(normalizedArtistKey(track)) { mutableListOf() }.add(track)
         }
 
-        data class PlacedTrack(val position: Double, val artistKey: String, val track: AudioTrack)
+        data class PlacedTrack(
+            val position: Double,
+            val keys: AttrKeys,
+            val track: AudioTrack
+        )
 
+        val applyRecencyBias = pool.size >= 8 && recentTrackIds.isNotEmpty()
         val placed = ArrayList<PlacedTrack>(pool.size)
         for ((artistKey, group) in buckets) {
-            // 2. Unbiased Fisher-Yates (Knuth) shuffle inside each artist bucket
+            // 2. Unbiased Fisher-Yates inside bucket
             fisherYatesShuffle(group, random)
 
-            // 3. Fiedler stratified spread across [0.0, 1.0) with random phase offset & ±22% jitter
+            // 3. Fiedler stratified spread + random phase + recency cooldown shift
             val k = group.size
-            val phaseOffset = random.nextDouble() // shifts entire artist comb randomly
+            val phaseOffset = random.nextDouble()
             for (i in 0 until k) {
+                val track = group[i]
                 val base = (i.toDouble() + phaseOffset) / k.toDouble()
                 val jitter = (random.nextDouble() - 0.5) * (0.44 / k.toDouble())
                 var pos = base + jitter
                 if (pos < 0.0) pos += 1.0
                 if (pos >= 1.0) pos -= 1.0
-                placed.add(PlacedTrack(position = pos, artistKey = artistKey, track = group[i]))
+
+                // Gently nudge recently-heard songs away from the very front of the queue
+                if (applyRecencyBias && track.id in recentTrackIds && pos < 0.38) {
+                    pos = 0.42 + (pos * 1.35)
+                    if (pos >= 1.0) pos -= 0.05
+                }
+
+                placed.add(
+                    PlacedTrack(
+                        position = pos,
+                        keys = AttrKeys(
+                            artist = artistKey,
+                            album = normalizedAlbumKey(track),
+                            folder = track.folderName.trim().lowercase(Locale.US)
+                        ),
+                        track = track
+                    )
+                )
             }
         }
 
-        // 4. Sort by stratified timeline coordinate
+        // 4. Sort by timeline coordinate
         placed.sortBy { it.position }
 
-        // 5. Final anti-adjacency pass: break any accidental back-to-back same-artist neighbors
         val result = ArrayList<AudioTrack>(tracks.size)
-        val keys = ArrayList<String>(tracks.size)
+        val keys = ArrayList<AttrKeys>(tracks.size)
         if (anchor != null) {
             result.add(anchor)
-            keys.add(normalizedArtistKey(anchor))
+            keys.add(
+                AttrKeys(
+                    artist = normalizedArtistKey(anchor),
+                    album = normalizedAlbumKey(anchor),
+                    folder = anchor.folderName.trim().lowercase(Locale.US)
+                )
+            )
         }
         for (p in placed) {
             result.add(p.track)
-            keys.add(p.artistKey)
+            keys.add(p.keys)
         }
 
+        // 5. Windowed multi-attribute diversity pass (strictly reduces artist/album/folder clumping)
         val startIdx = if (anchor != null) 1 else 0
-        for (i in (startIdx + 1) until result.size) {
-            if (keys[i] == keys[i - 1]) {
-                val swapIdx = findBestNonAdjacentSwap(keys, i, startIdx)
-                if (swapIdx >= 0) {
-                    val tmpTrack = result[i]
-                    result[i] = result[swapIdx]
-                    result[swapIdx] = tmpTrack
+        val maxLookahead = minOf(keys.size, startIdx + 400)
+        for (i in (startIdx + 1) until keys.size) {
+            val currentPenalty = localCollisionPenalty(keys, i)
+            if (currentPenalty == 0) continue
 
-                    val tmpKey = keys[i]
-                    keys[i] = keys[swapIdx]
-                    keys[swapIdx] = tmpKey
-                }
+            val bestSwap = findBestImprovingSwap(
+                keys = keys,
+                conflictIdx = i,
+                minIdx = startIdx,
+                scanLimit = maxLookahead
+            )
+            if (bestSwap >= 0) {
+                val tmpTrack = result[i]
+                result[i] = result[bestSwap]
+                result[bestSwap] = tmpTrack
+
+                val tmpKeys = keys[i]
+                keys[i] = keys[bestSwap]
+                keys[bestSwap] = tmpKeys
             }
         }
 
         return result
     }
 
-    private fun findBestNonAdjacentSwap(keys: List<String>, conflictIdx: Int, minIdx: Int): Int {
-        val targetKey = keys[conflictIdx]
-        val prevKey = keys[conflictIdx - 1]
-        val nextKey = keys.getOrNull(conflictIdx + 1)
+    private fun findBestImprovingSwap(
+        keys: MutableList<AttrKeys>,
+        conflictIdx: Int,
+        minIdx: Int,
+        scanLimit: Int
+    ): Int {
+        val currentTotal = localCollisionPenalty(keys, conflictIdx)
+        var bestIdx = -1
+        var bestGain = 0
 
-        // Prefer swapping forward first, then backward (never touching anchor index < minIdx)
-        for (j in (conflictIdx + 2) until keys.size) {
-            if (canSwapCleanly(keys, conflictIdx, j, targetKey, prevKey, nextKey)) return j
+        // Check candidates forward first (spread across future timeline)
+        val upperBound = minOf(keys.size, conflictIdx + scanLimit)
+        for (j in (conflictIdx + 2) until upperBound) {
+            val gain = evaluateSwapGain(keys, conflictIdx, j, currentTotal)
+            if (gain > bestGain) {
+                bestGain = gain
+                bestIdx = j
+                if (gain >= currentTotal) return j // clean resolution found
+            }
         }
+        if (bestIdx >= 0) return bestIdx
+
+        // Fallback backward check (never touch anchor index < minIdx)
         for (j in (conflictIdx - 2) downTo minIdx) {
-            if (canSwapCleanly(keys, conflictIdx, j, targetKey, prevKey, nextKey)) return j
+            val gain = evaluateSwapGain(keys, conflictIdx, j, currentTotal)
+            if (gain > bestGain) {
+                bestGain = gain
+                bestIdx = j
+                if (gain >= currentTotal) return j
+            }
         }
-        return -1
+        return bestIdx
     }
 
-    private fun canSwapCleanly(
-        keys: List<String>,
+    private fun evaluateSwapGain(
+        keys: MutableList<AttrKeys>,
         i: Int,
         j: Int,
-        keyI: String,
-        prevI: String,
-        nextI: String?
-    ): Boolean {
-        val keyJ = keys[j]
-        if (keyJ == keyI || keyJ == prevI || keyJ == nextI) return false
-        val prevJ = keys.getOrNull(j - 1)
-        val nextJ = keys.getOrNull(j + 1)
-        if (keyI == prevJ || keyI == nextJ) return false
-        return true
+        beforeI: Int
+    ): Int {
+        val beforeJ = localCollisionPenalty(keys, j)
+        val ki = keys[i]
+        val kj = keys[j]
+        keys[i] = kj
+        keys[j] = ki
+        val afterI = localCollisionPenalty(keys, i)
+        val afterJ = localCollisionPenalty(keys, j)
+        keys[i] = ki
+        keys[j] = kj
+        return (beforeI + beforeJ) - (afterI + afterJ)
+    }
+
+    private fun localCollisionPenalty(keys: List<AttrKeys>, idx: Int): Int {
+        val k = keys[idx]
+        var penalty = 0
+        for (d in 1..3) {
+            val prev = keys.getOrNull(idx - d)
+            if (prev != null) {
+                if (prev.artist == k.artist) {
+                    penalty += when (d) {
+                        1 -> 12
+                        2 -> 4
+                        else -> 2
+                    }
+                }
+                if (d <= 2 && k.album.isNotEmpty() && prev.album == k.album) {
+                    penalty += if (d == 1) 6 else 2
+                }
+                if (d == 1 && k.folder.isNotEmpty() && prev.folder == k.folder) {
+                    penalty += 1
+                }
+            }
+            val next = keys.getOrNull(idx + d)
+            if (next != null) {
+                if (next.artist == k.artist) {
+                    penalty += when (d) {
+                        1 -> 12
+                        2 -> 4
+                        else -> 2
+                    }
+                }
+                if (d <= 2 && k.album.isNotEmpty() && next.album == k.album) {
+                    penalty += if (d == 1) 6 else 2
+                }
+                if (d == 1 && k.folder.isNotEmpty() && next.folder == k.folder) {
+                    penalty += 1
+                }
+            }
+        }
+        return penalty
     }
 
     private fun <T> fisherYatesShuffle(list: MutableList<T>, random: Random) {
@@ -143,10 +244,14 @@ object WalkmanShuffleEngine {
         if (artist.isNotBlank() && artist != "unknown artist" && artist != "<unknown>") {
             return artist
         }
-        val album = track.album.trim().lowercase(Locale.US)
-        if (album.isNotBlank() && album != "unknown album") {
-            return "alb:$album"
-        }
+        val album = normalizedAlbumKey(track)
+        if (album.isNotEmpty()) return "alb:$album"
         return "id:${track.id}"
+    }
+
+    private fun normalizedAlbumKey(track: AudioTrack): String {
+        val album = track.album.trim().lowercase(Locale.US)
+        if (album.isBlank() || album == "unknown album" || album == "<unknown>") return ""
+        return album
     }
 }

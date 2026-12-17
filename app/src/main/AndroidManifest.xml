@@ -68,6 +68,17 @@
                 android:resource="@xml/walkman_compact_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.WalkmanExpandedWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/walkman_expanded_widget_info" />
+        </receiver>
+
         <service
             android:name=".audio.WalkmanQuickTileService"
             android:exported="true"

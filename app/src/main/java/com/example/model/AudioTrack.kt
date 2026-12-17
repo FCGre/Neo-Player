@@ -105,7 +105,11 @@ enum class NeoThemeMode(val id: String, val label: String, val shortTag: String)
     KATANA_CYAN("katana_cyan", "KATANA CYAN", "KATANA"),
     CRT_PHOSPHOR("crt_phosphor", "CRT PHOSPHOR", "CRT"),
     AMOLED_VOID("amoled_void", "AMOLED BLACK", "AMOLED"),
+    CLASSIC_SILVER("classic_silver", "WALKMAN SILVER", "SILVER"),
     DYNAMIC_COVER("dynamic_cover", "COVER NEON", "AUTO");
+
+    val isLightTheme: Boolean
+        get() = this == CLASSIC_SILVER
 
     companion object {
         fun fromId(id: String?): NeoThemeMode = entries.firstOrNull { it.id == id } ?: REPLACED_EMBER

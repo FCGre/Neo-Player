@@ -47,6 +47,7 @@ import com.example.ui.theme.ExtractedNeonColors
 import com.example.audio.WalkmanQuickTileService
 import com.example.widget.NeoPlayerWidgetProvider
 import com.example.widget.WalkmanCompactWidgetProvider
+import com.example.widget.WalkmanExpandedWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -168,7 +169,29 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     private var pendingPlayOnConnect: Boolean = false
     private var pendingPlayTrackId: String? = null
     private var pendingSkipDelta: Int = 0
+    private val deletionCoordinator = TrackDeletionCoordinator(prefs, libraryRepository, queueWindow)
     private var unshuffledQueueTrackIds: List<String> = emptyList()
+    private val recentShuffleHistoryIds = ArrayDeque<String>(16)
+
+    private fun recordRecentShuffleTrack(trackId: String?) {
+        if (trackId.isNullOrBlank()) return
+        recentShuffleHistoryIds.remove(trackId)
+        recentShuffleHistoryIds.addLast(trackId)
+        while (recentShuffleHistoryIds.size > 14) {
+            recentShuffleHistoryIds.removeFirst()
+        }
+    }
+
+    private fun currentRecentShuffleCooldownSet(): Set<String> {
+        val recent = LinkedHashSet<String>(recentShuffleHistoryIds)
+        _uiState.value.playStats.values
+            .asSequence()
+            .filter { it.lastPlayedEpochMs > 0L }
+            .sortedByDescending { it.lastPlayedEpochMs }
+            .take(8)
+            .forEach { recent.add(it.trackId) }
+        return recent
+    }
     private val idleDecayFft = RealTimeFft()
     private var lastPersistedPositionMs: Long = 0L
     private var lastPositionSaveMs: Long = 0L
@@ -559,7 +582,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     _playbackPositionMs.value = pos
                     unshuffledQueueTrackIds = patched.map { tr -> tr.id }
                     val initialQueue = if (savedShuffle) {
-                        WalkmanShuffleEngine.generateBalancedShuffle(patched, anchorTrackId = active?.id)
+                        WalkmanShuffleEngine.generateBalancedShuffle(
+                            tracks = patched,
+                            anchorTrackId = active?.id,
+                            recentTrackIds = currentRecentShuffleCooldownSet()
+                        )
                     } else {
                         patched
                     }
@@ -680,6 +707,20 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun resolveActiveWidgetLyricLine(
+        lyrics: List<LyricLine> = _uiState.value.activeLyrics,
+        positionMs: Long = _playbackPositionMs.value,
+        offsetMs: Long = _uiState.value.lyricsOffsetMs
+    ): String {
+        if (lyrics.isEmpty()) return ""
+        val idx = LrcLyricsParser.findActiveLineIndex(lyrics, positionMs + offsetMs)
+        return if (idx in lyrics.indices) {
+            lyrics[idx].text.trim()
+        } else {
+            lyrics.firstOrNull()?.text?.trim().orEmpty()
+        }
+    }
+
     private fun syncAllWidgetsAndTile(
         context: android.content.Context,
         track: AudioTrack?,
@@ -688,10 +729,16 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val title = track?.title ?: "WALKMAN"
         val artist = track?.artist ?: "TAP DECK TO LOAD"
         val spec = track?.techSpecSummary ?: "FLOAT32 DSP"
+        val state = _uiState.value
+        val activeLyric = if (track?.id == state.currentTrackId) {
+            resolveActiveWidgetLyricLine(state.activeLyrics, _playbackPositionMs.value, state.lyricsOffsetMs)
+        } else ""
         AudioEngineBus.lastWidgetTrackId = track?.id
         AudioEngineBus.lastWidgetTitle = title
         AudioEngineBus.lastWidgetArtist = artist
         AudioEngineBus.lastWidgetIsPlaying = isPlaying
+        AudioEngineBus.lastWidgetLyricLine = activeLyric
+        AudioEngineBus.lastWidgetRepeatMode = state.repeatMode
         NeoPlayerWidgetProvider.updateAllWidgets(
             context = context,
             title = title,
@@ -706,6 +753,18 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             artworkUri = track?.artworkUri,
             isPlaying = isPlaying,
             isFavorite = track?.isFavorite == true
+        )
+        WalkmanExpandedWidgetProvider.updateAllWidgets(
+            context = context,
+            title = title,
+            artist = artist,
+            spec = spec,
+            lyricLine = activeLyric,
+            artworkUri = track?.artworkUri,
+            isPlaying = isPlaying,
+            isFavorite = track?.isFavorite == true,
+            shuffleEnabled = state.shuffleEnabled,
+            repeatMode = state.repeatMode
         )
         WalkmanQuickTileService.requestTileUpdate(context)
     }
@@ -1076,7 +1135,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val resolvedQueue = when {
                 validExistingQueue.isEmpty() -> {
                     if (stateNow.shuffleEnabled) {
-                        WalkmanShuffleEngine.generateBalancedShuffle(merged, anchorTrackId = activeTrack?.id)
+                        WalkmanShuffleEngine.generateBalancedShuffle(
+                            tracks = merged,
+                            anchorTrackId = activeTrack?.id,
+                            recentTrackIds = currentRecentShuffleCooldownSet()
+                        )
                     } else {
                         merged
                     }
@@ -1319,6 +1382,9 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     isFetchingOnlineLyrics = false
                 )
             }
+            if (_uiState.value.currentTrackId == track.id) {
+                syncAllWidgetsAndTile(getApplication(), _uiState.value.currentTrack ?: track, _uiState.value.isPlaying)
+            }
         }
     }
 
@@ -1390,6 +1456,31 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                                 lastPersistedPositionMs = pos
                                 prefs.saveLastPositionMs(pos)
                             }
+
+                            // 4. Expanded 4x2 Home Widget active lyric line sync (only pushes on line change)
+                            if (stateSnap.activeLyrics.isNotEmpty()) {
+                                val nextLyric = resolveActiveWidgetLyricLine(
+                                    lyrics = stateSnap.activeLyrics,
+                                    positionMs = pos,
+                                    offsetMs = stateSnap.lyricsOffsetMs
+                                )
+                                if (nextLyric != AudioEngineBus.lastWidgetLyricLine) {
+                                    AudioEngineBus.lastWidgetLyricLine = nextLyric
+                                    val tr = stateSnap.currentTrack
+                                    WalkmanExpandedWidgetProvider.updateAllWidgets(
+                                        context = getApplication(),
+                                        title = tr?.title ?: "WALKMAN",
+                                        artist = tr?.artist ?: "TAP DECK TO LOAD",
+                                        spec = tr?.techSpecSummary ?: "FLOAT32 DSP",
+                                        lyricLine = nextLyric,
+                                        artworkUri = tr?.artworkUri,
+                                        isPlaying = true,
+                                        isFavorite = tr?.isFavorite == true,
+                                        shuffleEnabled = stateSnap.shuffleEnabled,
+                                        repeatMode = stateSnap.repeatMode
+                                    )
+                                }
+                            }
                         }
                         delay(110L)
                     }
@@ -1435,7 +1526,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         if (subset.isEmpty()) return
         unshuffledQueueTrackIds = subset.map { it.id }
         val activeList = if (_uiState.value.shuffleEnabled) {
-            WalkmanShuffleEngine.generateBalancedShuffle(subset, anchorTrackId = startTrack.id)
+            WalkmanShuffleEngine.generateBalancedShuffle(
+                tracks = subset,
+                anchorTrackId = startTrack.id,
+                recentTrackIds = currentRecentShuffleCooldownSet()
+            )
         } else {
             subset
         }
@@ -1495,6 +1590,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             trackId = track.id,
             forceResync = forceResync
         )
+        recordRecentShuffleTrack(track.id)
     }
 
     // --- Queue Management (Play Next, Append, Reorder, Remove) ---
@@ -2190,9 +2286,15 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         applyBalancedShuffleState(enabled = !_uiState.value.shuffleEnabled, persistToPrefs = true)
     }
 
+    fun reshuffleQueue() {
+        WalkmanSfxEngine.switchClick()
+        applyBalancedShuffleState(enabled = true, persistToPrefs = true)
+    }
+
     /**
      * Applies Walkman's fixed, non-repeating balanced shuffle (Fisher-Yates + Martin Fiedler
-     * artist-spread) to the active queue while keeping Media3's native random shuffle OFF.
+     * artist-spread + recency cooldown + multi-attribute diversity pass) to the active queue while
+     * keeping Media3's native random shuffle OFF.
      * Turning shuffle OFF restores the exact original linear queue order seamlessly.
      */
     private fun applyBalancedShuffleState(enabled: Boolean, persistToPrefs: Boolean) {
@@ -2212,7 +2314,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
             WalkmanShuffleEngine.generateBalancedShuffle(
                 tracks = baseQueue,
-                anchorTrackId = activeId
+                anchorTrackId = activeId,
+                recentTrackIds = currentRecentShuffleCooldownSet()
             )
         } else {
             val linearIds = unshuffledQueueTrackIds.ifEmpty { state.tracks.map { it.id } }
@@ -2246,6 +2349,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
 
         AudioEngineBus.notifyServiceSettingsChanged()
+        syncAllWidgetsAndTile(getApplication(), _uiState.value.currentTrack, _uiState.value.isPlaying)
         if (persistToPrefs) {
             viewModelScope.launch { prefs.saveShuffleEnabled(enabled) }
         }
@@ -2261,6 +2365,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
         _uiState.update { it.copy(repeatMode = next) }
         activeControllerOrNull()?.repeatMode = next
+        syncAllWidgetsAndTile(getApplication(), _uiState.value.currentTrack, _uiState.value.isPlaying)
         viewModelScope.launch { prefs.saveRepeatMode(next) }
     }
 
@@ -2386,32 +2491,63 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun removeImportedTrack(track: AudioTrack) {
-        viewModelScope.launch {
-            prefs.removeImportedUri(track.uri)
-            val remaining = _uiState.value.tracks.filterNot { it.id == track.id }
-            val remainingQueueIds = _uiState.value.queueTrackIds.filterNot { it == track.id }
-                .ifEmpty { remaining.map { t -> t.id } }
-            val resolvedQueue = resolveQueueTracks(remaining, remainingQueueIds)
-            val nextId = if (_uiState.value.currentTrackId == track.id) {
-                remaining.firstOrNull()?.id
-            } else {
-                _uiState.value.currentTrackId
+        finalizeDeletedTracks(listOf(track), failedCount = 0)
+    }
+
+    fun finalizeDeletedTracks(deletedTracks: List<AudioTrack>, failedCount: Int = 0) {
+        if (deletedTracks.isEmpty()) {
+            if (failedCount > 0) {
+                _uiState.update { it.copy(statusBanner = "DELETE FAILED ($failedCount FILE(S))") }
             }
+            return
+        }
+        viewModelScope.launch {
+            val stateBefore = _uiState.value
+            val deletedIds = deletedTracks.mapTo(HashSet(deletedTracks.size)) { it.id }
+            val activeDeleted = stateBefore.currentTrackId in deletedIds
+            val ctrl = activeControllerOrNull()
+            val wasPlaying = ctrl?.isPlaying == true || stateBefore.isPlaying
+
+            unshuffledQueueTrackIds = unshuffledQueueTrackIds.filterNot { it in deletedIds }
+            val result = deletionCoordinator.purgeDeletedTracks(stateBefore, deletedTracks)
+            val resolvedQueue = resolveQueueTracks(result.remainingTracks, result.remainingQueueIds)
+            val nextTrack = result.remainingTracks.firstOrNull { it.id == result.nextCurrentTrackId }
+
             _uiState.update {
                 it.copy(
-                    tracks = remaining,
-                    queueTrackIds = remainingQueueIds,
+                    tracks = result.remainingTracks,
+                    queueTrackIds = result.remainingQueueIds,
                     queueTracks = resolvedQueue,
-                    currentTrackId = nextId,
-                    currentTrack = remaining.firstOrNull { t -> t.id == nextId },
-                    statusBanner = "REMOVED ${track.title.uppercase()}"
+                    playlists = result.remainingPlaylists,
+                    bookmarks = result.remainingBookmarks,
+                    tagOverrides = result.remainingTagOverrides,
+                    currentTrackId = result.nextCurrentTrackId,
+                    currentTrack = nextTrack,
+                    durationMs = nextTrack?.durationMs ?: 0L,
+                    isPlaying = if (resolvedQueue.isEmpty()) false else it.isPlaying,
+                    statusBanner = if (deletedTracks.size == 1) {
+                        "DELETED // ${deletedTracks.first().title.uppercase()}"
+                    } else {
+                        "DELETED ${deletedTracks.size} TRACKS"
+                    }
                 )
             }
-            if (resolvedQueue.isNotEmpty()) {
-                queueWindow.syncWindow(mediaController, resolvedQueue, nextId, autoPlay = false)
-            } else {
-                queueWindow.clear(mediaController)
+
+            deletionCoordinator.syncControllerAfterDeletion(
+                controller = ctrl,
+                resolvedQueue = resolvedQueue,
+                nextTrackId = result.nextCurrentTrackId,
+                wasPlaying = wasPlaying,
+                activeTrackDeleted = activeDeleted
+            )
+            if (activeDeleted && nextTrack != null) {
+                refreshActiveTrackAssets(nextTrack)
             }
+            syncAllWidgetsAndTile(
+                context = getApplication(),
+                track = nextTrack,
+                isPlaying = wasPlaying && nextTrack != null
+            )
         }
     }
 
@@ -2883,6 +3019,10 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 withContext(Dispatchers.IO) { libraryRepository.patchCachedTrack(finalTrack) }
             }
         }
+    }
+
+    fun publishTagWriteStatus(message: String) {
+        _uiState.update { it.copy(statusBanner = message) }
     }
 
     fun applyBatchTagOverride(
