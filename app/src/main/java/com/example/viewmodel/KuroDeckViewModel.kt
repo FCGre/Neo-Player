@@ -49,6 +49,7 @@ import com.example.widget.NeoPlayerWidgetProvider
 import com.example.widget.WalkmanCompactWidgetProvider
 import com.example.widget.WalkmanExpandedWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -312,27 +313,37 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private val startupExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        com.example.util.WalkmanDiagnostics.log(
+            "VM_COROUTINE",
+            "Recovered async error: ${throwable.javaClass.simpleName}: ${throwable.message}"
+        )
+        _uiState.update { it.copy(isScanning = false) }
+    }
+
     init {
-        WalkmanSfxEngine.init(application)
-        deviceProfiler.start()
-        com.example.audio.DolbySpatialManager(application)
-            .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+        runCatching { WalkmanSfxEngine.init(application) }
+        runCatching { deviceProfiler.start() }
+        runCatching {
+            com.example.audio.DolbySpatialManager(application)
+                .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+        }
         observeOutputDeviceChanges()
         observeExternalServiceEvents()
-        connectMediaSession()
+        runCatching { connectMediaSession() }
         bootstrapLibraryAndPreferences()
         startEventDrivenPositionLoop()
     }
 
     private fun observeExternalServiceEvents() {
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             AudioEngineBus.notificationShuffleToggleEvents.collect {
                 applyBalancedShuffleState(enabled = AudioEngineBus.shuffleEnabled, persistToPrefs = false)
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             AudioEngineBus.widgetFavoriteToggleEvents.collect { trackId ->
-                val savedFavs = prefs.favoriteIdsFlow.first()
+                val savedFavs = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
                 _uiState.update { state ->
                     val updatedTracks = state.tracks.map { t ->
                         if (t.id == trackId) t.copy(isFavorite = t.id in savedFavs) else t
@@ -349,11 +360,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun observeOutputDeviceChanges() {
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             deviceProfiler.routeSnapshot.collect { snap ->
                 _uiState.update { it.copy(activeOutputRoute = snap.route) }
-                com.example.audio.DolbySpatialManager(getApplication())
-                    .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+                runCatching {
+                    com.example.audio.DolbySpatialManager(getApplication())
+                        .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+                }
                 val banner = dspManager.handleOutputRouteChange(snap.route, snap.matchedAutoEqId)
                 if (banner != null) {
                     _uiState.update { it.copy(statusBanner = banner) }
@@ -469,7 +482,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun bootstrapLibraryAndPreferences() {
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             val context = getApplication<Application>()
 
             withContext(Dispatchers.IO) {
@@ -480,25 +493,25 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             withContext(Dispatchers.IO) {
-                libraryRepository.migrateFromDataStoreIfNeeded()
+                runCatching { libraryRepository.migrateFromDataStoreIfNeeded() }
             }
 
-            val savedDsp = prefs.dspConfigFlow.first()
-            val savedTheme = prefs.themeModeFlow.first()
-            val savedAppSettings = prefs.appSettingsFlow.first()
-            val savedPerfMode = prefs.performanceModeFlow.first()
-            val savedShuffle = prefs.shuffleEnabledFlow.first()
-            val savedRepeat = prefs.repeatModeFlow.first()
-            val savedCustomPresets = prefs.customEqPresetsFlow.first()
-            val savedExcludedFolders = prefs.excludedFoldersFlow.first()
-            val savedMinDurationSec = prefs.minTrackDurationSecFlow.first()
+            val savedDsp = runCatching { prefs.dspConfigFlow.first() }.getOrDefault(DspConfig())
+            val savedTheme = runCatching { prefs.themeModeFlow.first() }.getOrDefault(NeoThemeMode.REPLACED_EMBER)
+            val savedAppSettings = runCatching { prefs.appSettingsFlow.first() }.getOrDefault(com.example.data.AppSettings())
+            val savedPerfMode = runCatching { prefs.performanceModeFlow.first() }.getOrDefault(com.example.util.PerformanceMode.AUTO)
+            val savedShuffle = runCatching { prefs.shuffleEnabledFlow.first() }.getOrDefault(false)
+            val savedRepeat = runCatching { prefs.repeatModeFlow.first() }.getOrDefault(Player.REPEAT_MODE_ALL)
+            val savedCustomPresets = runCatching { prefs.customEqPresetsFlow.first() }.getOrDefault(emptyList())
+            val savedExcludedFolders = runCatching { prefs.excludedFoldersFlow.first() }.getOrDefault(emptySet())
+            val savedMinDurationSec = runCatching { prefs.minTrackDurationSecFlow.first() }.getOrDefault(0)
             val savedPlaylists = withContext(Dispatchers.IO) { libraryRepository.getAllPlaylists() }
             val savedBookmarks = withContext(Dispatchers.IO) { libraryRepository.getAllBookmarks() }
             val savedPlayStats = withContext(Dispatchers.IO) { libraryRepository.getAllPlayStats() }
             val savedTagOverrides = withContext(Dispatchers.IO) { libraryRepository.getAllTagOverrides() }
             val activeRoute = deviceProfiler.currentRoute.value
             val effectiveDsp = if (savedDsp.autoDeviceProfiles) {
-                prefs.loadDeviceProfile(activeRoute, savedDsp) ?: savedDsp
+                runCatching { prefs.loadDeviceProfile(activeRoute, savedDsp) }.getOrNull() ?: savedDsp
             } else {
                 savedDsp
             }
@@ -548,17 +561,17 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            // Cold-start fast path: hydrate Deck & Vault instantly from binary disk index (<40ms)
+            // Cold-start fast path: hydrate Deck & Vault instantly from SQLite/binary cache (<40ms)
             // so the user sees their last scanned library and can press Play immediately,
             // followed by a silent background auto-rescan for newly added/removed audio files.
             var loadedFromCache = false
             val cachedTracks = withContext(Dispatchers.IO) {
-                libraryRepository.loadCachedTracks(context)
+                runCatching { libraryRepository.loadCachedTracks(context) }.getOrDefault(emptyList())
             }
             if (cachedTracks.isNotEmpty() && _uiState.value.tracks.isEmpty()) {
-                val savedFavs = prefs.favoriteIdsFlow.first()
-                val lastId = prefs.lastTrackIdFlow.first()
-                val lastPos = prefs.lastPositionMsFlow.first()
+                val savedFavs = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
+                val lastId = runCatching { prefs.lastTrackIdFlow.first() }.getOrNull()
+                val lastPos = runCatching { prefs.lastPositionMsFlow.first() }.getOrDefault(0L)
                 val minDurMs = savedMinDurationSec * 1000L
                 val cachedFolders = cachedTracks.map { it.folderName }.filter { it.isNotBlank() }.distinct().sorted()
                 val filteredCache = cachedTracks.filter { t ->
@@ -609,7 +622,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                             replayGainDb = active.replayGainDb
                         )
                         refreshActiveTrackAssets(active)
-                        syncAllWidgetsAndTile(context, active, _uiState.value.isPlaying)
+                        runCatching { syncAllWidgetsAndTile(context, active, _uiState.value.isPlaying) }
                     }
                     val ctrl = activeControllerOrNull()
                     if (ctrl != null && ctrl.mediaItemCount == 0) {
@@ -1023,7 +1036,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
      */
     fun refreshDeviceLibrary(silentBackground: Boolean = false) {
         losslessInspectJob?.cancel()
-        viewModelScope.launch {
+        viewModelScope.launch(startupExceptionHandler) {
             val context = getApplication<Application>()
             val hasPerm = checkAudioPermission(context)
             val previousTrackIds = _uiState.value.tracks.mapTo(HashSet()) { it.id }
@@ -1040,23 +1053,25 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { it.copy(hasStoragePermission = hasPerm) }
             }
 
-            val savedFavorites = prefs.favoriteIdsFlow.first()
-            val savedUriStrings = prefs.importedUrisFlow.first()
-            val lastSavedTrackId = prefs.lastTrackIdFlow.first()
-            val lastSavedPositionMs = prefs.lastPositionMsFlow.first()
+            val savedFavorites = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
+            val savedUriStrings = runCatching { prefs.importedUrisFlow.first() }.getOrDefault(emptySet())
+            val lastSavedTrackId = runCatching { prefs.lastTrackIdFlow.first() }.getOrNull()
+            val lastSavedPositionMs = runCatching { prefs.lastPositionMsFlow.first() }.getOrDefault(0L)
             val excludedFolders = _uiState.value.excludedFolders
             val minDurationMs = (_uiState.value.minTrackDurationSec.takeIf { it > 0 }
                 ?: if (_uiState.value.hideShortClips) 30 else 0) * 1000L
 
             val fastScan = if (hasPerm) {
-                MediaStoreAudioLoader.loadDeviceAudioFast(context)
+                runCatching { MediaStoreAudioLoader.loadDeviceAudioFast(context) }
+                    .getOrDefault(com.example.data.DeviceLibraryScanResult(emptyList(), emptyList()))
             } else {
                 com.example.data.DeviceLibraryScanResult(emptyList(), emptyList())
             }
 
             val importedUris = savedUriStrings.mapNotNull { runCatching { it.toUri() }.getOrNull() }
             val importedTracks = if (importedUris.isNotEmpty()) {
-                LocalLibraryScanner.importAudioUris(context, importedUris)
+                runCatching { LocalLibraryScanner.importAudioUris(context, importedUris) }
+                    .getOrDefault(emptyList())
             } else {
                 emptyList()
             }

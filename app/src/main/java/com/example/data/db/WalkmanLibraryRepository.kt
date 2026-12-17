@@ -72,54 +72,73 @@ class WalkmanLibraryRepository(
         }
     }
 
-    suspend fun getAllPlaylists(): List<UserPlaylist> = dao.getAllPlaylists().map { it.toDomain() }
+    suspend fun getAllPlaylists(): List<UserPlaylist> =
+        runCatching { dao.getAllPlaylists().map { it.toDomain() } }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "getAllPlaylists failed: ${it.message}") }
+            .getOrDefault(emptyList())
 
     suspend fun saveAllPlaylists(playlists: List<UserPlaylist>) {
-        dao.replaceAllPlaylists(playlists.map(UserPlaylistEntity::fromDomain))
+        runCatching { dao.replaceAllPlaylists(playlists.map(UserPlaylistEntity::fromDomain)) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "saveAllPlaylists failed: ${it.message}") }
     }
 
     suspend fun upsertPlaylist(playlist: UserPlaylist) {
-        dao.upsertPlaylist(UserPlaylistEntity.fromDomain(playlist))
+        runCatching { dao.upsertPlaylist(UserPlaylistEntity.fromDomain(playlist)) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "upsertPlaylist failed: ${it.message}") }
     }
 
     suspend fun deletePlaylist(playlistId: String) {
-        dao.deletePlaylist(playlistId)
+        runCatching { dao.deletePlaylist(playlistId) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "deletePlaylist failed: ${it.message}") }
     }
 
-    suspend fun getAllBookmarks(): List<TrackBookmark> = dao.getAllBookmarks().map { it.toDomain() }
+    suspend fun getAllBookmarks(): List<TrackBookmark> =
+        runCatching { dao.getAllBookmarks().map { it.toDomain() } }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "getAllBookmarks failed: ${it.message}") }
+            .getOrDefault(emptyList())
 
     suspend fun saveAllBookmarks(bookmarks: List<TrackBookmark>) {
-        dao.replaceAllBookmarks(bookmarks.map(TrackBookmarkEntity::fromDomain))
+        runCatching { dao.replaceAllBookmarks(bookmarks.map(TrackBookmarkEntity::fromDomain)) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "saveAllBookmarks failed: ${it.message}") }
     }
 
     suspend fun upsertBookmark(bookmark: TrackBookmark) {
-        dao.upsertBookmark(TrackBookmarkEntity.fromDomain(bookmark))
+        runCatching { dao.upsertBookmark(TrackBookmarkEntity.fromDomain(bookmark)) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "upsertBookmark failed: ${it.message}") }
     }
 
     suspend fun deleteBookmark(bookmarkId: String) {
-        dao.deleteBookmark(bookmarkId)
+        runCatching { dao.deleteBookmark(bookmarkId) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "deleteBookmark failed: ${it.message}") }
     }
 
     suspend fun getAllTagOverrides(): Map<String, TrackTagOverride> =
-        dao.getAllTagOverrides().associate { it.trackId to it.toDomain() }
+        runCatching { dao.getAllTagOverrides().associate { it.trackId to it.toDomain() } }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "getAllTagOverrides failed: ${it.message}") }
+            .getOrDefault(emptyMap())
 
     suspend fun saveTagOverride(override: TrackTagOverride) {
-        dao.upsertTagOverride(TrackTagOverrideEntity.fromDomain(override))
+        runCatching { dao.upsertTagOverride(TrackTagOverrideEntity.fromDomain(override)) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "saveTagOverride failed: ${it.message}") }
     }
 
     suspend fun clearTagOverride(trackId: String) {
-        dao.deleteTagOverride(trackId)
+        runCatching { dao.deleteTagOverride(trackId) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "clearTagOverride failed: ${it.message}") }
     }
 
     suspend fun getAllPlayStats(): Map<String, TrackPlayStat> =
-        dao.getAllPlayStats().associate { it.trackId to it.toDomain() }
+        runCatching { dao.getAllPlayStats().associate { it.trackId to it.toDomain() } }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "getAllPlayStats failed: ${it.message}") }
+            .getOrDefault(emptyMap())
 
     suspend fun recordTrackPlayStat(
         trackId: String,
         incrementPlay: Boolean,
         addListenedMs: Long
     ): TrackPlayStat {
-        val prev = dao.getPlayStat(trackId)?.toDomain() ?: TrackPlayStat(trackId = trackId)
+        val prev = runCatching { dao.getPlayStat(trackId)?.toDomain() }.getOrNull()
+            ?: TrackPlayStat(trackId = trackId)
         val updated = prev.copy(
             playCount = prev.playCount + if (incrementPlay) 1 else 0,
             totalListenedMs = prev.totalListenedMs + addListenedMs.coerceAtLeast(0L),
@@ -129,25 +148,32 @@ class WalkmanLibraryRepository(
                 prev.lastPlayedEpochMs
             }
         )
-        dao.upsertPlayStat(TrackPlayStatEntity.fromDomain(updated))
+        runCatching { dao.upsertPlayStat(TrackPlayStatEntity.fromDomain(updated)) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "recordTrackPlayStat failed: ${it.message}") }
         return updated
     }
 
-    suspend fun getCachedLyrics(trackId: String): CachedLyricsEntity? = dao.getCachedLyrics(trackId)
+    suspend fun getCachedLyrics(trackId: String): CachedLyricsEntity? =
+        runCatching { dao.getCachedLyrics(trackId) }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "getCachedLyrics failed: ${it.message}") }
+            .getOrNull()
 
     suspend fun saveCachedLyrics(trackId: String, rawLrc: String, sourceLabel: String) {
-        dao.upsertCachedLyrics(
-            CachedLyricsEntity(
-                trackId = trackId,
-                rawLrc = rawLrc,
-                sourceLabel = sourceLabel,
-                fetchedAtEpochMs = System.currentTimeMillis()
+        runCatching {
+            dao.upsertCachedLyrics(
+                CachedLyricsEntity(
+                    trackId = trackId,
+                    rawLrc = rawLrc,
+                    sourceLabel = sourceLabel,
+                    fetchedAtEpochMs = System.currentTimeMillis()
+                )
             )
-        )
+        }.onFailure { WalkmanDiagnostics.log("ROOM", "saveCachedLyrics failed: ${it.message}") }
     }
 
     suspend fun clearCachedLyrics() {
-        dao.clearCachedLyrics()
+        runCatching { dao.clearCachedLyrics() }
+            .onFailure { WalkmanDiagnostics.log("ROOM", "clearCachedLyrics failed: ${it.message}") }
     }
 
     suspend fun loadCachedTracks(context: Context): List<AudioTrack> {
@@ -214,8 +240,10 @@ class WalkmanLibraryRepository(
     }
 
     suspend fun restoreFromBackup(payload: WalkmanBackupPayload) {
-        dao.replaceAllPlaylists(payload.playlists.map(UserPlaylistEntity::fromDomain))
-        dao.replaceAllBookmarks(payload.bookmarks.map(TrackBookmarkEntity::fromDomain))
-        dao.replaceAllTagOverrides(payload.tagOverrides.values.map(TrackTagOverrideEntity::fromDomain))
+        runCatching {
+            dao.replaceAllPlaylists(payload.playlists.map(UserPlaylistEntity::fromDomain))
+            dao.replaceAllBookmarks(payload.bookmarks.map(TrackBookmarkEntity::fromDomain))
+            dao.replaceAllTagOverrides(payload.tagOverrides.values.map(TrackTagOverrideEntity::fromDomain))
+        }.onFailure { WalkmanDiagnostics.log("ROOM", "restoreFromBackup failed: ${it.message}") }
     }
 }

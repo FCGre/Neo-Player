@@ -1,12 +1,9 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -74,29 +71,12 @@ val LalezarFontFamily = FontFamily(
     Font(R.font.lalezar, FontWeight.Bold)
 )
 
-// Rubik — Geometric Persian/Latin hybrid with full Arabic/Persian glyph coverage & API 26+ weight axis
-@OptIn(ExperimentalTextApi::class)
-val RubikFontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    FontFamily(
-        Font(
-            R.font.rubik,
-            FontWeight.Normal,
-            variationSettings = FontVariation.Settings(FontVariation.weight(400))
-        ),
-        Font(
-            R.font.rubik,
-            FontWeight.Medium,
-            variationSettings = FontVariation.Settings(FontVariation.weight(500))
-        ),
-        Font(
-            R.font.rubik,
-            FontWeight.Bold,
-            variationSettings = FontVariation.Settings(FontVariation.weight(700))
-        )
-    )
-} else {
-    VazirmatnFontFamily
-}
+// Rubik — Geometric Persian/Latin hybrid with full Arabic/Persian glyph coverage
+val RubikFontFamily = FontFamily(
+    Font(R.font.rubik, FontWeight.Normal),
+    Font(R.font.rubik, FontWeight.Medium),
+    Font(R.font.rubik, FontWeight.Bold)
+)
 
 val KuroDeckTypography = Typography(
     // Main headers -> Oxanium

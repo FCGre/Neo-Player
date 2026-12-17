@@ -7,6 +7,8 @@
 -keep class com.example.audio.WalkmanQuickTileService { *; }
 -keep class com.example.widget.NeoPlayerWidgetProvider { *; }
 -keep class com.example.widget.WalkmanCompactWidgetProvider { *; }
+-keep class com.example.widget.WalkmanExpandedWidgetProvider { *; }
+-keep class com.example.data.db.** { *; }
 -keep class com.example.model.** { *; }
 
 # Keep Media3 ExoPlayer & MediaSession reflective entry points cleanly while allowing R8 to strip unused media3 code
