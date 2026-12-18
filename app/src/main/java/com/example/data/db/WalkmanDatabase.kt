@@ -106,6 +106,18 @@ abstract class WalkmanDatabase : RoomDatabase() {
                 )
                 """.trimIndent()
             )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_cached_tracks_fts_BEFORE_UPDATE BEFORE UPDATE ON `cached_tracks` BEGIN DELETE FROM `cached_tracks_fts` WHERE `docid`=OLD.`rowid`; END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_cached_tracks_fts_BEFORE_DELETE BEFORE DELETE ON `cached_tracks` BEGIN DELETE FROM `cached_tracks_fts` WHERE `docid`=OLD.`rowid`; END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_cached_tracks_fts_AFTER_UPDATE AFTER UPDATE ON `cached_tracks` BEGIN INSERT INTO `cached_tracks_fts`(`docid`, `title`, `artist`, `album`, `genre`, `folderName`) VALUES (NEW.`rowid`, NEW.`title`, NEW.`artist`, NEW.`album`, NEW.`genre`, NEW.`folderName`); END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_cached_tracks_fts_AFTER_INSERT AFTER INSERT ON `cached_tracks` BEGIN INSERT INTO `cached_tracks_fts`(`docid`, `title`, `artist`, `album`, `genre`, `folderName`) VALUES (NEW.`rowid`, NEW.`title`, NEW.`artist`, NEW.`album`, NEW.`genre`, NEW.`folderName`); END"
+            )
             runCatching {
                 db.execSQL("INSERT INTO `cached_tracks_fts`(`cached_tracks_fts`) VALUES('rebuild')")
             }
@@ -186,20 +198,14 @@ abstract class WalkmanDatabase : RoomDatabase() {
             ): SupportSQLiteDatabase {
                 return try {
                     openBlock()
-                } catch (err: Throwable) {
-                    if (err !is IllegalStateException && err !is SQLiteException) {
-                        throw err
-                    }
+                } catch (err: Exception) {
                     synchronized(recoveryLock) {
                         try {
                             openBlock()
-                        } catch (retryErr: Throwable) {
-                            if (retryErr !is IllegalStateException && retryErr !is SQLiteException) {
-                                throw retryErr
-                            }
+                        } catch (retryErr: Exception) {
                             WalkmanDiagnostics.log(
                                 "ROOM",
-                                "Self-healing DB ($dbName) after schema/integrity error: ${retryErr.message}"
+                                "Self-healing DB ($dbName) after open/schema error (${retryErr.javaClass.simpleName}): ${retryErr.message}"
                             )
                             runCatching { delegate.close() }
                             purgeDatabaseFiles(appContext, dbName)

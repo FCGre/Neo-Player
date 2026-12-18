@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.SoundPool
 import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,7 +43,10 @@ object WalkmanSfxEngine {
 
     private const val TAG = "WalkmanSfx"
     private const val SAMPLE_RATE = 44_100
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioExceptionHandler = CoroutineExceptionHandler { _, err ->
+        Log.w(TAG, "Recovered background SFX coroutine error: ${err.message}")
+    }
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + ioExceptionHandler)
 
     @Volatile
     private var appContextRef: Context? = null

@@ -29,8 +29,10 @@ fun KuroDeckTheme(
     content: @Composable () -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val appLocaleTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-    val configLocale = configuration.locales[0]
+    val appLocaleTags = runCatching {
+        AppCompatDelegate.getApplicationLocales().toLanguageTags()
+    }.getOrDefault("")
+    val configLocale = if (!configuration.locales.isEmpty) configuration.locales[0] else null
     val isPersian = appLocaleTags.startsWith("fa", ignoreCase = true) ||
         (appLocaleTags.isBlank() && configLocale?.language?.equals("fa", ignoreCase = true) == true)
 

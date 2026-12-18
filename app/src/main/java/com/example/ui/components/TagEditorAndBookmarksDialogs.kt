@@ -588,9 +588,9 @@ fun TagAndCoverEditorDialog(
                 }
 
                 // Online Metadata & Cover Match Picker
-                if (onlineStatus != null) {
+                onlineStatus?.let { status ->
                     Text(
-                        text = onlineStatus!!,
+                        text = status,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = if (onlineMatches.isNotEmpty()) SignalGreen else PhosphorAmber
                     )

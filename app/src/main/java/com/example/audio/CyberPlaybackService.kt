@@ -47,6 +47,7 @@ import com.example.widget.WalkmanExpandedWidgetProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -107,7 +108,11 @@ class CyberPlaybackService : MediaSessionService() {
     private var dspProcessor: CyberDspAudioProcessor? = null
     private var dolbySpatialManager: DolbySpatialManager? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceExceptionHandler = CoroutineExceptionHandler { _, err ->
+        Log.e(TAG, "Recovered service coroutine error: ${err.message}", err)
+        com.example.util.WalkmanDiagnostics.log("SERVICE_ERR", "Async error: ${err.message}")
+    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + serviceExceptionHandler)
     private var consecutiveErrors = 0
 
     override fun onCreate() {
@@ -403,14 +408,27 @@ class CyberPlaybackService : MediaSessionService() {
             }
         }
 
-        setMediaNotificationProvider(buildWalkmanNotificationProvider())
+        runCatching {
+            setMediaNotificationProvider(buildWalkmanNotificationProvider())
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to install custom notification provider", err)
+        }
 
-        mediaSession = MediaSession.Builder(this, player)
-            .setSessionActivity(sessionActivityPendingIntent)
-            .setBitmapLoader(CacheBitmapLoader(WalkmanBitmapLoader(this)))
-            .setCallback(sessionCallback)
-            .setMediaButtonPreferences(buildNotificationMediaButtons(player))
-            .build()
+        mediaSession = runCatching {
+            MediaSession.Builder(this, player)
+                .setSessionActivity(sessionActivityPendingIntent)
+                .setBitmapLoader(CacheBitmapLoader(WalkmanBitmapLoader(this)))
+                .setCallback(sessionCallback)
+                .setMediaButtonPreferences(buildNotificationMediaButtons(player))
+                .build()
+        }.onFailure { err ->
+            Log.e(TAG, "MediaSession init fallback", err)
+        }.getOrNull() ?: runCatching {
+            MediaSession.Builder(this, player)
+                .setSessionActivity(sessionActivityPendingIntent)
+                .setCallback(sessionCallback)
+                .build()
+        }.getOrNull()
     }
 
     private fun buildWalkmanNotificationProvider(): DefaultMediaNotificationProvider {

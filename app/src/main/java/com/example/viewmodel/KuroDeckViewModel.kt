@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -126,6 +127,15 @@ data class KuroDeckUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class KuroDeckViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val startupExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        com.example.util.WalkmanDiagnostics.log(
+            "VM_COROUTINE",
+            "Recovered async error: ${throwable.javaClass.simpleName}: ${throwable.message}"
+        )
+        _uiState.update { it.copy(isScanning = false) }
+    }
+    private val safeScope = viewModelScope + startupExceptionHandler
+
     private val prefs = KuroDeckPreferences(application)
     private val libraryRepository = com.example.data.db.WalkmanLibraryRepository(
         dao = com.example.data.db.WalkmanDatabase.getInstance(application).walkmanDao(),
@@ -133,8 +143,8 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     )
     private val metadataCoordinator = TrackMetadataCoordinator(application, libraryRepository)
     private val deviceProfiler = OutputDeviceProfiler(application)
-    private val dspManager = DspProfileManager(prefs, viewModelScope)
-    private val sleepTimer = SleepTimerController(viewModelScope)
+    private val dspManager = DspProfileManager(prefs, safeScope)
+    private val sleepTimer = SleepTimerController(safeScope)
     private val queueWindow = PlaybackQueueWindowManager()
 
     private val _uiState = MutableStateFlow(
@@ -227,7 +237,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             if (!isPlaying) {
                 val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: return
                 lastPersistedPositionMs = pos
-                viewModelScope.launch { prefs.saveLastPositionMs(pos) }
+                safeScope.launch { prefs.saveLastPositionMs(pos) }
             }
         }
 
@@ -250,7 +260,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             currentTrackPlayCountedId = null
             accumulatedListenMs = 0L
             AudioEngineBus.crossfadeGain = 1.0f
-            viewModelScope.launch { prefs.saveLastTrackId(id) }
+            safeScope.launch { prefs.saveLastTrackId(id) }
             val currentState = _uiState.value
             val track = currentState.tracks.firstOrNull { it.id == id }
             if (track != null) {
@@ -288,7 +298,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             val changed = _uiState.value.repeatMode != repeatMode
             _uiState.update { it.copy(repeatMode = repeatMode) }
             if (playbackModesLoadedFromPrefs && changed) {
-                viewModelScope.launch { prefs.saveRepeatMode(repeatMode) }
+                safeScope.launch { prefs.saveRepeatMode(repeatMode) }
             }
         }
 
@@ -313,13 +323,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private val startupExceptionHandler = CoroutineExceptionHandler { _, throwable ->
-        com.example.util.WalkmanDiagnostics.log(
-            "VM_COROUTINE",
-            "Recovered async error: ${throwable.javaClass.simpleName}: ${throwable.message}"
-        )
-        _uiState.update { it.copy(isScanning = false) }
-    }
+    // All background ViewModel coroutines inherit startupExceptionHandler via safeScope.
 
     init {
         runCatching { WalkmanSfxEngine.init(application) }
@@ -336,12 +340,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun observeExternalServiceEvents() {
-        viewModelScope.launch(startupExceptionHandler) {
+        safeScope.launch(startupExceptionHandler) {
             AudioEngineBus.notificationShuffleToggleEvents.collect {
                 applyBalancedShuffleState(enabled = AudioEngineBus.shuffleEnabled, persistToPrefs = false)
             }
         }
-        viewModelScope.launch(startupExceptionHandler) {
+        safeScope.launch(startupExceptionHandler) {
             AudioEngineBus.widgetFavoriteToggleEvents.collect { trackId ->
                 val savedFavs = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
                 _uiState.update { state ->
@@ -360,7 +364,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun observeOutputDeviceChanges() {
-        viewModelScope.launch(startupExceptionHandler) {
+        safeScope.launch(startupExceptionHandler) {
             deviceProfiler.routeSnapshot.collect { snap ->
                 _uiState.update { it.copy(activeOutputRoute = snap.route) }
                 runCatching {
@@ -482,7 +486,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun bootstrapLibraryAndPreferences() {
-        viewModelScope.launch(startupExceptionHandler) {
+        safeScope.launch(startupExceptionHandler) {
             val context = getApplication<Application>()
 
             withContext(Dispatchers.IO) {
@@ -649,12 +653,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     fun setPerformanceMode(mode: com.example.util.PerformanceMode) {
         com.example.util.HardwareProfile.setUserMode(mode)
         _uiState.update { it.copy(statusBanner = "HARDWARE TIER // ${mode.label}") }
-        viewModelScope.launch { prefs.savePerformanceMode(mode) }
+        safeScope.launch { prefs.savePerformanceMode(mode) }
     }
 
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun clearAppCaches(onComplete: (String) -> Unit = {}) {
-        viewModelScope.launch {
+        safeScope.launch {
             val ctx = getApplication<Application>()
             val summary = withContext(Dispatchers.IO) {
                 val artDir = File(ctx.cacheDir, "neo_artwork_cache")
@@ -714,7 +718,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "ALL SETTINGS RESTORED TO DEFAULT"
             )
         }
-        viewModelScope.launch {
+        safeScope.launch {
             prefs.saveAppSettings(defaults)
             prefs.saveThemeMode(com.example.model.NeoThemeMode.REPLACED_EMBER)
         }
@@ -856,7 +860,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 volumeLongPressSkip = next.volumeLongPressSkip
             )
         }
-        viewModelScope.launch { prefs.saveAppSettings(next) }
+        safeScope.launch { prefs.saveAppSettings(next) }
         if (rescanLibraryAfter) {
             refreshDeviceLibrary()
         }
@@ -958,7 +962,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun exportDiagnosticsToUri(destinationUri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val ctx = getApplication<Application>()
             val report = withContext(Dispatchers.Default) {
                 com.example.util.WalkmanDiagnostics.buildReport(ctx)
@@ -994,7 +998,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             )
         }
         AudioEngineBus.hideShortClips = clamped >= 30
-        viewModelScope.launch {
+        safeScope.launch {
             prefs.saveMinTrackDurationSec(clamped)
             refreshDeviceLibrary()
         }
@@ -1010,7 +1014,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = if (removed) "FOLDER RESTORED // ${folderName.uppercase()}" else "FOLDER HIDDEN // ${folderName.uppercase()}"
             )
         }
-        viewModelScope.launch {
+        safeScope.launch {
             prefs.saveExcludedFolders(next)
             refreshDeviceLibrary()
         }
@@ -1036,7 +1040,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
      */
     fun refreshDeviceLibrary(silentBackground: Boolean = false) {
         losslessInspectJob?.cancel()
-        viewModelScope.launch(startupExceptionHandler) {
+        safeScope.launch(startupExceptionHandler) {
             val context = getApplication<Application>()
             val hasPerm = checkAudioPermission(context)
             val previousTrackIds = _uiState.value.tracks.mapTo(HashSet()) { it.id }
@@ -1213,14 +1217,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             if (merged.isNotEmpty()) {
-                viewModelScope.launch(Dispatchers.IO) {
+                safeScope.launch(Dispatchers.IO) {
                     libraryRepository.saveCachedTracks(merged)
                 }
             }
 
             // Phase 2: Hydrate any uncached FLAC/WAV headers concurrently without blocking startup
             if (fastScan.uncachedLosslessJobs.isNotEmpty()) {
-                losslessInspectJob = viewModelScope.launch {
+                losslessInspectJob = safeScope.launch {
                     val inspected = MediaStoreAudioLoader.inspectUncachedLosslessParallel(
                         context = context,
                         jobs = fastScan.uncachedLosslessJobs
@@ -1237,7 +1241,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                                 currentTrack = hydratedCurrent
                             )
                         }
-                        viewModelScope.launch(Dispatchers.IO) {
+                        safeScope.launch(Dispatchers.IO) {
                             libraryRepository.saveCachedTracks(_uiState.value.tracks)
                         }
                         _uiState.value.currentTrack?.let { cur ->
@@ -1263,7 +1267,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         // Defer adjacent cover pre-warming by 240ms so the active 175ms slide animation runs
         // with 100% GPU/CPU headroom and rapid multi-taps cancel obsolete prewarms cleanly.
         assetPrewarmJob?.cancel()
-        assetPrewarmJob = viewModelScope.launch {
+        assetPrewarmJob = safeScope.launch {
             delay(240L)
             prewarmAdjacentArtwork(track)
         }
@@ -1272,7 +1276,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         // animations run at locked 60-120fps on frame 0 with zero disk/CPU contention.
         if (_uiState.value.themeMode == NeoThemeMode.DYNAMIC_COVER) {
             paletteJob?.cancel()
-            paletteJob = viewModelScope.launch {
+            paletteJob = safeScope.launch {
                 delay(220L)
                 val extracted = DynamicPaletteExtractor.extractFromTrack(
                     context = getApplication(),
@@ -1290,7 +1294,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         // Multi-format ReplayGain extraction (MP3 ID3v2 TXXX, Ogg/Opus R128, MP4/M4A)
         if (track.replayGainDb == null) {
             replayGainJob?.cancel()
-            replayGainJob = viewModelScope.launch {
+            replayGainJob = safeScope.launch {
                 delay(200L)
                 val rgDb = withContext(Dispatchers.IO) {
                     com.example.data.ReplayGainTagParser.extractReplayGainDb(
@@ -1327,7 +1331,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         // Lazily compute & cache real musical waveform envelope for the active track
         if (RealWaveformExtractor.getCached(track.uri) == null) {
             waveformJob?.cancel()
-            waveformJob = viewModelScope.launch {
+            waveformJob = safeScope.launch {
                 delay(240L)
                 val peaks = RealWaveformExtractor.extractOrGet(
                     context = getApplication(),
@@ -1379,7 +1383,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     private fun refreshLyricsOnly(track: AudioTrack) {
         lyricsJob?.cancel()
-        lyricsJob = viewModelScope.launch {
+        lyricsJob = safeScope.launch {
             delay(180L)
             val cachedRoom = withContext(Dispatchers.IO) { libraryRepository.getCachedLyrics(track.id) }
             val customRaw = cachedRoom?.rawLrc ?: prefs.loadCustomLyrics(track.id)
@@ -1408,7 +1412,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
      * On pause, decays VU/FFT smoothly to zero and then completely suspends (0% idle CPU).
      */
     private fun startEventDrivenPositionLoop() {
-        viewModelScope.launch {
+        safeScope.launch {
             playbackRunningSignal.collectLatest { playing ->
                 if (playing) {
                     lastStatsFlushMs = System.currentTimeMillis()
@@ -1458,7 +1462,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                                 if (shouldCountPlay) {
                                     currentTrackPlayCountedId = activeId
                                 }
-                                viewModelScope.launch {
+                                safeScope.launch {
                                     val updatedStat = withContext(Dispatchers.IO) {
                                         libraryRepository.recordTrackPlayStat(activeId, shouldCountPlay, deltaMs)
                                     }
@@ -1579,7 +1583,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             replayGainDb = track.replayGainDb
         )
         refreshActiveTrackAssets(track)
-        viewModelScope.launch { prefs.saveLastTrackId(track.id) }
+        safeScope.launch { prefs.saveLastTrackId(track.id) }
 
         _playbackPositionMs.value = 0L
         _uiState.update {
@@ -1701,7 +1705,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "PLAYLIST CREATED // ${clean.uppercase()}"
             )
         }
-        viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(newPlaylist) }
+        safeScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(newPlaylist) }
     }
 
     fun deletePlaylist(playlistId: String) {
@@ -1712,7 +1716,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "PLAYLIST DELETED"
             )
         }
-        viewModelScope.launch(Dispatchers.IO) { libraryRepository.deletePlaylist(playlistId) }
+        safeScope.launch(Dispatchers.IO) { libraryRepository.deletePlaylist(playlistId) }
     }
 
     fun addTrackToPlaylist(playlistId: String, trackId: String) {
@@ -1730,7 +1734,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             )
         }
         targetUpdated?.let { pl ->
-            viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
+            safeScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
         }
     }
 
@@ -1743,14 +1747,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
         _uiState.update { it.copy(playlists = updated) }
         targetUpdated?.let { pl ->
-            viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
+            safeScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
         }
     }
 
     // --- Synced .LRC Lyrics ---
 
     fun attachLrcFile(trackId: String, uri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val context = getApplication<Application>()
             val text = withContext(Dispatchers.IO) {
                 LocalLibraryScanner.readTextFromUri(context, uri)
@@ -1785,7 +1789,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "QUERYING LRCLIB // ${track.title.uppercase()}"
             )
         }
-        viewModelScope.launch {
+        safeScope.launch {
             val cached = withContext(Dispatchers.IO) { libraryRepository.getCachedLyrics(track.id) }
             if (cached != null && cached.rawLrc.isNotBlank() && _uiState.value.activeLyrics.isEmpty()) {
                 val parsedCached = withContext(Dispatchers.Default) { LrcLyricsParser.parse(cached.rawLrc) }
@@ -1835,13 +1839,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val trackId = _uiState.value.currentTrackId ?: return
         val next = (_uiState.value.lyricsOffsetMs + deltaMs).coerceIn(-15_000L, 15_000L)
         _uiState.update { it.copy(lyricsOffsetMs = next) }
-        viewModelScope.launch { prefs.saveLyricsOffsetMs(trackId, next) }
+        safeScope.launch { prefs.saveLyricsOffsetMs(trackId, next) }
     }
 
     fun resetLyricsOffset() {
         val trackId = _uiState.value.currentTrackId ?: return
         _uiState.update { it.copy(lyricsOffsetMs = 0L) }
-        viewModelScope.launch { prefs.saveLyricsOffsetMs(trackId, 0L) }
+        safeScope.launch { prefs.saveLyricsOffsetMs(trackId, 0L) }
     }
 
     // --- Batch Multi-Select Operations (Vault Pro Library Management) ---
@@ -1885,14 +1889,14 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             )
         }
         targetUpdated?.let { pl ->
-            viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
+            safeScope.launch(Dispatchers.IO) { libraryRepository.upsertPlaylist(pl) }
         }
     }
 
     fun favoriteTracks(trackIds: List<String>) {
         if (trackIds.isEmpty()) return
         val idSet = trackIds.toSet()
-        viewModelScope.launch {
+        safeScope.launch {
             prefs.addFavorites(idSet)
             _uiState.update { state ->
                 val updatedTracks = state.tracks.map { t ->
@@ -1917,7 +1921,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val byId = state.tracks.associateBy { it.id }
         val plTracks = pl.trackIds.mapNotNull { byId[it] }
         val m3u8Text = com.example.data.M3u8PlaylistCodec.encode(pl.name, plTracks)
-        viewModelScope.launch {
+        safeScope.launch {
             val ok = metadataCoordinator.writeUtf8TextToUri(destinationUri, m3u8Text)
             _uiState.update {
                 it.copy(
@@ -1928,7 +1932,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun importM3u8FromUri(sourceUri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val ctx = getApplication<Application>()
             val raw = withContext(Dispatchers.IO) {
                 LocalLibraryScanner.readTextFromUri(ctx, sourceUri)
@@ -1958,7 +1962,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun exportFullBackupToUri(destinationUri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val state = _uiState.value
             val payload = com.example.data.WalkmanBackupPayload(
                 dspConfig = AudioEngineBus.currentConfigSnapshot,
@@ -1987,7 +1991,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun restoreFullBackupFromUri(sourceUri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val payload = metadataCoordinator.readBackupFromUri(sourceUri)
             if (payload == null) {
                 _uiState.update { it.copy(statusBanner = "INVALID WALKMAN BACKUP FILE") }
@@ -2052,7 +2056,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "VISUAL MODE // ${mode.label}"
             )
         }
-        viewModelScope.launch { prefs.saveThemeMode(mode) }
+        safeScope.launch { prefs.saveThemeMode(mode) }
         if (mode == NeoThemeMode.DYNAMIC_COVER) {
             _uiState.value.currentTrack?.let { refreshActiveTrackAssets(it) }
         }
@@ -2366,7 +2370,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         AudioEngineBus.notifyServiceSettingsChanged()
         syncAllWidgetsAndTile(getApplication(), _uiState.value.currentTrack, _uiState.value.isPlaying)
         if (persistToPrefs) {
-            viewModelScope.launch { prefs.saveShuffleEnabled(enabled) }
+            safeScope.launch { prefs.saveShuffleEnabled(enabled) }
         }
     }
 
@@ -2381,11 +2385,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(repeatMode = next) }
         activeControllerOrNull()?.repeatMode = next
         syncAllWidgetsAndTile(getApplication(), _uiState.value.currentTrack, _uiState.value.isPlaying)
-        viewModelScope.launch { prefs.saveRepeatMode(next) }
+        safeScope.launch { prefs.saveRepeatMode(next) }
     }
 
     fun toggleFavorite(trackId: String) {
-        viewModelScope.launch {
+        safeScope.launch {
             prefs.toggleFavorite(trackId)
             var updatedCurrentTrack: AudioTrack? = null
             _uiState.update { state ->
@@ -2411,7 +2415,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
     fun importAudioFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
+        safeScope.launch {
             val context = getApplication<Application>()
             _uiState.update { it.copy(isScanning = true, statusBanner = "INSPECTING FLAC / AUDIO HEADERS...") }
 
@@ -2443,7 +2447,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                         statusBanner = "IMPORTED ${scanned.size} TRACK(S) // READY"
                     )
                 }
-                viewModelScope.launch(Dispatchers.IO) {
+                safeScope.launch(Dispatchers.IO) {
                     libraryRepository.saveCachedTracks(updatedList)
                 }
                 selectAndPlayTrack(firstNew)
@@ -2456,7 +2460,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun importAudioFolder(treeUri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val context = getApplication<Application>()
             _uiState.update { it.copy(isScanning = true, statusBanner = "SCANNING FOLDER (FLAC / CUE / LRC)...") }
 
@@ -2516,7 +2520,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
             return
         }
-        viewModelScope.launch {
+        safeScope.launch {
             val stateBefore = _uiState.value
             val deletedIds = deletedTracks.mapTo(HashSet(deletedTracks.size)) { it.id }
             val activeDeleted = stateBefore.currentTrackId in deletedIds
@@ -2699,7 +2703,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         dspManager.updateAndPersistDebounced(_uiState.value.activeOutputRoute, immediateDiskSave = true) {
             it.copy(eqPresetId = id)
         }
-        viewModelScope.launch { prefs.saveCustomEqPresets(nextList) }
+        safeScope.launch { prefs.saveCustomEqPresets(nextList) }
     }
 
     fun deleteCustomEqPreset(presetId: String) {
@@ -2710,7 +2714,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 statusBanner = "CUSTOM PRESET REMOVED"
             )
         }
-        viewModelScope.launch { prefs.saveCustomEqPresets(nextList) }
+        safeScope.launch { prefs.saveCustomEqPresets(nextList) }
     }
 
     fun buildAutoEqExportText(): String {
@@ -2858,7 +2862,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun importAutoEqFile(uri: Uri) {
-        viewModelScope.launch {
+        safeScope.launch {
             val context = getApplication<Application>()
             val raw = withContext(Dispatchers.IO) {
                 runCatching {
@@ -2960,13 +2964,13 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         )
         val updated = (_uiState.value.bookmarks + bm).sortedBy { it.positionMs }
         _uiState.update { it.copy(bookmarks = updated, statusBanner = "BOOKMARK SAVED // $label") }
-        viewModelScope.launch(Dispatchers.IO) { libraryRepository.upsertBookmark(bm) }
+        safeScope.launch(Dispatchers.IO) { libraryRepository.upsertBookmark(bm) }
     }
 
     fun deleteBookmark(bookmarkId: String) {
         val updated = _uiState.value.bookmarks.filterNot { it.id == bookmarkId }
         _uiState.update { it.copy(bookmarks = updated) }
-        viewModelScope.launch(Dispatchers.IO) { libraryRepository.deleteBookmark(bookmarkId) }
+        safeScope.launch(Dispatchers.IO) { libraryRepository.deleteBookmark(bookmarkId) }
     }
 
     // --- Tag & Cover Editor (Persistent Local Cover Storage + Instant MediaSession Sync) ---
@@ -2986,7 +2990,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         comment: String = ""
     ) {
         val context = getApplication<Application>()
-        viewModelScope.launch {
+        safeScope.launch {
             val override = withContext(Dispatchers.IO) {
                 metadataCoordinator.buildSingleOverride(
                     trackId = trackId,
@@ -3050,7 +3054,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     ) {
         if (tracks.isEmpty()) return
         val context = getApplication<Application>()
-        viewModelScope.launch {
+        safeScope.launch {
             val newOverrides = metadataCoordinator.applyBatchOverrides(
                 tracks = tracks,
                 existingOverrides = _uiState.value.tagOverrides,
@@ -3092,7 +3096,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resetTagOverride(trackId: String) {
-        viewModelScope.launch {
+        safeScope.launch {
             metadataCoordinator.resetOverride(trackId)
             _uiState.update {
                 it.copy(

@@ -2,9 +2,11 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -21,10 +23,13 @@ import com.example.model.TrackTagOverride
 import com.example.model.UserPlaylist
 import com.example.ui.components.HapticStrength
 import com.example.util.PerformanceMode
+import com.example.util.WalkmanDiagnostics
 import androidx.media3.common.Player
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 data class AppSettings(
     val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
@@ -48,9 +53,47 @@ data class AppSettings(
     val volumeLongPressSkip: Boolean = false
 )
 
-private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(name = "kurodeck_prefs")
+private val Context.kuroDeckDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "kurodeck_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { err ->
+        WalkmanDiagnostics.log("PREFS", "Recovered corrupted DataStore: ${err.message}")
+        emptyPreferences()
+    }
+)
 
-class KuroDeckPreferences(private val context: Context) {
+class KuroDeckPreferences(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val dataStore: DataStore<Preferences>
+        get() = appContext.kuroDeckDataStore
+
+    private val safeDataFlow: Flow<Preferences> = dataStore.data.catch { err ->
+        if (err is IOException) {
+            WalkmanDiagnostics.log("PREFS", "DataStore read error: ${err.message}")
+            emit(emptyPreferences())
+        } else {
+            throw err
+        }
+    }
+
+    private suspend fun safeFirstPrefs(): Preferences =
+        try {
+            safeDataFlow.first()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            emptyPreferences()
+        }
+
+    private suspend fun safeEdit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        try {
+            dataStore.edit(block)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            WalkmanDiagnostics.log("PREFS", "DataStore write failed: ${err.message}")
+        }
+    }
 
     private object Keys {
         val PURE_DIRECT = booleanPreferencesKey("dsp_pure_direct")
@@ -123,7 +166,7 @@ class KuroDeckPreferences(private val context: Context) {
             longPreferencesKey("track_lyrics_offset_${trackId.hashCode()}")
     }
 
-    val dspConfigFlow: Flow<DspConfig> = context.kuroDeckDataStore.data.map { prefs ->
+    val dspConfigFlow: Flow<DspConfig> = safeDataFlow.map { prefs ->
         val bands = prefs[Keys.EQ_BANDS_CSV]
             ?.split(",")
             ?.mapNotNull { it.toFloatOrNull() }
@@ -166,11 +209,11 @@ class KuroDeckPreferences(private val context: Context) {
         )
     }
 
-    val hapticsEnabledFlow: Flow<Boolean> = context.kuroDeckDataStore.data.map { prefs ->
+    val hapticsEnabledFlow: Flow<Boolean> = safeDataFlow.map { prefs ->
         prefs[Keys.HAPTICS_ENABLED] ?: true
     }
 
-    val appSettingsFlow: Flow<AppSettings> = context.kuroDeckDataStore.data.map { prefs ->
+    val appSettingsFlow: Flow<AppSettings> = safeDataFlow.map { prefs ->
         val legacyHapticsOn = prefs[Keys.HAPTICS_ENABLED] ?: true
         val savedStrength = prefs[Keys.HAPTIC_STRENGTH]?.let { HapticStrength.fromId(it) }
             ?: if (legacyHapticsOn) HapticStrength.MEDIUM else HapticStrength.OFF
@@ -197,16 +240,16 @@ class KuroDeckPreferences(private val context: Context) {
         )
     }
 
-    val customEqPresetsFlow: Flow<List<com.example.model.EqPreset>> = context.kuroDeckDataStore.data.map { prefs ->
+    val customEqPresetsFlow: Flow<List<com.example.model.EqPreset>> = safeDataFlow.map { prefs ->
         val rawSet = prefs[Keys.CUSTOM_EQ_PRESETS] ?: emptySet()
         rawSet.mapNotNull { deserializeCustomEqPreset(it) }.sortedBy { it.name.lowercase() }
     }
 
-    val shuffleEnabledFlow: Flow<Boolean> = context.kuroDeckDataStore.data.map { prefs ->
+    val shuffleEnabledFlow: Flow<Boolean> = safeDataFlow.map { prefs ->
         prefs[Keys.SHUFFLE_ENABLED] ?: false
     }
 
-    val repeatModeFlow: Flow<Int> = context.kuroDeckDataStore.data.map { prefs ->
+    val repeatModeFlow: Flow<Int> = safeDataFlow.map { prefs ->
         val saved = prefs[Keys.REPEAT_MODE] ?: Player.REPEAT_MODE_ALL
         if (saved == Player.REPEAT_MODE_OFF || saved == Player.REPEAT_MODE_ONE || saved == Player.REPEAT_MODE_ALL) {
             saved
@@ -215,56 +258,56 @@ class KuroDeckPreferences(private val context: Context) {
         }
     }
 
-    val performanceModeFlow: Flow<PerformanceMode> = context.kuroDeckDataStore.data.map { prefs ->
+    val performanceModeFlow: Flow<PerformanceMode> = safeDataFlow.map { prefs ->
         PerformanceMode.fromId(prefs[Keys.PERFORMANCE_MODE])
     }
 
-    val themeModeFlow: Flow<NeoThemeMode> = context.kuroDeckDataStore.data.map { prefs ->
+    val themeModeFlow: Flow<NeoThemeMode> = safeDataFlow.map { prefs ->
         val saved = prefs[Keys.THEME_MODE_ID]
         NeoThemeMode.entries.firstOrNull { it.id == saved } ?: NeoThemeMode.REPLACED_EMBER
     }
 
-    val importedUrisFlow: Flow<Set<String>> = context.kuroDeckDataStore.data.map { prefs ->
+    val importedUrisFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
         prefs[Keys.IMPORTED_URIS] ?: emptySet()
     }
 
-    val favoriteIdsFlow: Flow<Set<String>> = context.kuroDeckDataStore.data.map { prefs ->
+    val favoriteIdsFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
         prefs[Keys.FAVORITE_IDS] ?: emptySet()
     }
 
-    val userPlaylistsFlow: Flow<List<UserPlaylist>> = context.kuroDeckDataStore.data.map { prefs ->
+    val userPlaylistsFlow: Flow<List<UserPlaylist>> = safeDataFlow.map { prefs ->
         val rawSet = prefs[Keys.USER_PLAYLISTS] ?: emptySet()
         rawSet.mapNotNull { deserializePlaylist(it) }.sortedBy { it.name.lowercase() }
     }
 
-    val bookmarksFlow: Flow<List<TrackBookmark>> = context.kuroDeckDataStore.data.map { prefs ->
+    val bookmarksFlow: Flow<List<TrackBookmark>> = safeDataFlow.map { prefs ->
         val rawSet = prefs[Keys.BOOKMARKS] ?: emptySet()
         rawSet.mapNotNull { deserializeBookmark(it) }.sortedBy { it.positionMs }
     }
 
-    val tagOverridesFlow: Flow<Map<String, TrackTagOverride>> = context.kuroDeckDataStore.data.map { prefs ->
+    val tagOverridesFlow: Flow<Map<String, TrackTagOverride>> = safeDataFlow.map { prefs ->
         val rawSet = prefs[Keys.TAG_OVERRIDES] ?: emptySet()
         rawSet.mapNotNull { deserializeTagOverride(it) }.associateBy { it.trackId }
     }
 
-    val playStatsFlow: Flow<Map<String, TrackPlayStat>> = context.kuroDeckDataStore.data.map { prefs ->
+    val playStatsFlow: Flow<Map<String, TrackPlayStat>> = safeDataFlow.map { prefs ->
         val rawSet = prefs[Keys.PLAY_STATS] ?: emptySet()
         rawSet.mapNotNull { deserializePlayStat(it) }.associateBy { it.trackId }
     }
 
-    val lastTrackIdFlow: Flow<String?> = context.kuroDeckDataStore.data.map { prefs ->
+    val lastTrackIdFlow: Flow<String?> = safeDataFlow.map { prefs ->
         prefs[Keys.LAST_TRACK_ID]
     }
 
-    val lastPositionMsFlow: Flow<Long> = context.kuroDeckDataStore.data.map { prefs ->
+    val lastPositionMsFlow: Flow<Long> = safeDataFlow.map { prefs ->
         prefs[Keys.LAST_POSITION_MS] ?: 0L
     }
 
-    val excludedFoldersFlow: Flow<Set<String>> = context.kuroDeckDataStore.data.map { prefs ->
+    val excludedFoldersFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
         prefs[Keys.EXCLUDED_FOLDERS] ?: emptySet()
     }
 
-    val minTrackDurationSecFlow: Flow<Int> = context.kuroDeckDataStore.data.map { prefs ->
+    val minTrackDurationSecFlow: Flow<Int> = safeDataFlow.map { prefs ->
         val explicit = prefs[Keys.MIN_TRACK_DURATION_SEC]
         if (explicit != null) {
             explicit.coerceIn(0, 300)
@@ -276,7 +319,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun saveDspConfig(config: DspConfig) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.PURE_DIRECT] = config.pureDirectBypass
             prefs[Keys.EQ_ENABLED] = config.eqEnabled
             prefs[Keys.EQ_PRESET_ID] = config.eqPresetId
@@ -304,19 +347,19 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun saveCustomEqPresets(presets: List<com.example.model.EqPreset>) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.CUSTOM_EQ_PRESETS] = presets.map { serializeCustomEqPreset(it) }.toSet()
         }
     }
 
     suspend fun saveHapticsEnabled(enabled: Boolean) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.HAPTICS_ENABLED] = enabled
         }
     }
 
     suspend fun saveAppSettings(settings: AppSettings) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.HAPTICS_ENABLED] = settings.hapticStrength != HapticStrength.OFF
             prefs[Keys.HAPTIC_STRENGTH] = settings.hapticStrength.id
             prefs[Keys.CRT_SCANLINES_ENABLED] = settings.crtScanlinesEnabled
@@ -341,7 +384,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun saveShuffleEnabled(enabled: Boolean) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.SHUFFLE_ENABLED] = enabled
         }
     }
@@ -352,17 +395,17 @@ class KuroDeckPreferences(private val context: Context) {
         } else {
             Player.REPEAT_MODE_ALL
         }
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.REPEAT_MODE] = valid
         }
     }
 
     suspend fun isRoomMigrationCompleted(): Boolean {
-        return context.kuroDeckDataStore.data.first()[Keys.ROOM_MIGRATION_DONE] ?: false
+        return safeDataFlow.first()[Keys.ROOM_MIGRATION_DONE] ?: false
     }
 
     suspend fun markRoomMigrationCompleted() {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.ROOM_MIGRATION_DONE] = true
         }
     }
@@ -382,13 +425,13 @@ class KuroDeckPreferences(private val context: Context) {
             config.replayGainTargetDb.toString()
         ).joinToString("|")
 
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.deviceProfileKey(route)] = encoded
         }
     }
 
     suspend fun loadDeviceProfile(route: AudioOutputRoute, fallbackBase: DspConfig): DspConfig? {
-        val raw = context.kuroDeckDataStore.data.first()[Keys.deviceProfileKey(route)] ?: return null
+        val raw = safeDataFlow.first()[Keys.deviceProfileKey(route)] ?: return null
         val parts = raw.split("|")
         if (parts.size < 9) return null
         val bands = parts[3].split(",").mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 10 }
@@ -409,25 +452,25 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun saveThemeMode(mode: NeoThemeMode) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.THEME_MODE_ID] = mode.id
         }
     }
 
     suspend fun saveUserPlaylists(playlists: List<UserPlaylist>) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.USER_PLAYLISTS] = playlists.map { serializePlaylist(it) }.toSet()
         }
     }
 
     suspend fun saveBookmarks(bookmarks: List<TrackBookmark>) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.BOOKMARKS] = bookmarks.map { serializeBookmark(it) }.toSet()
         }
     }
 
     suspend fun saveTagOverride(override: TrackTagOverride) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val current = (prefs[Keys.TAG_OVERRIDES] ?: emptySet())
                 .mapNotNull { deserializeTagOverride(it) }
                 .filterNot { it.trackId == override.trackId }
@@ -436,7 +479,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun clearTagOverride(trackId: String) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val current = (prefs[Keys.TAG_OVERRIDES] ?: emptySet())
                 .mapNotNull { deserializeTagOverride(it) }
                 .filterNot { it.trackId == trackId }
@@ -445,7 +488,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun recordTrackPlayStat(trackId: String, incrementPlay: Boolean, addListenedMs: Long) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val map = (prefs[Keys.PLAY_STATS] ?: emptySet())
                 .mapNotNull { deserializePlayStat(it) }
                 .associateBy { it.trackId }
@@ -466,41 +509,41 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun saveCustomLyrics(trackId: String, lrcText: String) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.customLyricsKey(trackId)] = lrcText
         }
     }
 
     suspend fun loadCustomLyrics(trackId: String): String? {
-        return context.kuroDeckDataStore.data.first()[Keys.customLyricsKey(trackId)]
+        return safeDataFlow.first()[Keys.customLyricsKey(trackId)]
     }
 
     suspend fun saveLyricsOffsetMs(trackId: String, offsetMs: Long) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.lyricsOffsetKey(trackId)] = offsetMs.coerceIn(-15_000L, 15_000L)
         }
     }
 
     suspend fun loadLyricsOffsetMs(trackId: String): Long {
-        return context.kuroDeckDataStore.data.first()[Keys.lyricsOffsetKey(trackId)] ?: 0L
+        return safeDataFlow.first()[Keys.lyricsOffsetKey(trackId)] ?: 0L
     }
 
     suspend fun saveExcludedFolders(folders: Set<String>) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.EXCLUDED_FOLDERS] = folders
         }
     }
 
     suspend fun saveMinTrackDurationSec(seconds: Int) {
         val clamped = seconds.coerceIn(0, 300)
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.MIN_TRACK_DURATION_SEC] = clamped
             prefs[Keys.HIDE_SHORT_CLIPS] = clamped >= 30
         }
     }
 
     suspend fun addFavorites(trackIds: Collection<String>) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val current = prefs[Keys.FAVORITE_IDS]?.toMutableSet() ?: mutableSetOf()
             current.addAll(trackIds)
             prefs[Keys.FAVORITE_IDS] = current
@@ -517,14 +560,14 @@ class KuroDeckPreferences(private val context: Context) {
         saveBookmarks(payload.bookmarks)
         saveExcludedFolders(payload.excludedFolders)
         saveMinTrackDurationSec(payload.minTrackDurationSec)
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.FAVORITE_IDS] = payload.favoriteIds
             prefs[Keys.TAG_OVERRIDES] = payload.tagOverrides.values.map { serializeTagOverride(it) }.toSet()
         }
     }
 
     suspend fun addImportedUris(uris: Collection<String>) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val current = prefs[Keys.IMPORTED_URIS]?.toMutableSet() ?: mutableSetOf()
             current.addAll(uris)
             prefs[Keys.IMPORTED_URIS] = current
@@ -532,7 +575,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun removeImportedUri(uri: String) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val current = prefs[Keys.IMPORTED_URIS]?.toMutableSet() ?: mutableSetOf()
             current.remove(uri)
             prefs[Keys.IMPORTED_URIS] = current
@@ -540,7 +583,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun toggleFavorite(trackId: String) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val current = prefs[Keys.FAVORITE_IDS]?.toMutableSet() ?: mutableSetOf()
             if (!current.add(trackId)) {
                 current.remove(trackId)
@@ -550,13 +593,13 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun saveLastTrackId(trackId: String) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.LAST_TRACK_ID] = trackId
         }
     }
 
     suspend fun saveLastPositionMs(positionMs: Long) {
-        context.kuroDeckDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.LAST_POSITION_MS] = positionMs.coerceAtLeast(0L)
         }
     }
@@ -586,7 +629,7 @@ class KuroDeckPreferences(private val context: Context) {
     }
 
     suspend fun savePerformanceMode(mode: PerformanceMode) {
-        context.kuroDeckDataStore.edit { it[Keys.PERFORMANCE_MODE] = mode.id }
+        safeEdit { it[Keys.PERFORMANCE_MODE] = mode.id }
     }
 
     private fun deserializePlaylist(raw: String): UserPlaylist? {

@@ -3,7 +3,21 @@
 # Preserve application entry points, background playback service, home screen widgets, and tile service
 -keep class com.example.NeoPlayerApplication { *; }
 -keep class com.example.MainActivity { *; }
+-keep class com.example.viewmodel.** {
+    public <init>(...);
+    *;
+}
+-keep class * extends androidx.lifecycle.ViewModel {
+    public <init>(...);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keep class * extends androidx.startup.Initializer { *; }
 -keep class com.example.audio.CyberPlaybackService { *; }
+-keep class com.example.audio.CyberDspAudioProcessor { *; }
+-keep class com.example.audio.WalkmanAudioProcessorChain { *; }
+-keep class com.example.audio.WalkmanBitmapLoader { *; }
 -keep class com.example.audio.WalkmanQuickTileService { *; }
 -keep class com.example.widget.NeoPlayerWidgetProvider { *; }
 -keep class com.example.widget.WalkmanCompactWidgetProvider { *; }
@@ -22,6 +36,10 @@
 
 # Keep DataStore Preferences & Kotlin Coroutines runtime hooks
 -keep class androidx.datastore.** { *; }
+-keep class androidx.datastore.preferences.protobuf.** { *; }
+-keepclassmembers class * extends kotlinx.coroutines.CoroutineExceptionHandler { *; }
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.**
 
 # Keep Compose UI & runtime annotations safely

@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import com.example.audio.AudioEngineBus
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,6 +33,10 @@ class SleepTimerController(
 
     private var timerJob: Job? = null
 
+    private val timerErrorHandler = CoroutineExceptionHandler { _, err ->
+        com.example.util.WalkmanDiagnostics.log("SLEEP", "Sleep timer error: ${err.message}")
+    }
+
     fun setMinutes(
         minutes: Int?,
         onPausePlayback: () -> Unit,
@@ -53,7 +58,7 @@ class SleepTimerController(
         _selectedMinutes.value = minutes
         onStatusMessage("SLEEP TIMER ARMED // ${minutes}M WITH 15S FADE")
 
-        timerJob = scope.launch {
+        timerJob = scope.launch(timerErrorHandler) {
             val endTime = System.currentTimeMillis() + totalMs
             var lastUiSecond = -1L
 

@@ -4,6 +4,7 @@ import com.example.audio.AudioEngineBus
 import com.example.data.KuroDeckPreferences
 import com.example.model.AudioOutputRoute
 import com.example.model.DspConfig
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,13 +32,17 @@ class DspProfileManager(
         return snapshot
     }
 
+    private val persistErrorHandler = CoroutineExceptionHandler { _, err ->
+        com.example.util.WalkmanDiagnostics.log("DSP_CFG", "Persist error: ${err.message}")
+    }
+
     private fun schedulePersist(
         snapshot: DspConfig,
         route: AudioOutputRoute,
         immediate: Boolean
     ) {
         persistJob?.cancel()
-        persistJob = scope.launch {
+        persistJob = scope.launch(persistErrorHandler) {
             if (!immediate) {
                 delay(350L)
             }

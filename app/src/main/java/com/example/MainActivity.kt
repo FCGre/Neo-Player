@@ -80,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -269,18 +270,24 @@ private fun NeoPlayerApp(
     }
 
     val isLightTheme = uiState.themeMode.isLightTheme
+    var lastAppliedLightBar by remember { mutableStateOf(false) }
     DisposableEffect(appContext, isLightTheme) {
-        val componentActivity = appContext as? AppCompatActivity
-        if (componentActivity != null) {
-            val barStyle = if (isLightTheme) {
-                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-            } else {
-                SystemBarStyle.dark(Color.TRANSPARENT)
+        if (isLightTheme != lastAppliedLightBar) {
+            lastAppliedLightBar = isLightTheme
+            runCatching {
+                val componentActivity = appContext as? AppCompatActivity
+                if (componentActivity != null) {
+                    val barStyle = if (isLightTheme) {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    }
+                    componentActivity.enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle
+                    )
+                }
             }
-            componentActivity.enableEdgeToEdge(
-                statusBarStyle = barStyle,
-                navigationBarStyle = barStyle
-            )
         }
         onDispose {}
     }
@@ -312,7 +319,12 @@ private fun NeoPlayerApp(
     val overlayState = rememberWalkmanOverlayState()
     var pendingLrcTrackId by remember { mutableStateOf<String?>(null) }
     var pendingExportPlaylistId by remember { mutableStateOf<String?>(null) }
-    val mainScope = rememberCoroutineScope()
+    val uiActionExceptionHandler = remember {
+        CoroutineExceptionHandler { _, err ->
+            com.example.util.WalkmanDiagnostics.log("UI_ACT", "Recovered UI coroutine error: ${err.message}")
+        }
+    }
+    val mainScope = rememberCoroutineScope { uiActionExceptionHandler }
     var pendingDeleteConsentTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
     var pendingAlreadyDeletedTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
     var pendingFileTagWrite by remember {
@@ -325,7 +337,7 @@ private fun NeoPlayerApp(
         val pending = pendingFileTagWrite
         pendingFileTagWrite = null
         if (result.resultCode == Activity.RESULT_OK && pending != null) {
-            mainScope.launch {
+            mainScope.launch(uiActionExceptionHandler) {
                 when (val retry = InFileTagWriter.writeTags(appContext, pending.first, pending.second, pending.third)) {
                     is InFileTagWriter.WriteOutcome.Success ->
                         viewModel.publishTagWriteStatus("TAGS WRITTEN TO ${retry.format} FILE")
@@ -393,7 +405,7 @@ private fun NeoPlayerApp(
         viewModel.onStoragePermissionResult(audioGranted)
     }
 
-    val requestStorageOrRescan = {
+    val requestStorageOrRescan: () -> Unit = {
         if (uiState.hasStoragePermission) {
             viewModel.refreshDeviceLibrary()
         } else {
@@ -403,7 +415,8 @@ private fun NeoPlayerApp(
                     add(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }.toTypedArray()
-            permissionsLauncher.launch(perms)
+            runCatching { permissionsLauncher.launch(perms) }
+            Unit
         }
     }
 
@@ -415,7 +428,7 @@ private fun NeoPlayerApp(
                     add(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }.toTypedArray()
-            permissionsLauncher.launch(perms)
+            runCatching { permissionsLauncher.launch(perms) }
         }
     }
 

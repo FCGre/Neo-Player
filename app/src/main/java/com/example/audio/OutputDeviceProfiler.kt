@@ -27,7 +27,8 @@ data class OutputRouteSnapshot(
  */
 class OutputDeviceProfiler(context: Context) {
 
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioManager: AudioManager? =
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val initialSnapshot = detectActiveSnapshot()
     private val _currentRoute = MutableStateFlow(initialSnapshot.route)
     val currentRoute: StateFlow<AudioOutputRoute> = _currentRoute.asStateFlow()
@@ -48,14 +49,14 @@ class OutputDeviceProfiler(context: Context) {
     fun start() {
         refreshRoute()
         try {
-            audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+            audioManager?.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         } catch (_: Exception) {
         }
     }
 
     fun stop() {
         try {
-            audioManager.unregisterAudioDeviceCallback(deviceCallback)
+            audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         } catch (_: Exception) {
         }
     }
@@ -91,8 +92,12 @@ class OutputDeviceProfiler(context: Context) {
     }
 
     private fun detectActiveSnapshot(): OutputRouteSnapshot {
+        val manager = audioManager ?: run {
+            AudioEngineBus.supportedUsbDacRates = IntArray(0)
+            return OutputRouteSnapshot(AudioOutputRoute.SPEAKER)
+        }
         val outputs = try {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         } catch (_: Exception) {
             AudioEngineBus.supportedUsbDacRates = IntArray(0)
             return OutputRouteSnapshot(AudioOutputRoute.SPEAKER)

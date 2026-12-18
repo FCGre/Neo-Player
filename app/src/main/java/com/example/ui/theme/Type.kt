@@ -71,11 +71,11 @@ val LalezarFontFamily = FontFamily(
     Font(R.font.lalezar, FontWeight.Bold)
 )
 
-// Rubik — Geometric Persian/Latin hybrid with full Arabic/Persian glyph coverage
+// Geometric Persian/Latin hybrid backed by static Vazirmatn weights (avoids variable-font OEM/Skia crashes)
 val RubikFontFamily = FontFamily(
-    Font(R.font.rubik, FontWeight.Normal),
-    Font(R.font.rubik, FontWeight.Medium),
-    Font(R.font.rubik, FontWeight.Bold)
+    Font(R.font.vazirmatn, FontWeight.Normal),
+    Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold)
 )
 
 val KuroDeckTypography = Typography(

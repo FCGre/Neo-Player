@@ -20,6 +20,7 @@ import com.example.ui.theme.LalezarFontFamily
 import com.example.ui.theme.RubikFontFamily
 import com.example.ui.theme.VazirmatnFontFamily
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -36,7 +37,7 @@ class StartupCrashTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `all bundled ttf fonts load via ResourcesCompat`() {
+    fun `all bundled ttf fonts load via ResourcesCompat and contain no variable font tables`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val fontIds = listOf(
             R.font.oxanium,
@@ -49,12 +50,19 @@ class StartupCrashTest {
             R.font.vazirmatn,
             R.font.vazirmatn_medium,
             R.font.vazirmatn_bold,
-            R.font.lalezar,
-            R.font.rubik
+            R.font.lalezar
         )
         for (id in fontIds) {
             val tf: Typeface? = ResourcesCompat.getFont(context, id)
             assertNotNull("Font resource $id failed to load", tf)
+            val bytes = context.resources.openRawResource(id).use { it.readBytes() }
+            val numTables = ((bytes[4].toInt() and 0xFF) shl 8) or (bytes[5].toInt() and 0xFF)
+            val tags = (0 until numTables).map { idx ->
+                val off = 12 + idx * 16
+                String(bytes, off, 4, Charsets.US_ASCII)
+            }.toSet()
+            org.junit.Assert.assertFalse("Font $id must not be a variable fvar font", "fvar" in tags)
+            org.junit.Assert.assertFalse("Font $id must not contain gvar table", "gvar" in tags)
         }
     }
 
@@ -226,6 +234,37 @@ class StartupCrashTest {
                 val playlists = db.walkmanDao().getAllPlaylists()
                 org.junit.Assert.assertEquals(1, playlists.size)
                 org.junit.Assert.assertEquals("Favorites Mix", playlists.first().name)
+                // Verify FTS4 triggers and search index work post-migration
+                db.walkmanDao().upsertCachedTracks(
+                    listOf(
+                        com.example.data.db.CachedTrackEntity(
+                            id = "t_fts",
+                            title = "Neon Drift",
+                            artist = "Kuro",
+                            album = "Tape",
+                            uri = "content://media/external/audio/media/99",
+                            durationMs = 120_000L,
+                            formatLabel = "FLAC",
+                            sampleRateHz = 48000,
+                            bitDepth = 24,
+                            bitrateKbps = 1411,
+                            channels = 2,
+                            isLossless = true,
+                            artworkUri = null,
+                            folderName = "Music",
+                            replayGainDb = null,
+                            albumArtist = "",
+                            genre = "Synth",
+                            year = "2026",
+                            trackNumber = "1",
+                            composer = "",
+                            comment = "",
+                            updatedAtMs = 1L
+                        )
+                    )
+                )
+                val hits = db.walkmanDao().searchCachedTracksFts("Neon*").map { it.id }
+                org.junit.Assert.assertEquals(listOf("t_fts"), hits)
             } finally {
                 WalkmanDatabase.resetInstanceForTests()
                 context.deleteDatabase(WalkmanDatabase.DB_NAME)
@@ -269,6 +308,53 @@ class StartupCrashTest {
         controller.pause().stop().destroy()
         WalkmanDatabase.resetInstanceForTests()
     }
+
+    @Test
+    fun `KuroDeckPreferences recovers cleanly from corrupted DataStore file`() {
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val dsFile = java.io.File(context.filesDir, "datastore/kurodeck_prefs.preferences_pb")
+            dsFile.parentFile?.mkdirs()
+            dsFile.writeBytes(byteArrayOf(0x7F, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55))
+
+            val prefs = com.example.data.KuroDeckPreferences(context)
+            val theme = prefs.themeModeFlow.first()
+            val dsp = prefs.dspConfigFlow.first()
+            assertNotNull(theme)
+            assertNotNull(dsp)
+        }
+    }
+
+    @Test
+    fun `CyberPlaybackService starts and handles widget actions cleanly`() {
+        val serviceController = org.robolectric.Robolectric.buildService(com.example.audio.CyberPlaybackService::class.java)
+        val service = serviceController.create().get()
+        assertNotNull(service)
+        serviceController.startCommand(0, 0)
+        serviceController.destroy()
+    }
+
+    @Test
+    fun `MainActivity launches cleanly with READ_MEDIA_AUDIO granted and Persian locale`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(
+            android.Manifest.permission.READ_MEDIA_AUDIO,
+            android.Manifest.permission.POST_NOTIFICATIONS
+        )
+        WalkmanDatabase.resetInstanceForTests()
+        androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+            androidx.core.os.LocaleListCompat.forLanguageTags("fa")
+        )
+        try {
+            val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+            controller.create().start().resume()
+            composeRule.waitForIdle()
+            controller.pause().stop().destroy()
+        } finally {
+            androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                androidx.core.os.LocaleListCompat.getEmptyLocaleList()
+            )
+            WalkmanDatabase.resetInstanceForTests()
+        }
+    }
 }
-
-

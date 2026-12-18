@@ -10,12 +10,12 @@ HSPLcom/example/ui/screens/VaultScreenKt;->**(**)**
 HSPLcom/example/ui/screens/DspConsoleScreenKt;->**(**)**
 HSPLcom/example/ui/screens/QueueScreenKt;->**(**)**
 HSPLcom/example/ui/screens/SettingsScreenKt;->**(**)**
-HSPLcom/example/ui/components/CyberComponentsKt;->**(**)**
+HSPLcom/example/ui/components/CyberHudComponentsKt;->**(**)**
 HSPLcom/example/ui/components/CyberVisualizerComponentsKt;->**(**)**
 HSPLcom/example/viewmodel/KuroDeckViewModel;->**(**)**
 HSPLcom/example/viewmodel/WalkmanShuffleEngine;->**(**)**
 HSPLcom/example/audio/AudioEngineBus;->**(**)**
-HSPLcom/example/audio/AudiophileDspAudioProcessor;->**(**)**
+HSPLcom/example/audio/CyberDspAudioProcessor;->**(**)**
 HSPLcom/example/audio/CyberPlaybackService;->**(**)**
 HSPLcom/example/audio/EqResponseCurveMath;->**(**)**
 HSPLcom/example/data/WalkmanHttpClient;->**(**)**
