@@ -194,4 +194,18 @@
     <string name="settings_theme_section">VISUAL PALETTE</string>
     <string name="settings_haptics_section">HAPTICS &amp; FEEDBACK</string>
     <string name="settings_backup_section">BACKUP &amp; DIAGNOSTICS</string>
+    <string name="deck_share_poster">POSTER</string>
+    <string name="vault_action_batch_sync">SYNC COVERS</string>
+    <string name="batch_sync_title">ONLINE COVER &amp; TAG SYNC</string>
+    <string name="batch_sync_subtitle">Auto-fetch high-res artwork &amp; missing tags from Tidal, Spotify &amp; iTunes.</string>
+    <string name="batch_sync_only_missing">ONLY MISSING ART / ARTIST</string>
+    <string name="batch_sync_missing_count">%1$d tracks need artwork or artist info</string>
+    <string name="batch_sync_start">START SYNC</string>
+    <string name="batch_sync_cancel">STOP</string>
+    <string name="batch_sync_close">DONE</string>
+    <string name="batch_sync_done">SYNC COMPLETE</string>
+    <string name="batch_sync_stat_updated">UPDATED: %1$d</string>
+    <string name="batch_sync_stat_skipped">SKIPPED: %1$d</string>
+    <string name="batch_sync_stat_failed">FAILED: %1$d</string>
+    <string name="action_cancel">CANCEL</string>
 </resources>

@@ -63,7 +63,6 @@ fun ListeningStatsOverlay(
     onPlayTrack: (AudioTrack) -> Unit,
     onDismiss: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
     val haptics = rememberCyberHaptics()
 
     val summary = remember(tracks, playStats) {

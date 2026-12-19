@@ -118,7 +118,6 @@ fun CrtScopeOverlay(
     onSkipNext: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
     val haptics = rememberCyberHaptics()
 
     DisposableEffect(Unit) {

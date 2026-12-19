@@ -127,7 +127,7 @@ fun DspPlaybackEngineCard(
                         softWrap = false
                     )
                 }
-                Slider(
+                WalkmanSlider(
                     value = dspConfig.crossfadeSeconds.toFloat(),
                     onValueChange = { raw ->
                         val next = raw.roundToInt().coerceIn(0, 10)
@@ -227,7 +227,7 @@ fun DspPlaybackEngineCard(
                         }
                     )
                 }
-                Slider(
+                WalkmanSlider(
                     value = dspConfig.fineVolumeGain,
                     onValueChange = onFineVolumeChange,
                     valueRange = 0.05f..1.0f,
@@ -354,7 +354,7 @@ fun DspStereoCalibrationCard(
                         softWrap = false
                     )
                 }
-                Slider(
+                WalkmanSlider(
                     value = dspConfig.channelBalance,
                     onValueChange = onBalanceChange,
                     valueRange = -1f..1f,
@@ -793,7 +793,7 @@ private fun ParametricCompactSlider(
                 color = accent
             )
         }
-        Slider(
+        WalkmanSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,

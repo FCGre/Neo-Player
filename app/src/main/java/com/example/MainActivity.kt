@@ -14,7 +14,6 @@ import android.app.Activity
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -114,8 +113,11 @@ import com.example.ui.components.LyricsTerminalSheet
 import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.ReplacedTacticalNavBar
 import com.example.ui.components.TacticalNavItem
+import com.example.ui.components.BatchMetadataSyncDialog
 import com.example.ui.components.BatchTagEditorDialog
+import com.example.ui.components.NowPlayingCardRenderer
 import com.example.ui.components.TagAndCoverEditorDialog
+import com.example.ui.components.WalkmanPredictiveBackContainer
 import com.example.ui.components.cyberCutShape
 import com.example.ui.navigation.WalkmanDialog
 import com.example.ui.navigation.WalkmanOverlay
@@ -274,7 +276,7 @@ private fun NeoPlayerApp(
     DisposableEffect(appContext, isLightTheme) {
         if (isLightTheme != lastAppliedLightBar) {
             lastAppliedLightBar = isLightTheme
-            runCatching {
+            try {
                 val componentActivity = appContext as? AppCompatActivity
                 if (componentActivity != null) {
                     val barStyle = if (isLightTheme) {
@@ -287,6 +289,7 @@ private fun NeoPlayerApp(
                         navigationBarStyle = barStyle
                     )
                 }
+            } catch (_: Throwable) {
             }
         }
         onDispose {}
@@ -302,7 +305,7 @@ private fun NeoPlayerApp(
                 true
             }.getOrDefault(false)
             if (!opened) {
-                runCatching {
+                try {
                     val fallback = Intent(
                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.fromParts("package", appContext.packageName, null)
@@ -310,6 +313,7 @@ private fun NeoPlayerApp(
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(fallback)
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -330,6 +334,8 @@ private fun NeoPlayerApp(
     var pendingFileTagWrite by remember {
         mutableStateOf<Triple<String, String, InFileTagWriter.TagWritePayload>?>(null)
     }
+    var batchSyncTargets by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    val batchSyncProgress by viewModel.batchSyncProgress.collectAsStateWithLifecycle()
 
     val writeTagConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -386,11 +392,7 @@ private fun NeoPlayerApp(
         }
     }
 
-    BackHandler(
-        enabled = currentTab != KuroTab.DECK && !overlayState.hasFullScreenOverlay
-    ) {
-        currentTab = KuroTab.DECK
-    }
+    // Sub-tab back gestures are handled by WalkmanPredictiveBackContainer inside NeoTabContent.
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -415,8 +417,10 @@ private fun NeoPlayerApp(
                     add(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }.toTypedArray()
-            runCatching { permissionsLauncher.launch(perms) }
-            Unit
+            try {
+                permissionsLauncher.launch(perms)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -428,7 +432,10 @@ private fun NeoPlayerApp(
                     add(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }.toTypedArray()
-            runCatching { permissionsLauncher.launch(perms) }
+            try {
+                permissionsLauncher.launch(perms)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -564,7 +571,7 @@ private fun NeoPlayerApp(
     val shareAutoEqExport: () -> Unit = remember(appContext, viewModel) {
         {
             val exportText = viewModel.buildAutoEqExportText()
-            runCatching {
+            try {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, "Walkman AutoEQ Profile")
@@ -573,6 +580,7 @@ private fun NeoPlayerApp(
                 appContext.startActivity(
                     Intent.createChooser(shareIntent, "Export AutoEQ Text").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
+            } catch (_: Throwable) {
             }
         }
     }
@@ -585,6 +593,54 @@ private fun NeoPlayerApp(
         oledPureBlack = uiState.oledPureBlack
     ) {
         CompositionLocalProvider(LocalDialogBlurController provides dialogBlurController) {
+            val posterBg = VoidBlack
+            val posterPanel = PanelElevated
+            val posterPrimary = CyberYellow
+            val posterSecondary = NeonCyan
+            val posterText = BoneWhite
+            val posterMuted = MutedSteel
+            val posterBorder = SteelBorder
+            val shareTrackPoster: (AudioTrack) -> Unit = remember(
+                appContext,
+                dspConfig,
+                posterBg,
+                posterPanel,
+                posterPrimary,
+                posterSecondary,
+                posterText,
+                posterMuted,
+                posterBorder
+            ) {
+                { track ->
+                    val palette = NowPlayingCardRenderer.PosterPalette(
+                        bg = posterBg,
+                        panel = posterPanel,
+                        primary = posterPrimary,
+                        secondary = posterSecondary,
+                        text = posterText,
+                        muted = posterMuted,
+                        border = posterBorder
+                    )
+                    mainScope.launch {
+                        val shared = NowPlayingCardRenderer.renderAndSharePoster(
+                            context = appContext,
+                            track = track,
+                            dspConfig = dspConfig,
+                            momentaryLufs = AudioEngineBus.momentaryLufs.value,
+                            palette = palette
+                        )
+                        if (!shared) {
+                            viewModel.publishTagWriteStatus("POSTER EXPORT FAILED")
+                        }
+                    }
+                }
+            }
+            val openBatchOnlineSync: (List<AudioTrack>) -> Unit = remember(viewModel) {
+                { targets ->
+                    viewModel.resetBatchOnlineMetadataSyncState()
+                    batchSyncTargets = targets
+                }
+            }
             val navLabels = KuroTab.entries.map { stringResource(it.labelRes) }
             val navItems = remember(navLabels) {
                 KuroTab.entries.mapIndexed { idx, tab ->
@@ -743,7 +799,10 @@ private fun NeoPlayerApp(
                                 onRequestStorageOrRescan = requestStorageOrRescan,
                                 onImportFiles = launchAudioPicker,
                                 onScanFolder = { folderScanLauncher.launch(null) },
-                                onDeleteTracks = triggerDeleteTracks
+                                onDeleteTracks = triggerDeleteTracks,
+                                hasFullScreenOverlay = overlayState.hasFullScreenOverlay,
+                                onShareCurrentTrackPoster = shareTrackPoster,
+                                onOpenBatchOnlineSync = openBatchOnlineSync
                             )
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = currentTab != KuroTab.DECK && uiState.currentTrack != null,
@@ -819,7 +878,10 @@ private fun NeoPlayerApp(
                                 onRequestStorageOrRescan = requestStorageOrRescan,
                                 onImportFiles = launchAudioPicker,
                                 onScanFolder = { folderScanLauncher.launch(null) },
-                                onDeleteTracks = triggerDeleteTracks
+                                onDeleteTracks = triggerDeleteTracks,
+                                hasFullScreenOverlay = overlayState.hasFullScreenOverlay,
+                                onShareCurrentTrackPoster = shareTrackPoster,
+                                onOpenBatchOnlineSync = openBatchOnlineSync
                             )
 
                             AnimatedVisibility(
@@ -853,15 +915,20 @@ private fun NeoPlayerApp(
                 enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.95f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
             ) {
-                CrtScopeOverlay(
-                    track = uiState.currentTrack,
-                    telemetryFlow = viewModel.telemetry,
-                    isPlaying = uiState.isPlaying,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipPrevious = viewModel::skipPrevious,
-                    onSkipNext = viewModel::skipNext,
+                WalkmanPredictiveBackContainer(
+                    enabled = true,
                     onDismiss = overlayState::dismissOverlay
-                )
+                ) {
+                    CrtScopeOverlay(
+                        track = uiState.currentTrack,
+                        telemetryFlow = viewModel.telemetry,
+                        isPlaying = uiState.isPlaying,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSkipNext = viewModel::skipNext,
+                        onDismiss = overlayState::dismissOverlay
+                    )
+                }
             }
 
             // Replaced-Style Synced CRT Lyrics Terminal Overlay
@@ -870,19 +937,24 @@ private fun NeoPlayerApp(
                 enter = slideInVertically { it / 2 } + fadeIn(tween(220)),
                 exit = slideOutVertically { it / 2 } + fadeOut(tween(180))
             ) {
-                LyricsTerminalSheet(
-                    track = uiState.currentTrack,
-                    lyrics = uiState.activeLyrics,
-                    positionMsFlow = viewModel.playbackPositionMs,
-                    lyricsOffsetMs = uiState.lyricsOffsetMs,
-                    isFetchingOnline = uiState.isFetchingOnlineLyrics,
-                    onSeekTo = viewModel::seekTo,
-                    onFetchOnlineClick = viewModel::fetchOnlineLyricsForCurrentTrack,
-                    onAdjustOffset = viewModel::adjustLyricsOffset,
-                    onResetOffset = viewModel::resetLyricsOffset,
-                    onImportLrcClick = { launchLrcPicker(uiState.currentTrack?.id) },
+                WalkmanPredictiveBackContainer(
+                    enabled = true,
                     onDismiss = overlayState::dismissOverlay
-                )
+                ) {
+                    LyricsTerminalSheet(
+                        track = uiState.currentTrack,
+                        lyrics = uiState.activeLyrics,
+                        positionMsFlow = viewModel.playbackPositionMs,
+                        lyricsOffsetMs = uiState.lyricsOffsetMs,
+                        isFetchingOnline = uiState.isFetchingOnlineLyrics,
+                        onSeekTo = viewModel::seekTo,
+                        onFetchOnlineClick = viewModel::fetchOnlineLyricsForCurrentTrack,
+                        onAdjustOffset = viewModel::adjustLyricsOffset,
+                        onResetOffset = viewModel::resetLyricsOffset,
+                        onImportLrcClick = { launchLrcPicker(uiState.currentTrack?.id) },
+                        onDismiss = overlayState::dismissOverlay
+                    )
+                }
             }
 
             // Full-Screen Gesture-Driven Car / Cyber HUD Mode
@@ -891,20 +963,25 @@ private fun NeoPlayerApp(
                 enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
             ) {
-                CarHudOverlay(
-                    track = uiState.currentTrack,
-                    isPlaying = uiState.isPlaying,
-                    positionMsFlow = viewModel.playbackPositionMs,
-                    durationMs = uiState.durationMs.takeIf { it > 0L } ?: (uiState.currentTrack?.durationMs ?: 1000L),
-                    fineVolumeGain = dspConfig.fineVolumeGain,
-                    hasActiveLoop = uiState.loopPointAMs != null && uiState.loopPointBMs != null,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onPrevious = viewModel::skipPrevious,
-                    onNext = viewModel::skipNext,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onStepFineVolume = viewModel::stepFineVolume,
+                WalkmanPredictiveBackContainer(
+                    enabled = true,
                     onDismiss = overlayState::dismissOverlay
-                )
+                ) {
+                    CarHudOverlay(
+                        track = uiState.currentTrack,
+                        isPlaying = uiState.isPlaying,
+                        positionMsFlow = viewModel.playbackPositionMs,
+                        durationMs = uiState.durationMs.takeIf { it > 0L } ?: (uiState.currentTrack?.durationMs ?: 1000L),
+                        fineVolumeGain = dspConfig.fineVolumeGain,
+                        hasActiveLoop = uiState.loopPointAMs != null && uiState.loopPointBMs != null,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onPrevious = viewModel::skipPrevious,
+                        onNext = viewModel::skipNext,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onStepFineVolume = viewModel::stepFineVolume,
+                        onDismiss = overlayState::dismissOverlay
+                    )
+                }
             }
 
             // Full-Screen Desk / StandBy Retro Tape Deck & Bedside Clock Mode
@@ -913,18 +990,23 @@ private fun NeoPlayerApp(
                 enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.97f),
                 exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.97f)
             ) {
-                DeskStandByOverlay(
-                    track = uiState.currentTrack,
-                    isPlaying = uiState.isPlaying,
-                    chronosActive = dspConfig.chronosActive,
-                    playbackSpeed = dspConfig.playbackSpeed,
-                    positionMsFlow = viewModel.playbackPositionMs,
-                    durationMs = uiState.durationMs.takeIf { it > 0L } ?: (uiState.currentTrack?.durationMs ?: 1000L),
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipPrevious = viewModel::skipPrevious,
-                    onSkipNext = viewModel::skipNext,
+                WalkmanPredictiveBackContainer(
+                    enabled = true,
                     onDismiss = overlayState::dismissOverlay
-                )
+                ) {
+                    DeskStandByOverlay(
+                        track = uiState.currentTrack,
+                        isPlaying = uiState.isPlaying,
+                        chronosActive = dspConfig.chronosActive,
+                        playbackSpeed = dspConfig.playbackSpeed,
+                        positionMsFlow = viewModel.playbackPositionMs,
+                        durationMs = uiState.durationMs.takeIf { it > 0L } ?: (uiState.currentTrack?.durationMs ?: 1000L),
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSkipNext = viewModel::skipNext,
+                        onDismiss = overlayState::dismissOverlay
+                    )
+                }
             }
 
             // Full-Screen Cyberpunk Listening Telemetry & Statistics Terminal
@@ -933,15 +1015,20 @@ private fun NeoPlayerApp(
                 enter = slideInVertically { it / 2 } + fadeIn(tween(220)),
                 exit = slideOutVertically { it / 2 } + fadeOut(tween(180))
             ) {
-                ListeningStatsOverlay(
-                    tracks = uiState.tracks,
-                    playStats = uiState.playStats,
-                    onPlayTrack = { track ->
-                        viewModel.selectAndPlayTrack(track)
-                        currentTab = KuroTab.DECK
-                    },
+                WalkmanPredictiveBackContainer(
+                    enabled = true,
                     onDismiss = overlayState::dismissOverlay
-                )
+                ) {
+                    ListeningStatsOverlay(
+                        tracks = uiState.tracks,
+                        playStats = uiState.playStats,
+                        onPlayTrack = { track ->
+                            viewModel.selectAndPlayTrack(track)
+                            currentTab = KuroTab.DECK
+                        },
+                        onDismiss = overlayState::dismissOverlay
+                    )
+                }
             }
 
             // Full-Screen Frosted System Settings & Maintenance Terminal (with FCGRE Creator Plate)
@@ -953,84 +1040,89 @@ private fun NeoPlayerApp(
                 val losslessCount = remember(uiState.tracks) {
                     uiState.tracks.count { it.isLossless }
                 }
-                SettingsScreen(
-                    dspConfig = dspConfig,
-                    telemetryFlow = viewModel.telemetry,
-                    themeMode = uiState.themeMode,
-                    hapticStrength = uiState.hapticStrength,
-                    mechanicalSfxEnabled = uiState.mechanicalSfxEnabled,
-                    crtScanlinesEnabled = uiState.crtScanlinesEnabled,
-                    oledPureBlack = uiState.oledPureBlack,
-                    keepScreenOn = uiState.keepScreenOn,
-                    pauseOnHeadsetDisconnect = uiState.pauseOnHeadsetDisconnect,
-                    autoResumeOnHeadsetConnect = uiState.autoResumeOnHeadsetConnect,
-                    volumeLongPressSkip = uiState.volumeLongPressSkip,
-                    resumeLastPosition = uiState.resumeLastPosition,
-                    hardwareOffloadEnabled = uiState.hardwareOffloadEnabled,
-                    lossyHeadroomGuard = uiState.lossyHeadroomGuard,
-                    floatOutputEnabled = uiState.floatOutputEnabled,
-                    usbDacDirectRateEnabled = uiState.usbDacDirectRateEnabled,
-                    dolbyAtmosEnabled = uiState.dolbyAtmosEnabled,
-                    visualizerPeakHold = uiState.visualizerPeakHold,
-                    visualizerSensitivity = uiState.visualizerSensitivity,
-                    hideShortClips = uiState.hideShortClips,
-                    minTrackDurationSec = uiState.minTrackDurationSec,
-                    excludedFolders = uiState.excludedFolders,
-                    allDiscoveredFolders = uiState.allDiscoveredFolders,
-                    seekStepSeconds = uiState.seekStepSeconds,
-                    hardwareProfile = hardwareProfile,
-                    activeOutputRoute = uiState.activeOutputRoute,
-                    trackCount = uiState.tracks.size,
-                    losslessCount = losslessCount,
-                    playlistCount = uiState.playlists.size,
-                    hasStoragePermission = uiState.hasStoragePermission,
-                    sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
-                    sleepTimerTotalMinFlow = viewModel.sleepTimerTotalMin,
-                    sleepTimerEndOfTrackFlow = viewModel.sleepTimerEndOfTrack,
-                    onSelectThemeMode = viewModel::setThemeMode,
-                    onSelectHapticStrength = viewModel::setHapticStrength,
-                    onToggleMechanicalSfx = viewModel::toggleMechanicalSfx,
-                    onToggleCrtScanlines = viewModel::toggleCrtScanlines,
-                    onToggleOledPureBlack = viewModel::toggleOledPureBlack,
-                    onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
-                    onSelectPerformanceMode = viewModel::setPerformanceMode,
-                    onOpenBatterySettings = openBatterySettings,
-                    onCrossfadeChange = viewModel::updateCrossfadeSeconds,
-                    onToggleSkipSilence = viewModel::toggleSkipSilence,
-                    onFineVolumeChange = viewModel::updateFineVolume,
-                    onStepFineVolume = viewModel::stepFineVolume,
-                    onToggleResumeLastPosition = viewModel::toggleResumeLastPosition,
-                    onTogglePauseOnDisconnect = viewModel::togglePauseOnHeadsetDisconnect,
-                    onToggleAutoResumeHeadset = viewModel::toggleAutoResumeOnHeadsetConnect,
-                    onToggleVolumeLongPressSkip = viewModel::toggleVolumeLongPressSkip,
-                    onSelectSeekStepSeconds = viewModel::setSeekStepSeconds,
-                    onToggleAutoDeviceProfiles = viewModel::toggleAutoDeviceProfiles,
-                    onToggleReplayGain = viewModel::toggleReplayGain,
-                    onReplayGainTargetChange = viewModel::updateReplayGainTarget,
-                    onToggleHardwareOffload = viewModel::toggleHardwareOffload,
-                    onToggleLossyHeadroomGuard = viewModel::toggleLossyHeadroomGuard,
-                    onToggleFloatOutput = viewModel::toggleFloatOutput,
-                    onToggleUsbDacDirectRate = viewModel::toggleUsbDacDirectRate,
-                    onToggleDolbyAtmos = viewModel::toggleDolbyAtmos,
-                    onToggleVisualizerPeakHold = viewModel::toggleVisualizerPeakHold,
-                    onSelectVisualizerSensitivity = viewModel::setVisualizerSensitivity,
-                    onSetSleepTimer = viewModel::setSleepTimerMinutes,
-                    onSetSleepEndOfTrack = viewModel::setSleepTimerEndOfTrack,
-                    onToggleHideShortClips = viewModel::toggleHideShortClips,
-                    onSelectMinTrackDurationSec = viewModel::setMinTrackDurationSec,
-                    onToggleExcludedFolder = viewModel::toggleExcludedFolder,
-                    onExportBackup = launchBackupExport,
-                    onRestoreBackup = launchBackupRestore,
-                    onExportDiagnostics = launchDiagnosticsExport,
-                    onRescanLibrary = requestStorageOrRescan,
-                    onImportFiles = launchAudioPicker,
-                    onScanFolder = { folderScanLauncher.launch(null) },
-                    onClearCaches = viewModel::clearAppCaches,
-                    onResetAllSettings = viewModel::resetAllSettings,
-                    onSelectPersianFontStyle = viewModel::setPersianFontStyle,
-                    onRefreshBluetoothBattery = viewModel::refreshBluetoothBattery,
+                WalkmanPredictiveBackContainer(
+                    enabled = true,
                     onDismiss = overlayState::dismissOverlay
-                )
+                ) {
+                    SettingsScreen(
+                        dspConfig = dspConfig,
+                        telemetryFlow = viewModel.telemetry,
+                        themeMode = uiState.themeMode,
+                        hapticStrength = uiState.hapticStrength,
+                        mechanicalSfxEnabled = uiState.mechanicalSfxEnabled,
+                        crtScanlinesEnabled = uiState.crtScanlinesEnabled,
+                        oledPureBlack = uiState.oledPureBlack,
+                        keepScreenOn = uiState.keepScreenOn,
+                        pauseOnHeadsetDisconnect = uiState.pauseOnHeadsetDisconnect,
+                        autoResumeOnHeadsetConnect = uiState.autoResumeOnHeadsetConnect,
+                        volumeLongPressSkip = uiState.volumeLongPressSkip,
+                        resumeLastPosition = uiState.resumeLastPosition,
+                        hardwareOffloadEnabled = uiState.hardwareOffloadEnabled,
+                        lossyHeadroomGuard = uiState.lossyHeadroomGuard,
+                        floatOutputEnabled = uiState.floatOutputEnabled,
+                        usbDacDirectRateEnabled = uiState.usbDacDirectRateEnabled,
+                        dolbyAtmosEnabled = uiState.dolbyAtmosEnabled,
+                        visualizerPeakHold = uiState.visualizerPeakHold,
+                        visualizerSensitivity = uiState.visualizerSensitivity,
+                        hideShortClips = uiState.hideShortClips,
+                        minTrackDurationSec = uiState.minTrackDurationSec,
+                        excludedFolders = uiState.excludedFolders,
+                        allDiscoveredFolders = uiState.allDiscoveredFolders,
+                        seekStepSeconds = uiState.seekStepSeconds,
+                        hardwareProfile = hardwareProfile,
+                        activeOutputRoute = uiState.activeOutputRoute,
+                        trackCount = uiState.tracks.size,
+                        losslessCount = losslessCount,
+                        playlistCount = uiState.playlists.size,
+                        hasStoragePermission = uiState.hasStoragePermission,
+                        sleepTimerRemainingMsFlow = viewModel.sleepTimerRemainingMs,
+                        sleepTimerTotalMinFlow = viewModel.sleepTimerTotalMin,
+                        sleepTimerEndOfTrackFlow = viewModel.sleepTimerEndOfTrack,
+                        onSelectThemeMode = viewModel::setThemeMode,
+                        onSelectHapticStrength = viewModel::setHapticStrength,
+                        onToggleMechanicalSfx = viewModel::toggleMechanicalSfx,
+                        onToggleCrtScanlines = viewModel::toggleCrtScanlines,
+                        onToggleOledPureBlack = viewModel::toggleOledPureBlack,
+                        onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
+                        onSelectPerformanceMode = viewModel::setPerformanceMode,
+                        onOpenBatterySettings = openBatterySettings,
+                        onCrossfadeChange = viewModel::updateCrossfadeSeconds,
+                        onToggleSkipSilence = viewModel::toggleSkipSilence,
+                        onFineVolumeChange = viewModel::updateFineVolume,
+                        onStepFineVolume = viewModel::stepFineVolume,
+                        onToggleResumeLastPosition = viewModel::toggleResumeLastPosition,
+                        onTogglePauseOnDisconnect = viewModel::togglePauseOnHeadsetDisconnect,
+                        onToggleAutoResumeHeadset = viewModel::toggleAutoResumeOnHeadsetConnect,
+                        onToggleVolumeLongPressSkip = viewModel::toggleVolumeLongPressSkip,
+                        onSelectSeekStepSeconds = viewModel::setSeekStepSeconds,
+                        onToggleAutoDeviceProfiles = viewModel::toggleAutoDeviceProfiles,
+                        onToggleReplayGain = viewModel::toggleReplayGain,
+                        onReplayGainTargetChange = viewModel::updateReplayGainTarget,
+                        onToggleHardwareOffload = viewModel::toggleHardwareOffload,
+                        onToggleLossyHeadroomGuard = viewModel::toggleLossyHeadroomGuard,
+                        onToggleFloatOutput = viewModel::toggleFloatOutput,
+                        onToggleUsbDacDirectRate = viewModel::toggleUsbDacDirectRate,
+                        onToggleDolbyAtmos = viewModel::toggleDolbyAtmos,
+                        onToggleVisualizerPeakHold = viewModel::toggleVisualizerPeakHold,
+                        onSelectVisualizerSensitivity = viewModel::setVisualizerSensitivity,
+                        onSetSleepTimer = viewModel::setSleepTimerMinutes,
+                        onSetSleepEndOfTrack = viewModel::setSleepTimerEndOfTrack,
+                        onToggleHideShortClips = viewModel::toggleHideShortClips,
+                        onSelectMinTrackDurationSec = viewModel::setMinTrackDurationSec,
+                        onToggleExcludedFolder = viewModel::toggleExcludedFolder,
+                        onExportBackup = launchBackupExport,
+                        onRestoreBackup = launchBackupRestore,
+                        onExportDiagnostics = launchDiagnosticsExport,
+                        onRescanLibrary = requestStorageOrRescan,
+                        onImportFiles = launchAudioPicker,
+                        onScanFolder = { folderScanLauncher.launch(null) },
+                        onClearCaches = viewModel::clearAppCaches,
+                        onResetAllSettings = viewModel::resetAllSettings,
+                        onSelectPersianFontStyle = viewModel::setPersianFontStyle,
+                        onRefreshBluetoothBattery = viewModel::refreshBluetoothBattery,
+                        onDismiss = overlayState::dismissOverlay
+                    )
+                }
             }
 
             // A-B Loop & Timestamped Bookmarks Console Dialog
@@ -1174,6 +1266,31 @@ private fun NeoPlayerApp(
                     onDismiss = overlayState::dismissDialog
                 )
             }
+
+            // Batch Online Cover Art & Metadata Sync Modal Dialog
+            if (batchSyncTargets.isNotEmpty()) {
+                val missingCount = remember(batchSyncTargets) {
+                    viewModel.countTracksNeedingOnlineMetadata(batchSyncTargets)
+                }
+                BatchMetadataSyncDialog(
+                    targetCount = batchSyncTargets.size,
+                    missingCount = missingCount,
+                    progress = batchSyncProgress,
+                    onStartSync = { source, onlyMissing ->
+                        viewModel.startBatchOnlineMetadataSync(
+                            targets = batchSyncTargets,
+                            sourceFilter = source,
+                            onlyMissingCoverOrArtist = onlyMissing
+                        )
+                    },
+                    onCancelSync = viewModel::cancelBatchOnlineMetadataSync,
+                    onDismiss = {
+                        viewModel.cancelBatchOnlineMetadataSync()
+                        viewModel.resetBatchOnlineMetadataSyncState()
+                        batchSyncTargets = emptyList()
+                    }
+                )
+            }
         }
         }
     }
@@ -1307,9 +1424,16 @@ private fun NeoTabContent(
     onRequestStorageOrRescan: () -> Unit,
     onImportFiles: () -> Unit,
     onScanFolder: () -> Unit,
-    onDeleteTracks: (List<AudioTrack>) -> Unit
+    onDeleteTracks: (List<AudioTrack>) -> Unit,
+    hasFullScreenOverlay: Boolean,
+    onShareCurrentTrackPoster: (AudioTrack) -> Unit,
+    onOpenBatchOnlineSync: (List<AudioTrack>) -> Unit
 ) {
     val nonDeckBottomPad = if (bottomClearanceForMiniBar) 74.dp else 0.dp
+    WalkmanPredictiveBackContainer(
+        enabled = currentTab != KuroTab.DECK && !hasFullScreenOverlay,
+        onDismiss = { onNavigateToTab(KuroTab.DECK) }
+    ) {
     AnimatedContent(
         targetState = currentTab,
         transitionSpec = {
@@ -1372,7 +1496,8 @@ private fun NeoTabContent(
                     seekStepSeconds = uiState.seekStepSeconds,
                     onSeekBySeconds = viewModel::seekBySeconds,
                     onRequestStoragePermission = onRequestStorageOrRescan,
-                    onImportFiles = onImportFiles
+                    onImportFiles = onImportFiles,
+                    onShareCurrentTrackPoster = onShareCurrentTrackPoster
                 )
             }
 
@@ -1416,6 +1541,7 @@ private fun NeoTabContent(
                 onRequestStorageOrRescan = onRequestStorageOrRescan,
                 onImportFilesClick = onImportFiles,
                 onScanFolderClick = onScanFolder,
+                onOpenBatchOnlineSync = onOpenBatchOnlineSync,
                 modifier = Modifier.padding(bottom = nonDeckBottomPad)
             )
 
@@ -1471,6 +1597,7 @@ private fun NeoTabContent(
                 modifier = Modifier.padding(bottom = nonDeckBottomPad)
             )
         }
+    }
     }
 }
 

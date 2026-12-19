@@ -70,6 +70,7 @@ import com.example.ui.components.DspParametricAutoEqCard
 import com.example.ui.components.DspStereoCalibrationCard
 import com.example.ui.components.DualStereoVuBar
 import com.example.ui.components.EqResponseCurveCanvas
+import com.example.ui.components.WalkmanSlider
 import com.example.ui.components.rememberCyberHaptics
 import com.example.ui.theme.BoneWhite
 import com.example.ui.theme.CyberYellow
@@ -928,7 +929,7 @@ private fun VerticalEqFader(
             color = if (gainDb > 0.2f) CyberYellow else if (gainDb < -0.2f) NeonCyan else MutedSteel
         )
 
-        Slider(
+        WalkmanSlider(
             value = gainDb,
             onValueChange = { next ->
                 val prevStep = gainDb.roundToInt()
@@ -1011,7 +1012,7 @@ private fun DspSliderRow(
                 softWrap = false
             )
         }
-        Slider(
+        WalkmanSlider(
             value = value,
             onValueChange = { next ->
                 if (abs(next - value) / rangeSpan >= 0.04f) {

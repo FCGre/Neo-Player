@@ -206,7 +206,7 @@ fun PlaybackSpeedDialog(
 
                 // Continuous Precision Slider
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Slider(
+                    WalkmanSlider(
                         value = currentSpeed.coerceIn(0.25f, 2.50f),
                         onValueChange = { next ->
                             val snapped = round(next * 20f) / 20f
@@ -338,7 +338,7 @@ fun PlaybackSpeedDialog(
                             color = if (abs(currentPitch - 1.0f) > 0.01f) NeonCyan else MutedSteel
                         )
                     }
-                    Slider(
+                    WalkmanSlider(
                         value = currentPitch.coerceIn(0.50f, 2.00f),
                         onValueChange = { next ->
                             val snapped = round(next * 20f) / 20f

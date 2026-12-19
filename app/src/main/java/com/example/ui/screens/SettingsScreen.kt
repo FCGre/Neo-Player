@@ -178,7 +178,6 @@ fun SettingsScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onDismiss)
 
     val context = LocalContext.current
     val haptics = rememberCyberHaptics()

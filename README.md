@@ -109,7 +109,7 @@ Every theme dynamically transforms the entire Deck, backdrop gradient, panels, a
 - **Settings Live Search:** Instantly filter Settings sections and options.
 - **Room SQLite + FTS4 Search:** Fast full-text library search, schema exports, self-healing migrations, and instant cold-start playback.
 - **On-Device Crash Tombstone (`WalkmanCrashReporter`):** Captures uncaught exception details locally (`filesDir/walkman_last_crash.txt`) with **Copy** and **Clear** controls directly in Settings.
-- **Lean APK & Fast Runtime:** Shared **OkHttp 4** pool, custom lightweight `WalkmanIcons` (no `material-icons-core` or `material-icons-extended`), in-memory favorite cache for zero-disk-read widget syncs, and ART **Baseline Profile**.
+- **Lean APK & Fast Runtime:** Shared **OkHttp 5.5.1** pool, custom lightweight `WalkmanIcons` (no `material-icons-core` or `material-icons-extended`), in-memory favorite cache for zero-disk-read widget syncs, and ART **Baseline Profile**.
 
 ---
 
@@ -192,7 +192,7 @@ com.example/
 └── widget/     4×1 Compact & 4×2 Expanded AppWidgets + Quick Settings Tile
 ```
 
-**Core Stack:** Kotlin 2.5 · Jetpack Compose (Material 3) · AndroidX Media3 · Room + FTS4 · DataStore · OkHttp 4 · Coil 3 · AppCompat 1.7.1 · Robolectric
+**Core Stack:** Kotlin 2.5 · Jetpack Compose (Material 3) · AndroidX Media3 · Room + FTS4 · DataStore · OkHttp 5.5.1 · Coil 3 · AppCompat 1.7.1 · Robolectric
 
 </details>
 

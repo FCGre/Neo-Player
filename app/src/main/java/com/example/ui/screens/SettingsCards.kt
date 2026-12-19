@@ -62,6 +62,7 @@ import com.example.model.DspConfig
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.CyberPanel
 import com.example.ui.components.HapticStrength
+import com.example.ui.components.WalkmanSlider
 import com.example.ui.components.rememberCyberHaptics
 import com.example.ui.theme.ArcadePixelFontFamily
 import com.example.ui.theme.BoneWhite
@@ -666,7 +667,7 @@ internal fun SettingsOutputAndLoudnessCard(
                             color = CyberYellow
                         )
                     }
-                    Slider(
+                    WalkmanSlider(
                         value = dspConfig.replayGainTargetDb,
                         onValueChange = { next ->
                             if (abs(next - dspConfig.replayGainTargetDb) >= 0.5f) {

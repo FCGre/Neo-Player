@@ -31,9 +31,10 @@ object WalkmanCrashReporter {
             val appCtx = context.applicationContext
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-                runCatching {
+                try {
                     val report = buildCrashReport(thread, throwable)
                     File(appCtx.filesDir, CRASH_FILE_NAME).writeText(report)
+                } catch (_: Throwable) {
                 }
                 previous?.uncaughtException(thread, throwable)
             }
@@ -66,9 +67,10 @@ object WalkmanCrashReporter {
     }
 
     fun clearLastCrash(context: Context) {
-        runCatching {
+        try {
             val file = File(context.applicationContext.filesDir, CRASH_FILE_NAME)
             if (file.exists()) file.delete()
+        } catch (_: Throwable) {
         }
     }
 }

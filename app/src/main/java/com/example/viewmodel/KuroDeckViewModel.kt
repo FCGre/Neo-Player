@@ -129,7 +129,12 @@ data class KuroDeckUiState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class KuroDeckViewModel(application: Application) : AndroidViewModel(application) {
+class KuroDeckViewModel(
+    application: Application,
+    private val savedStateHandle: androidx.lifecycle.SavedStateHandle
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(application, androidx.lifecycle.SavedStateHandle())
 
     private val startupExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         com.example.util.WalkmanDiagnostics.log(
@@ -146,6 +151,11 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         legacyPrefs = prefs
     )
     private val metadataCoordinator = TrackMetadataCoordinator(application, libraryRepository)
+    private val batchSyncCoordinator = BatchMetadataSyncCoordinator(application, libraryRepository)
+    private val _batchSyncProgress = MutableStateFlow(BatchSyncProgress())
+    val batchSyncProgress: StateFlow<BatchSyncProgress> = _batchSyncProgress.asStateFlow()
+    private var batchSyncJob: Job? = null
+    private var mediaStoreObserver: android.database.ContentObserver? = null
     private val deviceProfiler = OutputDeviceProfiler(application)
     private val dspManager = DspProfileManager(prefs, safeScope)
     private val sleepTimer = SleepTimerController(safeScope)
@@ -330,15 +340,26 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     // All background ViewModel coroutines inherit startupExceptionHandler via safeScope.
 
     init {
-        runCatching { WalkmanSfxEngine.init(application) }
-        runCatching { deviceProfiler.start() }
-        runCatching {
+        try { WalkmanSfxEngine.init(application) } catch (_: Throwable) {}
+        try { deviceProfiler.start() } catch (_: Throwable) {}
+        try {
             com.example.audio.DolbySpatialManager(application)
                 .refreshState(AudioEngineBus.currentConfigSnapshot.pureDirectBypass)
+        } catch (_: Throwable) {}
+        if (checkAudioPermission(application)) {
+            mediaStoreObserver = try {
+                MediaStoreAudioLoader.registerAudioStoreObserver(application) {
+                    if (!_uiState.value.isScanning) {
+                        refreshDeviceLibrary(silentBackground = true)
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            }
         }
         observeOutputDeviceChanges()
         observeExternalServiceEvents()
-        runCatching { connectMediaSession() }
+        try { connectMediaSession() } catch (_: Throwable) {}
         bootstrapLibraryAndPreferences()
         startEventDrivenPositionLoop()
     }
@@ -1051,18 +1072,37 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         safeScope.launch(startupExceptionHandler) {
             val context = getApplication<Application>()
             val hasPerm = checkAudioPermission(context)
-            val previousTrackIds = _uiState.value.tracks.mapTo(HashSet()) { it.id }
+            val previousTracks = _uiState.value.tracks
+            val previousTrackIds = previousTracks.mapTo(HashSet()) { it.id }
 
             if (!silentBackground) {
+                val isFa = java.util.Locale.getDefault().language.equals("fa", ignoreCase = true)
                 _uiState.update {
                     it.copy(
                         hasStoragePermission = hasPerm,
                         isScanning = true,
-                        statusBanner = if (hasPerm) "SCANNING INTERNAL STORAGE..." else null
+                        statusBanner = if (hasPerm) {
+                            if (isFa) "در حال بررسی فایل‌های صوتی جدید..." else "SCANNING INTERNAL STORAGE..."
+                        } else null
                     )
+                }
+                // On manual rescan, nudge MediaScanner so newly downloaded/copied tracks are indexed immediately
+                if (hasPerm) {
+                    MediaStoreAudioLoader.triggerMediaRescan(context)
                 }
             } else {
                 _uiState.update { it.copy(hasStoragePermission = hasPerm) }
+            }
+            if (hasPerm && mediaStoreObserver == null) {
+                mediaStoreObserver = try {
+                    MediaStoreAudioLoader.registerAudioStoreObserver(context) {
+                        if (!_uiState.value.isScanning) {
+                            refreshDeviceLibrary(silentBackground = true)
+                        }
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
             }
 
             val savedFavorites = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
@@ -1119,15 +1159,21 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             val newTrackIds = merged.mapTo(HashSet(merged.size)) { it.id }
-            val addedCount = newTrackIds.count { it !in previousTrackIds }
-            val removedCount = previousTrackIds.count { it !in newTrackIds }
-            val libraryChanged = addedCount > 0 || removedCount > 0
+            val scanDelta = LibraryRefreshCoordinator.computeDelta(previousTracks, merged)
+            val addedCount = scanDelta.addedCount
+            val removedCount = scanDelta.removedCount
+            val libraryChanged = scanDelta.hasChanges
 
             val stateNow = _uiState.value
             val isInitialRestore = stateNow.currentTrackId == null
-            val preferredId = stateNow.currentTrackId ?: lastSavedTrackId
+            val preferredId = stateNow.currentTrackId
+                ?: savedStateHandle.get<String>("active_track_id")
+                ?: lastSavedTrackId
             val activeTrack = merged.firstOrNull { it.id == preferredId }
                 ?: merged.firstOrNull()
+            if (activeTrack != null) {
+                savedStateHandle["active_track_id"] = activeTrack.id
+            }
             val restoredPos = if (isInitialRestore && activeTrack != null && activeTrack.id == lastSavedTrackId && stateNow.resumeLastPosition) {
                 lastSavedPositionMs.coerceIn(0L, (activeTrack.durationMs - 1500L).coerceAtLeast(0L))
             } else {
@@ -1153,31 +1199,31 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             } else {
                 val filteredUnshuffled = unshuffledQueueTrackIds.filter { it in newTrackIds }
                 val existingSet = filteredUnshuffled.toHashSet()
-                unshuffledQueueTrackIds = if (addedCount > 0 && filteredUnshuffled.size == previousTrackIds.size) {
+                unshuffledQueueTrackIds = if (addedCount > 0 && filteredUnshuffled.size == (previousTrackIds.size - removedCount).coerceAtLeast(0)) {
                     filteredUnshuffled + merged.map { it.id }.filter { it !in existingSet }
                 } else {
                     filteredUnshuffled.ifEmpty { merged.map { it.id } }
                 }
             }
 
-            val resolvedQueue = when {
-                validExistingQueue.isEmpty() -> {
-                    if (stateNow.shuffleEnabled) {
-                        WalkmanShuffleEngine.generateBalancedShuffle(
-                            tracks = merged,
-                            anchorTrackId = activeTrack?.id,
-                            recentTrackIds = currentRecentShuffleCooldownSet()
-                        )
-                    } else {
-                        merged
-                    }
+            val resolvedQueue = if (validExistingQueue.isEmpty()) {
+                if (stateNow.shuffleEnabled) {
+                    WalkmanShuffleEngine.generateBalancedShuffle(
+                        tracks = merged,
+                        anchorTrackId = activeTrack?.id,
+                        recentTrackIds = currentRecentShuffleCooldownSet()
+                    )
+                } else {
+                    merged
                 }
-                addedCount > 0 && validExistingQueue.size == previousTrackIds.size -> {
-                    // Append newly discovered tracks automatically when user is playing the full library queue
-                    val appendedIds = merged.map { it.id }.filter { it !in validExistingQueue.toSet() }
-                    resolveQueueTracks(merged, validExistingQueue + appendedIds)
-                }
-                else -> resolveQueueTracks(merged, validExistingQueue)
+            } else {
+                val updatedIds = LibraryRefreshCoordinator.buildUpdatedQueueIds(
+                    existingQueueIds = stateNow.queueTrackIds,
+                    previousTracks = previousTracks,
+                    mergedTracks = merged,
+                    delta = scanDelta
+                )
+                resolveQueueTracks(merged, updatedIds)
             }
             val nextQueueIds = resolvedQueue.map { it.id }
 
@@ -1185,14 +1231,15 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                 _playbackPositionMs.value = restoredPos
             }
 
-            val nextBanner = when {
-                silentBackground && addedCount > 0 -> "+$addedCount NEW TRACK${if (addedCount == 1) "" else "S"} DETECTED"
-                silentBackground && removedCount > 0 -> "LIBRARY SYNCED // ${merged.size} TRACKS"
-                silentBackground -> stateNow.statusBanner
-                merged.isNotEmpty() -> "LOADED ${merged.size} INTERNAL TRACKS"
-                hasPerm -> "NO AUDIO FILES FOUND IN STORAGE"
-                else -> "STORAGE PERMISSION REQUIRED"
-            }
+            val isFa = java.util.Locale.getDefault().language.equals("fa", ignoreCase = true)
+            val nextBanner = LibraryRefreshCoordinator.buildStatusBanner(
+                delta = scanDelta,
+                totalTracks = merged.size,
+                hasPermission = hasPerm,
+                silentBackground = silentBackground,
+                currentBanner = stateNow.statusBanner,
+                isPersian = isFa
+            )
 
             _uiState.update {
                 it.copy(
@@ -3137,7 +3184,72 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun countTracksNeedingOnlineMetadata(targets: List<AudioTrack>): Int =
+        targets.count { batchSyncCoordinator.needsArtworkOrMetadata(it) }
+
+    fun startBatchOnlineMetadataSync(
+        targets: List<AudioTrack>,
+        sourceFilter: com.example.data.MetadataSourceFilter,
+        onlyMissingCoverOrArtist: Boolean
+    ) {
+        batchSyncJob?.cancel()
+        batchSyncJob = safeScope.launch {
+            val result = batchSyncCoordinator.syncTracks(
+                targets = targets,
+                existingOverrides = _uiState.value.tagOverrides,
+                sourceFilter = sourceFilter,
+                onlyMissingCoverOrArtist = onlyMissingCoverOrArtist,
+                onProgress = { prog -> _batchSyncProgress.value = prog },
+                onTrackUpdated = { merged ->
+                    _uiState.update { state ->
+                        val nextOverrides = state.tagOverrides + (merged.trackId to merged)
+                        val updatedTracks = state.tracks.map { tr ->
+                            if (tr.id == merged.trackId) applyTagOverride(tr, merged) else tr
+                        }
+                        val updatedQueue = resolveQueueTracks(updatedTracks, state.queueTrackIds)
+                        val updatedCurrent = updatedTracks.firstOrNull { it.id == state.currentTrackId }
+                            ?: state.currentTrack
+                        state.copy(
+                            tagOverrides = nextOverrides,
+                            tracks = updatedTracks,
+                            queueTracks = updatedQueue,
+                            currentTrack = updatedCurrent
+                        )
+                    }
+                }
+            )
+            if (result.updated > 0) {
+                safeScope.launch(Dispatchers.IO) {
+                    libraryRepository.saveCachedTracks(_uiState.value.tracks)
+                }
+                _uiState.value.currentTrack?.let { cur ->
+                    syncAllWidgetsAndTile(getApplication(), cur, _uiState.value.isPlaying)
+                }
+            }
+        }
+    }
+
+    fun cancelBatchOnlineMetadataSync() {
+        batchSyncJob?.cancel()
+        batchSyncJob = null
+        _batchSyncProgress.update { it.copy(isRunning = false, isDone = true) }
+    }
+
+    fun resetBatchOnlineMetadataSyncState() {
+        batchSyncJob?.cancel()
+        batchSyncJob = null
+        _batchSyncProgress.value = BatchSyncProgress()
+    }
+
     override fun onCleared() {
+        batchSyncJob?.cancel()
+        mediaStoreObserver?.let { obs ->
+            try {
+                getApplication<Application>().contentResolver.unregisterContentObserver(obs)
+            } catch (_: Throwable) {
+            }
+        }
+        mediaStoreObserver = null
         sleepTimer.clear()
         dspManager.cancel()
         paletteJob?.cancel()

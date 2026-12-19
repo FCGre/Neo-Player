@@ -85,7 +85,6 @@ fun CarHudOverlay(
     onStepFineVolume: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
     val haptics = rememberCyberHaptics()
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val safeDuration = durationMs.coerceAtLeast(1L)

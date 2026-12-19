@@ -104,7 +104,6 @@ fun DeskStandByOverlay(
     onSkipNext: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
 
     val context = LocalContext.current
     DisposableEffect(context) {

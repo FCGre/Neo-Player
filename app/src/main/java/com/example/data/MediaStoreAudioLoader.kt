@@ -2,10 +2,16 @@ package com.example.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.ContentObserver
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.net.toUri
+import java.io.File
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.util.HardwareProfile
@@ -83,7 +89,11 @@ object MediaStoreAudioLoader {
         }.toTypedArray()
 
         val minDurationMs = if (com.example.audio.AudioEngineBus.hideShortClips) 30_000 else 3_000
-        val selection = "${MediaStore.Audio.Media.DURATION} >= $minDurationMs"
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.Audio.Media.DURATION} >= $minDurationMs AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
+        } else {
+            "${MediaStore.Audio.Media.DURATION} >= $minDurationMs"
+        }
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
         try {
@@ -303,5 +313,124 @@ object MediaStoreAudioLoader {
                 embeddedLyrics = info.embeddedLyrics ?: track.embeddedLyrics
             )
         }
+    }
+
+    private val AUDIO_EXTENSIONS = setOf(
+        "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "alac", "aiff", "aif"
+    )
+
+    /**
+     * Nudges Android's MediaScanner on standard public audio directories so newly downloaded
+     * or copied songs are indexed immediately into [MediaStore] before a manual rescan.
+     * Scoped-Storage friendly — skips silently if a folder is inaccessible.
+     */
+    suspend fun triggerMediaRescan(context: Context): Int = withContext(Dispatchers.IO) {
+        val dirs = listOf(
+            Environment.DIRECTORY_MUSIC,
+            Environment.DIRECTORY_DOWNLOADS,
+            Environment.DIRECTORY_PODCASTS,
+            Environment.DIRECTORY_AUDIOBOOKS
+        ).mapNotNull { dirType ->
+            try {
+                @Suppress("DEPRECATION")
+                Environment.getExternalStoragePublicDirectory(dirType)
+            } catch (_: Throwable) {
+                null
+            }
+        }.filter { it.exists() && it.isDirectory && it.canRead() }
+
+        val paths = ArrayList<String>()
+        for (root in dirs) {
+            collectAudioPaths(root, paths, depth = 0, maxDepth = 4, maxFiles = 1200)
+        }
+        if (paths.isEmpty()) return@withContext 0
+
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                    var remaining = paths.size
+                    val lock = Any()
+                    MediaScannerConnection.scanFile(
+                        context.applicationContext,
+                        paths.toTypedArray(),
+                        null
+                    ) { _, _ ->
+                        val done = synchronized(lock) {
+                            remaining--
+                            remaining <= 0
+                        }
+                        if (done && cont.isActive) {
+                            cont.resumeWith(Result.success(paths.size))
+                        }
+                    }
+                }
+            } ?: paths.size
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    private fun collectAudioPaths(
+        dir: File,
+        out: MutableList<String>,
+        depth: Int,
+        maxDepth: Int,
+        maxFiles: Int
+    ) {
+        if (depth > maxDepth || out.size >= maxFiles) return
+        val children = try {
+            dir.listFiles()
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        for (child in children) {
+            if (out.size >= maxFiles) break
+            if (child.isDirectory) {
+                if (!child.name.startsWith(".")) {
+                    collectAudioPaths(child, out, depth + 1, maxDepth, maxFiles)
+                }
+            } else if (child.isFile) {
+                val ext = child.extension.lowercase()
+                if (ext in AUDIO_EXTENSIONS && child.length() > 16_384L) {
+                    out.add(child.absolutePath)
+                }
+            }
+        }
+    }
+
+    /**
+     * Registers a debounced [ContentObserver] on [MediaStore.Audio.Media.EXTERNAL_CONTENT_URI]
+     * so newly downloaded or copied tracks appear automatically while Walkman is running.
+     */
+    fun registerAudioStoreObserver(
+        context: Context,
+        debounceMs: Long = 1800L,
+        onChanged: () -> Unit
+    ): ContentObserver {
+        val handler = Handler(Looper.getMainLooper())
+        val triggerRunnable = Runnable { onChanged() }
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                super.onChange(selfChange)
+                handler.removeCallbacks(triggerRunnable)
+                handler.postDelayed(triggerRunnable, debounceMs)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                super.onChange(selfChange, uri)
+                handler.removeCallbacks(triggerRunnable)
+                handler.postDelayed(triggerRunnable, debounceMs)
+            }
+        }
+        try {
+            context.contentResolver.registerContentObserver(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer
+            )
+        } catch (_: Throwable) {
+            // Safe no-op if OS blocks observer registration
+        }
+        return observer
     }
 }

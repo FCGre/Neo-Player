@@ -84,7 +84,6 @@ fun LyricsTerminalSheet(
     onImportLrcClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()

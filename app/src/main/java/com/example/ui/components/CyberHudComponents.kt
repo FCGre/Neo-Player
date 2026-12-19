@@ -67,7 +67,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioEngineBus
+import com.example.ui.theme.BilingualTextRole
 import com.example.ui.theme.BoneWhite
+import com.example.ui.theme.rememberBilingualStyle
+import com.example.ui.theme.rememberBilingualText
 import com.example.ui.theme.ChassisDark
 import com.example.ui.theme.CyberYellow
 import com.example.ui.theme.DimSteel
@@ -657,9 +660,11 @@ fun CyberMarqueeText(
     repeatDelayMillis: Int = 2600,
     modifier: Modifier = Modifier
 ) {
+    val bilingualText = rememberBilingualText(text = text, role = BilingualTextRole.TITLE)
+    val resolvedStyle = rememberBilingualStyle(baseStyle = style, text = text, role = BilingualTextRole.TITLE)
     Text(
-        text = text,
-        style = style,
+        text = bilingualText,
+        style = resolvedStyle,
         color = color,
         textAlign = textAlign,
         maxLines = 1,
@@ -751,6 +756,11 @@ fun CyberBadge(
     filled: Boolean = false
 ) {
     val shape = remember { CutCornerShape(topEnd = 5.dp, bottomStart = 5.dp) }
+    val badgeStyle = rememberBilingualStyle(
+        baseStyle = MaterialTheme.typography.labelSmall,
+        text = label,
+        role = BilingualTextRole.LABEL
+    )
     Box(
         modifier = modifier
             .clip(shape)
@@ -761,7 +771,7 @@ fun CyberBadge(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = badgeStyle,
             color = if (filled) VoidBlack else accentColor,
             maxLines = 1,
             softWrap = false

@@ -137,6 +137,7 @@ fun DeckScreen(
     onStepFineVolume: (Float) -> Unit = {},
     onOpenSpeedPicker: () -> Unit,
     onEditCurrentTrackTags: (AudioTrack) -> Unit,
+    onShareCurrentTrackPoster: (AudioTrack) -> Unit = {},
     onTogglePureDirect: () -> Unit,
     onOpenDspCore: () -> Unit,
     onOpenScope: () -> Unit,
@@ -209,6 +210,7 @@ fun DeckScreen(
                         onOpenScope = onOpenScope,
                         onOpenLyrics = onOpenLyrics,
                         onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
+                        onSharePoster = { currentTrack?.let(onShareCurrentTrackPoster) },
                         onCycleAbLoop = onCycleAbLoop,
                         onClearAbLoop = onClearAbLoop,
                         onOpenAbBookmarks = onOpenAbBookmarks,
@@ -331,6 +333,7 @@ fun DeckScreen(
                     onOpenScope = onOpenScope,
                     onOpenLyrics = onOpenLyrics,
                     onEditTags = { currentTrack?.let(onEditCurrentTrackTags) },
+                    onSharePoster = { currentTrack?.let(onShareCurrentTrackPoster) },
                     onCycleAbLoop = onCycleAbLoop,
                     onClearAbLoop = onClearAbLoop,
                     onOpenAbBookmarks = onOpenAbBookmarks,
@@ -724,6 +727,7 @@ private fun DeckHudUtilityStrip(
     onOpenScope: () -> Unit,
     onOpenLyrics: () -> Unit,
     onEditTags: () -> Unit,
+    onSharePoster: () -> Unit = {},
     onCycleAbLoop: () -> Unit,
     onClearAbLoop: () -> Unit,
     onOpenAbBookmarks: () -> Unit,
@@ -762,6 +766,15 @@ private fun DeckHudUtilityStrip(
                 height = stripHeight,
                 testTag = "deck_edit_tags_button",
                 onClick = onEditTags
+            )
+            DeckHudUtilityChip(
+                label = stringResource(R.string.deck_share_poster),
+                icon = WalkmanIcons.Share,
+                accentColor = NeonCyan,
+                highlighted = false,
+                height = stripHeight,
+                testTag = "deck_share_poster_button",
+                onClick = onSharePoster
             )
         }
         DeckHudUtilityChip(

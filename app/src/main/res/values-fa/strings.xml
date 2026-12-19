@@ -192,4 +192,18 @@
     <string name="settings_theme_section">پالت رنگی و ظاهر</string>
     <string name="settings_haptics_section">ویبره و بازخورد لمسی</string>
     <string name="settings_backup_section">پشتیبان‌گیری و عیب‌یابی</string>
+    <string name="deck_share_poster">پوستر</string>
+    <string name="vault_action_batch_sync">همگام‌سازی کاور</string>
+    <string name="batch_sync_title">دریافت دسته‌جمعی کاور و تگ</string>
+    <string name="batch_sync_subtitle">دریافت خودکار کاور باکیفیت و اطلاعات ناقص از Tidal، Spotify و iTunes.</string>
+    <string name="batch_sync_only_missing">فقط آهنگ‌های بدون کاور یا هنرمند</string>
+    <string name="batch_sync_missing_count">%1$d آهنگ نیاز به کاور یا نام هنرمند دارند</string>
+    <string name="batch_sync_start">شروع دریافت</string>
+    <string name="batch_sync_cancel">توقف</string>
+    <string name="batch_sync_close">بستن</string>
+    <string name="batch_sync_done">همگام‌سازی تمام شد</string>
+    <string name="batch_sync_stat_updated">بروزشده: %1$d</string>
+    <string name="batch_sync_stat_skipped">ردشده: %1$d</string>
+    <string name="batch_sync_stat_failed">ناموفق: %1$d</string>
+    <string name="action_cancel">انصراف</string>
 </resources>

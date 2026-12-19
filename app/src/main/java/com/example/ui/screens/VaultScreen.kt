@@ -116,6 +116,7 @@ fun VaultScreen(
     onAddTracksToPlaylist: (String, List<String>) -> Unit = { _, _ -> },
     onFavoriteTracks: (List<String>) -> Unit = {},
     onBatchEditTags: (List<AudioTrack>) -> Unit = {},
+    onOpenBatchOnlineSync: (List<AudioTrack>) -> Unit = {},
     onImportM3u8Click: () -> Unit = {},
     onExportPlaylistM3u8: (UserPlaylist) -> Unit = {},
     onAttachLrcForTrack: (AudioTrack) -> Unit,
@@ -126,14 +127,14 @@ fun VaultScreen(
     onScanFolderClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var searchExpanded by remember { mutableStateOf(false) }
+    var searchQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var searchExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showVaultActionsMenu by remember { mutableStateOf(false) }
-    var activeFilter by remember { mutableStateOf(VaultFilter.ALL) }
-    var activeSort by remember { mutableStateOf(VaultSort.RECENT) }
-    var browseMode by remember { mutableStateOf(VaultBrowseMode.TRACKS) }
-    var selectedGroupKey by remember { mutableStateOf<String?>(null) }
-    var folderTreeMode by remember { mutableStateOf(false) }
+    var activeFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(VaultFilter.ALL) }
+    var activeSort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(VaultSort.RECENT) }
+    var browseMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(VaultBrowseMode.TRACKS) }
+    var selectedGroupKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var folderTreeMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var folderTreePath by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var multiSelectMode by remember { mutableStateOf(false) }
@@ -440,6 +441,28 @@ fun VaultScreen(
                                     onImportM3u8Click()
                                 },
                                 modifier = Modifier.testTag("vault_import_m3u8_button")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.vault_action_batch_sync),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = NeonCyan
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = WalkmanIcons.Refresh,
+                                        contentDescription = null,
+                                        tint = NeonCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showVaultActionsMenu = false
+                                    onOpenBatchOnlineSync(tracks)
+                                },
+                                modifier = Modifier.testTag("vault_batch_sync_button")
                             )
                         }
                     }
