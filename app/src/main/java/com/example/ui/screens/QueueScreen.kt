@@ -37,8 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.ui.components.AnimatedMiniEqBars

@@ -47,8 +47,8 @@
     @androidx.compose.runtime.Composable <methods>;
 }
 
-# Keep Coil image pipeline & common compile-only annotation libraries
--dontwarn coil.**
+# Keep Coil 3 image pipeline & common compile-only annotation libraries
+-dontwarn coil3.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn com.google.common.**

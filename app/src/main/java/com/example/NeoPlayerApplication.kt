@@ -7,28 +7,34 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.core.net.toUri
-import coil.Coil
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.decode.DataSource
-import coil.decode.ImageSource
-import coil.disk.DiskCache
-import coil.fetch.FetchResult
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.memory.MemoryCache
-import coil.request.Options
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.Uri as CoilUri
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.Options
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
+import coil3.request.crossfade
 import com.example.data.RealWaveformExtractor
 import com.example.util.HardwareProfile
 import okio.Buffer
+import okio.Path.Companion.toOkioPath
 import java.io.File
 
 /**
- * Custom Application configuring hardware-adaptive Coil artwork caching (RAM-scaled memory cache,
+ * Custom Application configuring hardware-adaptive Coil 3 artwork caching (RAM-scaled memory cache,
  * RGB_565 thumbnails on <=4GB RAM devices), embedded ID3v2/FLAC cover art fallback, and active
  * onTrimMemory() cache reclamation to protect background audio playback from OEM memory killers.
  */
-class NeoPlayerApplication : Application(), ImageLoaderFactory {
+class NeoPlayerApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
@@ -38,30 +44,33 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
         com.example.audio.WalkmanSfxEngine.init(this)
     }
 
-    override fun newImageLoader(): ImageLoader {
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
         HardwareProfile.init(this)
         val hw = HardwareProfile.current
         val diskBytes = if (hw.isLowRamDevice) 24L * 1024L * 1024L else 48L * 1024L * 1024L
 
-        return ImageLoader.Builder(this)
-            .okHttpClient { com.example.data.WalkmanHttpClient.client() }
+        return ImageLoader.Builder(context)
             .components {
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        callFactory = { com.example.data.WalkmanHttpClient.client() }
+                    )
+                )
                 add(EmbeddedAudioArtFetcher.Factory(this@NeoPlayerApplication))
             }
             .memoryCache {
-                MemoryCache.Builder(this)
-                    .maxSizePercent(hw.coilMemoryPercent)
+                MemoryCache.Builder()
+                    .maxSizePercent(context, hw.coilMemoryPercent)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(File(cacheDir, "neo_artwork_cache"))
+                    .directory(File(cacheDir, "neo_artwork_cache").toOkioPath())
                     .maxSizeBytes(diskBytes)
                     .build()
             }
             .bitmapConfig(if (hw.preferRgb565Thumbnails) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
             .allowHardware(!hw.isLowRamDevice)
-            .respectCacheHeaders(false)
             .crossfade(false)
             .build()
     }
@@ -72,14 +81,14 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
-                runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+                runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
                 RealWaveformExtractor.trimMemoryCache()
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
                 runCatching {
-                    val cache = Coil.imageLoader(this).memoryCache ?: return@runCatching
+                    val cache = SingletonImageLoader.get(this).memoryCache ?: return@runCatching
                     if (cache.size > cache.maxSize / 2) {
-                        cache.trimMemory(level)
+                        cache.trimToSize(cache.maxSize / 2)
                     }
                 }
             }
@@ -88,7 +97,7 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
 
     override fun onLowMemory() {
         super.onLowMemory()
-        runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+        runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
         RealWaveformExtractor.trimMemoryCache()
     }
 
@@ -103,8 +112,8 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
                 retriever.setDataSource(context, audioUri)
                 val picture = retriever.embeddedPicture ?: return null
                 val buffer = Buffer().write(picture)
-                SourceResult(
-                    source = ImageSource(source = buffer, context = options.context),
+                SourceFetchResult(
+                    source = ImageSource(source = buffer, fileSystem = options.fileSystem),
                     mimeType = null,
                     dataSource = DataSource.DISK
                 )
@@ -115,8 +124,8 @@ class NeoPlayerApplication : Application(), ImageLoaderFactory {
             }
         }
 
-        class Factory(private val context: Context) : Fetcher.Factory<Uri> {
-            override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+        class Factory(private val context: Context) : Fetcher.Factory<CoilUri> {
+            override fun create(data: CoilUri, options: Options, imageLoader: ImageLoader): Fetcher? {
                 if (data.scheme != "embedded_art") return null
                 val rawTarget = data.toString().removePrefix("embedded_art://")
                 val decoded = Uri.decode(rawTarget).takeIf { it.isNotBlank() } ?: return null

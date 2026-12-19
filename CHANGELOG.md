@@ -34,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Performance, APK Size & Infrastructure:**
   - Eliminated DataStore disk reads during track transitions in `CyberPlaybackService.syncHomeWidget()` using in-memory `AudioEngineBus.cachedFavoriteIds`.
   - Removed `androidx.compose.material:material-icons-core` by migrating all remaining icon usages to lightweight `WalkmanIcons`.
+  - Migrated image loading from Coil 2 (`2.7.0`) to **Coil 3 (`3.1.0`)** with `coil-network-okhttp` backed by the shared OkHttp client pool.
   - Upgraded `androidx.appcompat` from `1.7.0` to `1.7.1` (Play policy validated).
   - Updated ART **Baseline Profile** (`baseline-prof.txt`) with `DspResampler`, `OutputDeviceProfiler`, and `WalkmanCrashReporter`, and bumped default CI / Release workflow tags to `v1.7.0`.
 

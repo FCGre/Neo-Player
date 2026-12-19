@@ -192,7 +192,7 @@ com.example/
 └── widget/     4×1 Compact & 4×2 Expanded AppWidgets + Quick Settings Tile
 ```
 
-**Core Stack:** Kotlin 2.5 · Jetpack Compose (Material 3) · AndroidX Media3 · Room + FTS4 · DataStore · OkHttp 4 · Coil · AppCompat 1.7.1 · Robolectric
+**Core Stack:** Kotlin 2.5 · Jetpack Compose (Material 3) · AndroidX Media3 · Room + FTS4 · DataStore · OkHttp 4 · Coil 3 · AppCompat 1.7.1 · Robolectric
 
 </details>
 

@@ -18,6 +18,10 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import com.example.R
 import com.example.audio.AudioEngineBus
 import com.example.audio.CyberPlaybackService
@@ -660,7 +664,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         safeScope.launch { prefs.savePerformanceMode(mode) }
     }
 
-    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    @OptIn(ExperimentalCoilApi::class)
     fun clearAppCaches(onComplete: (String) -> Unit = {}) {
         safeScope.launch {
             val ctx = getApplication<Application>()
@@ -670,7 +674,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
                     File(ctx.cacheDir, "neo_track_index_v1.bin").length() +
                     File(ctx.cacheDir, "neo_flac_meta_v1.bin").length()
                 runCatching {
-                    val loader = coil.Coil.imageLoader(ctx)
+                    val loader = SingletonImageLoader.get(ctx)
                     loader.memoryCache?.clear()
                     loader.diskCache?.clear()
                 }
@@ -1368,7 +1372,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         val idx = queue.indexOfFirst { it.id == current.id }
         if (idx < 0) return
         val ctx = getApplication<Application>()
-        val loader = coil.Coil.imageLoader(ctx)
+        val loader = SingletonImageLoader.get(ctx)
         val neighbors = listOf(
             queue[(idx + 1) % queue.size],
             queue[(idx - 1 + queue.size) % queue.size]
@@ -1376,7 +1380,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         neighbors.forEach { neighbor ->
             val uri = neighbor.artworkUri ?: return@forEach
             val key = "deck_art_512_$uri"
-            val req = coil.request.ImageRequest.Builder(ctx)
+            val req = ImageRequest.Builder(ctx)
                 .data(uri)
                 .size(512)
                 .memoryCacheKey(key)
