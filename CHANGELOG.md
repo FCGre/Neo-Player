@@ -4,6 +4,39 @@ All notable changes to **Walkman** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project strictly adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`vMAJOR.MINOR.PATCH`, with deterministic Android `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`).
 
+## [1.7.0] - 2026-12-18
+
+### Added
+- **Bluetooth Earbuds Battery Percentage (`OutputDeviceProfiler` & `AudioEngineBus`):**
+  - Real-time connected earbuds/headset battery level monitoring via `BLUETOOTH_CONNECT` (Android 12+) / legacy `BLUETOOTH` (≤ Android 11), `ACTION_BATTERY_LEVEL_CHANGED` broadcast updates, and permission-guarded `BluetoothDevice.getBatteryLevel()` lookup.
+  - Displayed gracefully across the **Deck** codec header (`BT XX%`), **DSP Core** Live Signal card (`BUDS XX%`), and **Settings** (with a one-tap permission/refresh card; hidden cleanly when unavailable).
+- **Persian Font Style Selector with Static Pixel Fonts (`Unixel`, `Sorena Pixel`, `Sahel`):**
+  - Added a live **Persian Font Style** selector inside **Settings** supporting **Hybrid (`AUTO`)**, **Pixel (`PIXEL` — Unixel & Sorena Pixel)**, and **Modern (`MODERN` — Sahel & Vazirmatn)** styles backed by verified static non-variable Persian `.ttf` fonts (full ligatures, zero fallback).
+  - Completed remaining Persian translations across `values-fa/strings.xml`.
+- **On-Device Crash Tombstone Reporter (`WalkmanCrashReporter`):**
+  - Zero-permission uncaught exception recorder writing the latest crash summary (`filesDir/walkman_last_crash.txt`) with version, device, ABI, Android version, and stack trace.
+  - Inspect, **Copy**, or **Clear** the latest crash report directly inside **Settings**.
+- **Settings Live Search Bar:**
+  - Added an instant search bar (`settings_search_input`) at the top of **Settings** to quickly filter sections and preferences.
+- **DSP Audio Quality Upgrades (`CyberDspAudioProcessor` & `DspResampler`):**
+  - **Ratio-Scaled Anti-Aliasing:** Dynamic Blackman-Harris sinc cutoff scaling based on the exact sample-rate ratio during downsampling.
+  - **BS2B / Bauer ITD Crossfeed:** Realistic ~260 µs interaural time-delay ring buffer for natural headphone staging.
+  - **4× Inter-Sample Peak (ISP) Look-Ahead Limiter:** Tighter true-peak clipping prevention on loud mastered tracks.
+  - **2nd-Order Noise-Shaped TPDF Dither:** Lower audible noise floor on `PCM_16BIT` output.
+  - **Momentary LUFS Metering:** Live momentary loudness telemetry published via `AudioEngineBus.momentaryLufs` and shown on the DSP Core Live Signal card.
+
+### Changed
+- **Custom DSP Restored as Default & Visual Highlight Swapped:**
+  - Restored **Custom DSP (`pureDirectBypass = false`)** as the out-of-the-box default in `DspConfig` and `KuroDeckPreferences`.
+  - Swapped resting/active visual state across the **Deck** pill and **DSP Core** card: Custom default rests cleanly neutral, while engaging **Pure Direct** illuminates electric cyan.
+- **Tag Editor "Write to Audio File" Improvements:**
+  - Removed the `(MP3 / FLAC)` format suffix from the label in both English and Persian strings and defaulted the toggle to **ON (`true`)**.
+- **Performance, APK Size & Infrastructure:**
+  - Eliminated DataStore disk reads during track transitions in `CyberPlaybackService.syncHomeWidget()` using in-memory `AudioEngineBus.cachedFavoriteIds`.
+  - Removed `androidx.compose.material:material-icons-core` by migrating all remaining icon usages to lightweight `WalkmanIcons`.
+  - Upgraded `androidx.appcompat` from `1.7.0` to `1.7.1` (Play policy validated).
+  - Updated ART **Baseline Profile** (`baseline-prof.txt`) with `DspResampler`, `OutputDeviceProfiler`, and `WalkmanCrashReporter`, and bumped default CI / Release workflow tags to `v1.7.0`.
+
 ## [1.6.0] - 2026-12-17
 
 ### Added

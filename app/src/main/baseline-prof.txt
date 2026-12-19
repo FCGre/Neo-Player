@@ -17,7 +17,10 @@ HSPLcom/example/viewmodel/WalkmanShuffleEngine;->**(**)**
 HSPLcom/example/audio/AudioEngineBus;->**(**)**
 HSPLcom/example/audio/CyberDspAudioProcessor;->**(**)**
 HSPLcom/example/audio/CyberPlaybackService;->**(**)**
+HSPLcom/example/audio/DspResampler;->**(**)**
+HSPLcom/example/audio/OutputDeviceProfiler;->**(**)**
 HSPLcom/example/audio/EqResponseCurveMath;->**(**)**
 HSPLcom/example/data/WalkmanHttpClient;->**(**)**
 HSPLcom/example/data/db/WalkmanDatabase;->**(**)**
 HSPLcom/example/data/db/WalkmanLibraryRepository;->**(**)**
+HSPLcom/example/util/WalkmanCrashReporter;->**(**)**

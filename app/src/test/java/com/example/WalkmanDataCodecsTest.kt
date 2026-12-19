@@ -309,9 +309,9 @@ class WalkmanDataCodecsTest {
     }
 
     @Test
-    fun dspConfig_defaultsToPureDirectBypass() {
+    fun dspConfig_defaultsToCustomDsp() {
         val defaultConfig = DspConfig()
-        assertTrue("Pure Direct must default to enabled in v1.5.0", defaultConfig.pureDirectBypass)
+        assertFalse("Custom DSP must default to enabled in v1.7.0", defaultConfig.pureDirectBypass)
     }
 
     @Test

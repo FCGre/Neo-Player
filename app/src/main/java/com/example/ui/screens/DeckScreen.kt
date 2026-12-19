@@ -37,11 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,6 +96,7 @@ import com.example.ui.theme.KatanaCrimson
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.PanelElevated
+import com.example.ui.theme.PhosphorAmber
 import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
@@ -518,7 +514,7 @@ private fun DeckHeaderBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Settings,
+                    imageVector = WalkmanIcons.Settings,
                     contentDescription = stringResource(R.string.cd_settings),
                     tint = CyberYellow,
                     modifier = Modifier.size(16.dp)
@@ -674,14 +670,45 @@ private fun DeckHeaderCodecSubtitle(
     compactWidth: Boolean
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
+    val btBattery by AudioEngineBus.bluetoothBatteryPercent.collectAsStateWithLifecycle()
     val rateKhz = String.format(Locale.US, "%.1f", telemetry.activeSampleRateHz / 1000.0)
-    CyberMarqueeText(
-        text = "${telemetry.activeCodec} // ${rateKhz}KHZ // ${telemetry.outputDeviceLabel}",
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontSize = if (compactWidth) 9.5.sp else 10.5.sp
-        ),
-        color = MutedSteel
-    )
+    val btSuffix = if (btBattery != null && !telemetry.outputDeviceLabel.contains("%")) {
+        " // $btBattery%"
+    } else ""
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        CyberMarqueeText(
+            text = "${telemetry.activeCodec} // ${rateKhz}KHZ // ${telemetry.outputDeviceLabel}$btSuffix",
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = if (compactWidth) 9.5.sp else 10.5.sp
+            ),
+            color = MutedSteel
+        )
+        if (btBattery != null) {
+            val batColor = when {
+                btBattery!! <= 20 -> KatanaCrimson
+                btBattery!! <= 45 -> PhosphorAmber
+                else -> SignalGreen
+            }
+            Box(
+                modifier = Modifier
+                    .background(batColor.copy(alpha = 0.16f), CutCornerShape(3.dp))
+                    .border(0.75.dp, batColor.copy(alpha = 0.7f), CutCornerShape(3.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .testTag("deck_bt_battery_badge")
+            ) {
+                Text(
+                    text = "BT ${btBattery}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                    color = batColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -729,7 +756,7 @@ private fun DeckHudUtilityStrip(
         if (hasTrack) {
             DeckHudUtilityChip(
                 label = stringResource(R.string.deck_edit_tags),
-                icon = Icons.Filled.Edit,
+                icon = WalkmanIcons.Edit,
                 accentColor = CyberYellow,
                 highlighted = false,
                 height = stripHeight,
@@ -905,7 +932,7 @@ private fun DeckHeaderAbLoopSection(
             )
             if (abActive) {
                 Icon(
-                    imageVector = Icons.Filled.Close,
+                    imageVector = WalkmanIcons.Close,
                     contentDescription = "Clear A-B Loop",
                     tint = abAccent,
                     modifier = Modifier
@@ -1047,7 +1074,7 @@ private fun DeckArtworkArea(
                                 modifier = Modifier.padding(horizontal = 6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Refresh,
+                                    imageVector = WalkmanIcons.Refresh,
                                     contentDescription = null,
                                     tint = VoidBlack,
                                     modifier = Modifier.size(15.dp)
@@ -1541,7 +1568,8 @@ private fun DeckQuickSwitchesRow(
             }
         }
 
-        // Visual Swap: resting neutral chassis in Direct (default); vibrant Cyan when Custom DSP active
+        // Visual Swap: resting neutral chassis in Custom DSP (default); glowing Cyan when Pure Direct is engaged
+        val directActive = dspConfig.pureDirectBypass
         CyberTacticalButton(
             onClick = {
                 haptics.heavyToggle()
@@ -1550,11 +1578,11 @@ private fun DeckQuickSwitchesRow(
             modifier = Modifier
                 .weight(1f)
                 .height(btnHeight),
-            containerColor = if (customDspActive) NeonCyan else PanelElevated,
-            borderColor = if (customDspActive) BoneWhite else SteelBorder,
+            containerColor = if (directActive) NeonCyan else PanelElevated,
+            borderColor = if (directActive) BoneWhite else SteelBorder,
             cutSize = 7.dp,
             pulseGlowColor = NeonCyan,
-            pulseIntensity = if (customDspActive) 0.60f else 0f,
+            pulseIntensity = if (directActive) 0.60f else 0f,
             enableDefaultHaptic = false,
             testTag = "deck_direct_button"
         ) {
@@ -1566,19 +1594,19 @@ private fun DeckQuickSwitchesRow(
                 Icon(
                     imageVector = WalkmanIcons.GraphicEq,
                     contentDescription = null,
-                    tint = if (customDspActive) VoidBlack else BoneWhite,
+                    tint = if (directActive) VoidBlack else BoneWhite,
                     modifier = Modifier.size(iconSize)
                 )
                 Text(
                     text = stringResource(
-                        if (customDspActive) R.string.deck_mode_custom
-                        else R.string.deck_mode_direct
+                        if (directActive) R.string.deck_mode_direct
+                        else R.string.deck_mode_custom
                     ),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = labelSize,
                         letterSpacing = labelSpacing
                     ),
-                    color = if (customDspActive) VoidBlack else BoneWhite,
+                    color = if (directActive) VoidBlack else BoneWhite,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis

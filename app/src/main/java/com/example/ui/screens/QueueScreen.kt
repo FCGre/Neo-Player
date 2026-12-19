@@ -17,10 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
@@ -122,7 +118,7 @@ fun QueueScreen(
                                 .testTag("queue_reshuffle_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Refresh,
+                                imageVector = WalkmanIcons.Refresh,
                                 contentDescription = stringResource(R.string.cd_reshuffle),
                                 tint = CyberYellow
                             )
@@ -277,7 +273,7 @@ fun QueueScreen(
                                         .testTag("queue_edit_tags_$index")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Edit,
+                                        imageVector = WalkmanIcons.Edit,
                                         contentDescription = stringResource(R.string.cd_edit_tags),
                                         tint = NeonCyan.copy(alpha = 0.85f),
                                         modifier = Modifier.size(16.dp)
@@ -319,7 +315,7 @@ fun QueueScreen(
                                         .testTag("queue_remove_$index")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Close,
+                                        imageVector = WalkmanIcons.Close,
                                         contentDescription = "Remove from Queue",
                                         tint = if (queue.size > 1) KatanaCrimson.copy(alpha = 0.85f) else DimSteel,
                                         modifier = Modifier.size(16.dp)

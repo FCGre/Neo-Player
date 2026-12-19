@@ -165,6 +165,31 @@
     <!-- نمودار EQ، ذخیره تگ درون فایل و ویجت ۴×۲ -->
     <string name="dsp_eq_curve_title">نمودار ترکیبی پاسخ فرکانسی</string>
     <string name="dsp_eq_curve_hint">لمس و کشیدن روی نمودار برای تنظیم گین • GEQ + AutoEQ</string>
-    <string name="tag_write_to_file">نوشتن تگ درون فایل (MP3 / FLAC)</string>
+    <string name="tag_write_to_file">نوشتن تگ درون فایل</string>
     <string name="widget_expanded_description">ویجت گسترده ۴×۲ کاور، متن آهنگ، شافل و کنترل کامل واکمن</string>
+
+    <!-- افزونه‌های نسخه ۱.۷.۰ -->
+    <string name="settings_search_placeholder">جستجو در تنظیمات&#8230;</string>
+    <string name="settings_persian_font_title">سبک فونت فارسی</string>
+    <string name="settings_persian_font_sub">انتخاب بین حالت ترکیبی خودکار، پیکسلی (Unixel/Sorena) یا مدرن (ساحل/وزیر)</string>
+    <string name="settings_font_auto">ترکیبی</string>
+    <string name="settings_font_pixel">پیکسلی</string>
+    <string name="settings_font_modern">مدرن</string>
+    <string name="settings_bt_battery_title">درصد شارژ بادز بلوتوث</string>
+    <string name="settings_bt_battery_connected">شارژ بادز متصل: %1$d٪</string>
+    <string name="settings_bt_battery_grant">برای نمایش درصد شارژ زنده بادز، دسترسی بلوتوث را فعال کنید</string>
+    <string name="settings_bt_battery_none">برای نمایش درصد شارژ، هدفون یا بادز بلوتوث را متصل کنید</string>
+    <string name="settings_bt_battery_grant_btn">فعال‌سازی</string>
+    <string name="settings_bt_battery_refresh_btn">بروزرسانی</string>
+    <string name="settings_crash_log_title">گزارش آخرین کرش</string>
+    <string name="settings_crash_log_sub">ذخیره محلی خطا روی دستگاه بدون ارسال به اینترنت</string>
+    <string name="settings_crash_log_clean">هیچ کرشی روی این دستگاه ثبت نشده است.</string>
+    <string name="settings_crash_log_copy">کپی</string>
+    <string name="settings_crash_log_clear">پاک کردن</string>
+    <string name="dsp_bt_battery_badge">بادز %1$d٪</string>
+    <string name="settings_audio_dsp_section">صدا و پردازشگر DSP</string>
+    <string name="settings_playback_section">پخش و کنترل‌ها</string>
+    <string name="settings_theme_section">پالت رنگی و ظاهر</string>
+    <string name="settings_haptics_section">ویبره و بازخورد لمسی</string>
+    <string name="settings_backup_section">پشتیبان‌گیری و عیب‌یابی</string>
 </resources>

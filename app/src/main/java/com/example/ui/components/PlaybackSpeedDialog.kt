@@ -16,8 +16,6 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -199,7 +197,7 @@ fun PlaybackSpeedDialog(
                         testTag = "speed_step_up_button"
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Add,
+                            imageVector = WalkmanIcons.Add,
                             contentDescription = "Increase playback speed by 0.05x",
                             tint = BoneWhite
                         )

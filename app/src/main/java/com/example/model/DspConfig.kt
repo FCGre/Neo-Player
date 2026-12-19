@@ -33,7 +33,7 @@ data class AutoEqProfile(
 
 @Immutable
 data class DspConfig(
-    val pureDirectBypass: Boolean = true,
+    val pureDirectBypass: Boolean = false,
     val eqEnabled: Boolean = true,
     val eqPresetId: String = "flat",
     val bandGainsDb: List<Float> = FLAT_BANDS,

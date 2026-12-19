@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -247,7 +245,7 @@ fun DeskStandByOverlay(
                                 .border(1.dp, SteelBorder, CutCornerShape(6.dp))
                                 .testTag("close_desk_standby_button")
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Exit Desk Mode", tint = BoneWhite)
+                            Icon(WalkmanIcons.Close, contentDescription = "Exit Desk Mode", tint = BoneWhite)
                         }
                     }
 
@@ -312,7 +310,7 @@ fun DeskStandByOverlay(
                         .border(1.dp, SteelBorder, CutCornerShape(6.dp))
                         .testTag("close_desk_standby_button")
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Exit Desk Mode", tint = BoneWhite)
+                    Icon(WalkmanIcons.Close, contentDescription = "Exit Desk Mode", tint = BoneWhite)
                 }
             }
         }

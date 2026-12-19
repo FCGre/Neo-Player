@@ -133,6 +133,33 @@ object AudioEngineBus {
     @Volatile
     var connectedAccessoryName: String? = null
 
+    @Volatile
+    var cachedFavoriteIds: Set<String> = emptySet()
+
+    private val _bluetoothBatteryPercent = MutableStateFlow<Int?>(null)
+    val bluetoothBatteryPercent: StateFlow<Int?> = _bluetoothBatteryPercent.asStateFlow()
+
+    fun publishBluetoothBattery(percent: Int?) {
+        val valid = percent?.takeIf { it in 0..100 }
+        _bluetoothBatteryPercent.value = valid
+    }
+
+    private val _momentaryLufs = MutableStateFlow(-60f)
+    val momentaryLufs: StateFlow<Float> = _momentaryLufs.asStateFlow()
+
+    fun publishMomentaryLufs(lufs: Float) {
+        if (lufs.isFinite()) {
+            _momentaryLufs.value = lufs.coerceIn(-60f, 0f)
+        }
+    }
+
+    private val _persianFontStyle = MutableStateFlow(com.example.ui.theme.PersianFontStyle.AUTO)
+    val persianFontStyle: StateFlow<com.example.ui.theme.PersianFontStyle> = _persianFontStyle.asStateFlow()
+
+    fun setPersianFontStyle(style: com.example.ui.theme.PersianFontStyle) {
+        _persianFontStyle.value = style
+    }
+
     /**
      * Authoritative Walkman fixed-shuffle flag read by CyberPlaybackService notification controls
      * while Media3's native shuffleModeEnabled stays false (preventing random reshuffles).
@@ -165,10 +192,16 @@ object AudioEngineBus {
     private val _detectedAutoEqProfileId = MutableStateFlow<String?>(null)
     val detectedAutoEqProfileId: StateFlow<String?> = _detectedAutoEqProfileId.asStateFlow()
 
-    fun publishDetectedAccessory(accessoryName: String?, autoEqProfileId: String?, btHeadroomDb: Float) {
+    fun publishDetectedAccessory(
+        accessoryName: String?,
+        autoEqProfileId: String?,
+        btHeadroomDb: Float,
+        batteryPercent: Int? = _bluetoothBatteryPercent.value
+    ) {
         connectedAccessoryName = accessoryName
         bluetoothHeadroomGuardDb = btHeadroomDb
         _detectedAutoEqProfileId.value = autoEqProfileId
+        publishBluetoothBattery(if (accessoryName != null || btHeadroomDb < 0f) batteryPercent else null)
     }
 
     private val _serviceSettingsRevision = MutableStateFlow(0)

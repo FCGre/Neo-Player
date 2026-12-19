@@ -353,7 +353,7 @@ fun TagAndCoverEditorDialog(
     val supportsFileWrite = remember(track.id, track.uri, track.formatLabel) {
         InFileTagWriter.isSupportedUri(track.uri, track.formatLabel, track.isCueChapter)
     }
-    var writeToAudioFile by remember(track.id) { mutableStateOf(false) }
+    var writeToAudioFile by remember(track.id) { mutableStateOf(true) }
 
     val resolvedNewCoverUri = when {
         clearCoverRequested -> null

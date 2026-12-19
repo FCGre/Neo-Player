@@ -348,6 +348,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         safeScope.launch(startupExceptionHandler) {
             AudioEngineBus.widgetFavoriteToggleEvents.collect { trackId ->
                 val savedFavs = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
+                AudioEngineBus.cachedFavoriteIds = savedFavs
                 _uiState.update { state ->
                     val updatedTracks = state.tracks.map { t ->
                         if (t.id == trackId) t.copy(isFavorite = t.id in savedFavs) else t
@@ -502,6 +503,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
 
             val savedDsp = runCatching { prefs.dspConfigFlow.first() }.getOrDefault(DspConfig())
             val savedTheme = runCatching { prefs.themeModeFlow.first() }.getOrDefault(NeoThemeMode.REPLACED_EMBER)
+            val savedPersianFontId = runCatching { prefs.persianFontStyleFlow.first() }.getOrDefault("auto")
             val savedAppSettings = runCatching { prefs.appSettingsFlow.first() }.getOrDefault(com.example.data.AppSettings())
             val savedPerfMode = runCatching { prefs.performanceModeFlow.first() }.getOrDefault(com.example.util.PerformanceMode.AUTO)
             val savedShuffle = runCatching { prefs.shuffleEnabledFlow.first() }.getOrDefault(false)
@@ -521,6 +523,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             com.example.util.HardwareProfile.setUserMode(savedPerfMode)
+            AudioEngineBus.setPersianFontStyle(com.example.ui.theme.PersianFontStyle.fromId(savedPersianFontId))
             AudioEngineBus.shuffleEnabled = savedShuffle
             syncAppSettingsToBus(savedAppSettings)
             AudioEngineBus.setDspConfig(effectiveDsp)
@@ -574,6 +577,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
             if (cachedTracks.isNotEmpty() && _uiState.value.tracks.isEmpty()) {
                 val savedFavs = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
+                AudioEngineBus.cachedFavoriteIds = savedFavs
                 val lastId = runCatching { prefs.lastTrackIdFlow.first() }.getOrNull()
                 val lastPos = runCatching { prefs.lastPositionMsFlow.first() }.getOrDefault(0L)
                 val minDurMs = savedMinDurationSec * 1000L
@@ -1058,6 +1062,7 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
             }
 
             val savedFavorites = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
+            AudioEngineBus.cachedFavoriteIds = savedFavorites
             val savedUriStrings = runCatching { prefs.importedUrisFlow.first() }.getOrDefault(emptySet())
             val lastSavedTrackId = runCatching { prefs.lastTrackIdFlow.first() }.getOrNull()
             val lastSavedPositionMs = runCatching { prefs.lastPositionMsFlow.first() }.getOrDefault(0L)
@@ -2062,6 +2067,15 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setPersianFontStyle(style: com.example.ui.theme.PersianFontStyle) {
+        AudioEngineBus.setPersianFontStyle(style)
+        safeScope.launch { prefs.savePersianFontStyle(style.id) }
+    }
+
+    fun refreshBluetoothBattery() {
+        runCatching { deviceProfiler.refreshNow() }
+    }
+
     // --- Sleep Timer ---
 
     fun setSleepTimerMinutes(minutes: Int?) {
@@ -2391,10 +2405,12 @@ class KuroDeckViewModel(application: Application) : AndroidViewModel(application
     fun toggleFavorite(trackId: String) {
         safeScope.launch {
             prefs.toggleFavorite(trackId)
+            val latestFavs = runCatching { prefs.favoriteIdsFlow.first() }.getOrDefault(emptySet())
+            AudioEngineBus.cachedFavoriteIds = latestFavs
             var updatedCurrentTrack: AudioTrack? = null
             _uiState.update { state ->
                 val updatedTracks = state.tracks.map { t ->
-                    if (t.id == trackId) t.copy(isFavorite = !t.isFavorite) else t
+                    if (t.id == trackId) t.copy(isFavorite = t.id in latestFavs) else t
                 }
                 val cur = updatedTracks.firstOrNull { it.id == state.currentTrackId }
                     ?: updatedTracks.firstOrNull()

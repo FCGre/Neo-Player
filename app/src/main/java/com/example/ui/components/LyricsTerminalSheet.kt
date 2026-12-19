@@ -23,9 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Share
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -181,7 +178,7 @@ fun LyricsTerminalSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Share,
+                                    imageVector = WalkmanIcons.Share,
                                     contentDescription = "Share Lyrics Card",
                                     tint = if (cardSelectMode) VoidBlack else SignalGreen,
                                     modifier = Modifier.size(14.dp)
@@ -268,7 +265,7 @@ fun LyricsTerminalSheet(
                             .testTag("close_lyrics_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
+                            imageVector = WalkmanIcons.Close,
                             contentDescription = "Close Lyrics",
                             tint = BoneWhite
                         )

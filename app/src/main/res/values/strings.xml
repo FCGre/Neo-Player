@@ -167,6 +167,31 @@
     <!-- DSP Curve, File Tags & Expanded Widget v1.6.0 -->
     <string name="dsp_eq_curve_title">COMBINED RESPONSE CURVE</string>
     <string name="dsp_eq_curve_hint">DRAG GRAPH TO SCULPT GAIN • GEQ + AUTOEQ</string>
-    <string name="tag_write_to_file">WRITE TO AUDIO FILE (MP3 / FLAC)</string>
+    <string name="tag_write_to_file">WRITE TO AUDIO FILE</string>
     <string name="widget_expanded_description">Walkman 4x2 expanded cover art, lyrics, shuffle &amp; repeat controller</string>
+
+    <!-- v1.7.0 Additions -->
+    <string name="settings_search_placeholder">SEARCH SETTINGS&#8230;</string>
+    <string name="settings_persian_font_title">PERSIAN FONT STYLE</string>
+    <string name="settings_persian_font_sub">Switch between hybrid auto, retro pixel (Unixel/Sorena), or modern (Sahel/Vazir)</string>
+    <string name="settings_font_auto">HYBRID</string>
+    <string name="settings_font_pixel">PIXEL</string>
+    <string name="settings_font_modern">MODERN</string>
+    <string name="settings_bt_battery_title">EARBUDS BATTERY LEVEL</string>
+    <string name="settings_bt_battery_connected">Connected earbuds charge: %1$d%%</string>
+    <string name="settings_bt_battery_grant">Tap to allow Bluetooth access to read live earbuds battery level</string>
+    <string name="settings_bt_battery_none">Connect Bluetooth headphones/earbuds to show battery level</string>
+    <string name="settings_bt_battery_grant_btn">ENABLE</string>
+    <string name="settings_bt_battery_refresh_btn">REFRESH</string>
+    <string name="settings_crash_log_title">LAST CRASH TOMBSTONE</string>
+    <string name="settings_crash_log_sub">On-device crash report stored locally (no cloud telemetry)</string>
+    <string name="settings_crash_log_clean">No crashes recorded on this device.</string>
+    <string name="settings_crash_log_copy">COPY</string>
+    <string name="settings_crash_log_clear">CLEAR</string>
+    <string name="dsp_bt_battery_badge">BUDS %1$d%%</string>
+    <string name="settings_audio_dsp_section">AUDIO &amp; DSP</string>
+    <string name="settings_playback_section">PLAYBACK &amp; CONTROLS</string>
+    <string name="settings_theme_section">VISUAL PALETTE</string>
+    <string name="settings_haptics_section">HAPTICS &amp; FEEDBACK</string>
+    <string name="settings_backup_section">BACKUP &amp; DIAGNOSTICS</string>
 </resources>

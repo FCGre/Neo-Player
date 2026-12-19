@@ -50,7 +50,10 @@ class StartupCrashTest {
             R.font.vazirmatn,
             R.font.vazirmatn_medium,
             R.font.vazirmatn_bold,
-            R.font.lalezar
+            R.font.lalezar,
+            R.font.unixel,
+            R.font.sorena_pixel,
+            R.font.sahel_bold
         )
         for (id in fontIds) {
             val tf: Typeface? = ResourcesCompat.getFont(context, id)
@@ -356,5 +359,45 @@ class StartupCrashTest {
             )
             WalkmanDatabase.resetInstanceForTests()
         }
+    }
+
+    @Test
+    fun `v170 defaults DSP upgrades Persian font styles and crash reporter behave properly`() {
+        // Custom DSP is default in v1.7.0
+        org.junit.Assert.assertFalse(DspConfig().pureDirectBypass)
+
+        // Persian font styles construct valid distinct Typography instances
+        val autoType = com.example.ui.theme.kuroDeckPersianTypography(com.example.ui.theme.PersianFontStyle.AUTO)
+        val pixelType = com.example.ui.theme.kuroDeckPersianTypography(com.example.ui.theme.PersianFontStyle.PIXEL)
+        val modernType = com.example.ui.theme.kuroDeckPersianTypography(com.example.ui.theme.PersianFontStyle.MODERN)
+        assertNotNull(autoType.bodyLarge.fontFamily)
+        assertNotNull(pixelType.displayLarge.fontFamily)
+        assertNotNull(modernType.titleLarge.fontFamily)
+        org.junit.Assert.assertEquals(
+            com.example.ui.theme.PersianFontStyle.PIXEL,
+            com.example.ui.theme.PersianFontStyle.fromId("pixel")
+        )
+
+        // Ratio-scaled anti-aliasing lowers cutoff for downsampling (96k -> 48k) and preserves upsampling cutoff
+        val upsampleCutoff = com.example.audio.DspResampler.effectiveCutoffForRatio(inStep = 1L, outDenom = 2L)
+        val downsampleCutoff = com.example.audio.DspResampler.effectiveCutoffForRatio(inStep = 2L, outDenom = 1L)
+        org.junit.Assert.assertTrue(downsampleCutoff < upsampleCutoff)
+        org.junit.Assert.assertTrue(downsampleCutoff in 0.20..0.92)
+
+        // 2nd-order noise-shaped TPDF dither stays safely inside signed 16-bit PCM bounds
+        val dsp = com.example.audio.CyberDspAudioProcessor()
+        val posFull = dsp.floatToPcm16NoiseShaped(1.5f, isLeft = true)
+        val negFull = dsp.floatToPcm16NoiseShaped(-1.5f, isLeft = false)
+        org.junit.Assert.assertEquals(Short.MAX_VALUE, posFull)
+        org.junit.Assert.assertEquals(Short.MIN_VALUE, negFull)
+
+        // Crash tombstone report captures app version, thread name, and exception details
+        val report = com.example.util.WalkmanCrashReporter.buildCrashReport(
+            Thread.currentThread(),
+            IllegalStateException("v170-probe")
+        )
+        org.junit.Assert.assertTrue(report.contains("Walkman Crash Tombstone"))
+        org.junit.Assert.assertTrue(report.contains("Version: 1.7.0"))
+        org.junit.Assert.assertTrue(report.contains("v170-probe"))
     }
 }

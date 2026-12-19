@@ -43,7 +43,7 @@ googleid = "1.2.1"
 media3 = "1.11.1"
 documentfile = "1.1.0"
 profileinstaller = "1.4.1"
-appcompat = "1.7.0"
+appcompat = "1.7.1"
 
 
 [libraries]

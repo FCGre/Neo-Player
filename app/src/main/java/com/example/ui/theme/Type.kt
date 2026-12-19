@@ -58,6 +58,27 @@ val ShareTechMonoFontFamily = FontFamily(
     Font(R.font.share_tech_mono, FontWeight.Bold)
 )
 
+// Unixel — Authentic retro Persian pixel font (static TTF with full Persian glyph table)
+val UnixelFontFamily = FontFamily(
+    Font(R.font.unixel, FontWeight.Normal),
+    Font(R.font.unixel, FontWeight.Medium),
+    Font(R.font.unixel, FontWeight.Bold)
+)
+
+// Sorena Pixel — Crisp square-pixel Persian display font (static TTF with full Persian glyph table)
+val SorenaPixelFontFamily = FontFamily(
+    Font(R.font.sorena_pixel, FontWeight.Normal),
+    Font(R.font.sorena_pixel, FontWeight.Medium),
+    Font(R.font.sorena_pixel, FontWeight.Bold)
+)
+
+// Sahel Bold — Sharp modern geometric Persian display font (static TTF)
+val SahelFontFamily = FontFamily(
+    Font(R.font.sahel_bold, FontWeight.Normal),
+    Font(R.font.sahel_bold, FontWeight.Medium),
+    Font(R.font.sahel_bold, FontWeight.Bold)
+)
+
 // Vazirmatn — Static weights with full Persian/Arabic + Latin/Digit coverage
 val VazirmatnFontFamily = FontFamily(
     Font(R.font.vazirmatn, FontWeight.Normal),
@@ -77,6 +98,17 @@ val RubikFontFamily = FontFamily(
     Font(R.font.vazirmatn_medium, FontWeight.Medium),
     Font(R.font.vazirmatn_bold, FontWeight.Bold)
 )
+
+enum class PersianFontStyle(val id: String) {
+    AUTO("auto"),
+    PIXEL("pixel"),
+    MODERN("modern");
+
+    companion object {
+        fun fromId(id: String?): PersianFontStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
+    }
+}
 
 val KuroDeckTypography = Typography(
     // Main headers -> Oxanium
@@ -186,111 +218,139 @@ val KuroDeckTypography = Typography(
 )
 
 /**
- * Persian tactical typography backed by full-glyph local Lalezar, Rubik, and Vazirmatn `.ttf`
- * fonts with zero letter-spacing so Persian cursive ligatures remain completely unbroken.
+ * Persian tactical typography backed by verified static local `.ttf` fonts with zero letter-spacing
+ * so Persian cursive ligatures remain completely unbroken across all Android versions and OEM ROMs.
  */
-val KuroDeckPersianTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = LalezarFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 29.sp,
-        lineHeight = 35.sp,
-        letterSpacing = 0.sp
-    ),
-    displayMedium = TextStyle(
-        fontFamily = LalezarFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 24.sp,
-        lineHeight = 29.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = LalezarFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 21.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = RubikFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 17.5.sp,
-        lineHeight = 23.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = RubikFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 15.5.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = RubikFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = RubikFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.5.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 0.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = RubikFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.sp
-    ),
-    // Use Vazirmatn with tabular numerals (`tnum`) so telemetry + mixed Persian strings render cleanly
-    labelMedium = TextStyle(
-        fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.sp,
-        fontFeatureSettings = "tnum"
-    ),
-    labelSmall = TextStyle(
-        fontFamily = RubikFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 13.5.sp,
-        letterSpacing = 0.sp
-    )
-)
+fun kuroDeckPersianTypography(style: PersianFontStyle = PersianFontStyle.AUTO): Typography {
+    val displayFamily = when (style) {
+        PersianFontStyle.AUTO -> LalezarFontFamily
+        PersianFontStyle.PIXEL -> SorenaPixelFontFamily
+        PersianFontStyle.MODERN -> SahelFontFamily
+    }
+    val titleFamily = when (style) {
+        PersianFontStyle.AUTO -> SahelFontFamily
+        PersianFontStyle.PIXEL -> SorenaPixelFontFamily
+        PersianFontStyle.MODERN -> SahelFontFamily
+    }
+    val labelFamily = when (style) {
+        PersianFontStyle.AUTO -> UnixelFontFamily
+        PersianFontStyle.PIXEL -> UnixelFontFamily
+        PersianFontStyle.MODERN -> VazirmatnFontFamily
+    }
+    val bodyFamily = when (style) {
+        PersianFontStyle.AUTO -> VazirmatnFontFamily
+        PersianFontStyle.PIXEL -> UnixelFontFamily
+        PersianFontStyle.MODERN -> VazirmatnFontFamily
+    }
+    val pixelBody = style == PersianFontStyle.PIXEL
 
-fun kuroDeckTypography(isPersian: Boolean): Typography =
-    if (isPersian) KuroDeckPersianTypography else KuroDeckTypography
+    return Typography(
+        displayLarge = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = if (pixelBody) 26.sp else 29.sp,
+            lineHeight = 35.sp,
+            letterSpacing = 0.sp
+        ),
+        displayMedium = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = if (pixelBody) 22.sp else 24.sp,
+            lineHeight = 29.sp,
+            letterSpacing = 0.sp
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = if (pixelBody) 19.sp else 21.sp,
+            lineHeight = 26.sp,
+            letterSpacing = 0.sp
+        ),
+        headlineMedium = TextStyle(
+            fontFamily = titleFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (pixelBody) 16.5.sp else 17.5.sp,
+            lineHeight = 23.sp,
+            letterSpacing = 0.sp
+        ),
+        headlineSmall = TextStyle(
+            fontFamily = titleFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (pixelBody) 15.sp else 15.5.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.sp
+        ),
+        titleLarge = TextStyle(
+            fontFamily = titleFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (pixelBody) 15.sp else 16.sp,
+            lineHeight = 22.sp,
+            letterSpacing = 0.sp
+        ),
+        titleMedium = TextStyle(
+            fontFamily = titleFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.5.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.sp
+        ),
+        titleSmall = TextStyle(
+            fontFamily = bodyFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (pixelBody) 13.sp else 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.sp
+        ),
+        bodyLarge = TextStyle(
+            fontFamily = bodyFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (pixelBody) 16.5.sp else 15.5.sp,
+            lineHeight = 23.sp,
+            letterSpacing = 0.sp
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = bodyFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = if (pixelBody) 15.sp else 14.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.sp
+        ),
+        bodySmall = TextStyle(
+            fontFamily = bodyFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = if (pixelBody) 13.sp else 12.sp,
+            lineHeight = 17.sp,
+            letterSpacing = 0.sp
+        ),
+        labelLarge = TextStyle(
+            fontFamily = labelFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (style == PersianFontStyle.MODERN) 11.5.sp else 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.sp
+        ),
+        labelMedium = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            letterSpacing = 0.sp,
+            fontFeatureSettings = "tnum"
+        ),
+        labelSmall = TextStyle(
+            fontFamily = labelFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (style == PersianFontStyle.MODERN) 10.sp else 10.5.sp,
+            lineHeight = 14.sp,
+            letterSpacing = 0.sp
+        )
+    )
+}
+
+val KuroDeckPersianTypography: Typography = kuroDeckPersianTypography(PersianFontStyle.AUTO)
+
+fun kuroDeckTypography(
+    isPersian: Boolean,
+    persianFontStyle: PersianFontStyle = PersianFontStyle.AUTO
+): Typography =
+    if (isPersian) kuroDeckPersianTypography(persianFontStyle) else KuroDeckTypography

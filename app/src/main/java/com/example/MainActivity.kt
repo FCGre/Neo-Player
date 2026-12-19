@@ -1027,6 +1027,8 @@ private fun NeoPlayerApp(
                     onScanFolder = { folderScanLauncher.launch(null) },
                     onClearCaches = viewModel::clearAppCaches,
                     onResetAllSettings = viewModel::resetAllSettings,
+                    onSelectPersianFontStyle = viewModel::setPersianFontStyle,
+                    onRefreshBluetoothBattery = viewModel::refreshBluetoothBattery,
                     onDismiss = overlayState::dismissOverlay
                 )
             }

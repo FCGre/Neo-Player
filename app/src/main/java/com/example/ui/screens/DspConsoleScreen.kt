@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.icons.WalkmanIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,11 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -83,6 +80,7 @@ import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.PanelElevated
 import com.example.ui.theme.PanelSlate
 import com.example.ui.theme.PhosphorAmber
+import com.example.ui.theme.SignalGreen
 import com.example.ui.theme.SteelBorder
 import com.example.ui.theme.VoidBlack
 import kotlinx.coroutines.flow.StateFlow
@@ -195,7 +193,7 @@ fun DspConsoleScreen(
                     testTag = "dsp_open_settings_button"
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Settings,
+                        imageVector = WalkmanIcons.Settings,
                         contentDescription = stringResource(R.string.cd_settings),
                         tint = NeonCyan,
                         modifier = Modifier.padding(horizontal = 10.dp)
@@ -211,13 +209,13 @@ fun DspConsoleScreen(
             )
 
             val primaryEqColumn: @Composable () -> Unit = {
-                // Pure Direct Master Bypass Switch (resting baseline when Direct; glowing Cyan when Custom DSP active)
-                val customDspEngaged = !dspConfig.pureDirectBypass
+                // Pure Direct Master Bypass Switch (resting baseline in Custom default; glowing Cyan when Pure Direct engaged)
+                val directEngaged = dspConfig.pureDirectBypass
                 CyberPanel(
                 modifier = Modifier.fillMaxWidth(),
-                borderColor = if (customDspEngaged) NeonCyan else SteelBorder,
-                glowAccent = if (customDspEngaged) NeonCyan else null,
-                pulseBorder = customDspEngaged && isPlaying
+                borderColor = if (directEngaged) NeonCyan else SteelBorder,
+                glowAccent = if (directEngaged) NeonCyan else null,
+                pulseBorder = directEngaged && isPlaying
             ) {
                 Row(
                     modifier = Modifier
@@ -230,17 +228,17 @@ fun DspConsoleScreen(
                         Text(
                             text = stringResource(R.string.dsp_pure_direct),
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (customDspEngaged) NeonCyan else BoneWhite,
+                            color = if (directEngaged) NeonCyan else BoneWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(
-                                if (customDspEngaged) R.string.dsp_custom_active_desc
-                                else R.string.dsp_pure_direct_desc
+                                if (directEngaged) R.string.dsp_pure_direct_desc
+                                else R.string.dsp_custom_active_desc
                             ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (customDspEngaged) NeonCyan.copy(alpha = 0.85f) else MutedSteel,
+                            color = if (directEngaged) NeonCyan.copy(alpha = 0.85f) else MutedSteel,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -253,10 +251,10 @@ fun DspConsoleScreen(
                         },
                         modifier = Modifier.testTag("dsp_pure_direct_switch"),
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = CyberYellow,
-                            checkedTrackColor = SteelBorder,
-                            uncheckedThumbColor = VoidBlack,
-                            uncheckedTrackColor = NeonCyan
+                            checkedThumbColor = VoidBlack,
+                            checkedTrackColor = NeonCyan,
+                            uncheckedThumbColor = CyberYellow,
+                            uncheckedTrackColor = SteelBorder
                         )
                     )
                 }
@@ -346,7 +344,7 @@ fun DspConsoleScreen(
                                 )
                                 if (preset.isCustom) {
                                     Icon(
-                                        imageVector = Icons.Filled.Close,
+                                        imageVector = WalkmanIcons.Close,
                                         contentDescription = "Delete Custom Preset",
                                         tint = if (selected) VoidBlack else KatanaCrimson,
                                         modifier = Modifier
@@ -379,7 +377,7 @@ fun DspConsoleScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Add,
+                                imageVector = WalkmanIcons.Add,
                                 contentDescription = "Save Custom EQ Preset",
                                 tint = CyberYellow,
                                 modifier = Modifier.size(14.dp)
@@ -410,7 +408,7 @@ fun DspConsoleScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Share,
+                                imageVector = WalkmanIcons.Share,
                                 contentDescription = "Export AutoEQ Text",
                                 tint = NeonCyan,
                                 modifier = Modifier.size(14.dp)
@@ -842,11 +840,13 @@ private fun DspLiveSignalCard(
 ) {
     val telemetry by telemetryFlow.collectAsStateWithLifecycle()
     val dolbyState by AudioEngineBus.dolbySpatialState.collectAsStateWithLifecycle()
+    val btBattery by AudioEngineBus.bluetoothBatteryPercent.collectAsStateWithLifecycle()
+    val momentaryLufs by AudioEngineBus.momentaryLufs.collectAsStateWithLifecycle()
     CyberPanel(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = if (pureDirectBypass) SteelBorder else NeonCyan,
-        glowAccent = if (pureDirectBypass) null else NeonCyan,
-        pulseBorder = isPlaying && !pureDirectBypass
+        borderColor = if (pureDirectBypass) NeonCyan else SteelBorder,
+        glowAccent = if (pureDirectBypass) NeonCyan else null,
+        pulseBorder = isPlaying && pureDirectBypass
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -857,23 +857,38 @@ private fun DspLiveSignalCard(
                 pureDirectBypass = pureDirectBypass,
                 isPlaying = isPlaying
             )
-            if (dolbyState.isActiveForPlayback) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    CyberBadge(
+                        label = String.format(Locale.US, "%.1f LUFS", momentaryLufs),
+                        accentColor = if (momentaryLufs > -9f) KatanaCrimson else CyberYellow,
+                        filled = false
+                    )
+                    if (btBattery != null) {
+                        val batColor = when {
+                            btBattery!! <= 20 -> KatanaCrimson
+                            btBattery!! <= 45 -> PhosphorAmber
+                            else -> SignalGreen
+                        }
+                        CyberBadge(
+                            label = stringResource(R.string.dsp_bt_battery_badge, btBattery!!),
+                            accentColor = batColor,
+                            filled = false
+                        )
+                    }
+                }
+                if (dolbyState.isActiveForPlayback) {
                     CyberBadge(
                         label = dolbyState.statusBadge,
                         accentColor = NeonCyan,
                         filled = true
-                    )
-                    Text(
-                        text = "-0.5 dB ATMOS GUARD",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = MutedSteel,
-                        maxLines = 1,
-                        softWrap = false
                     )
                 }
             }

@@ -17,8 +17,8 @@ android {
     minSdk = 24
     targetSdk = 37
     // Semantic Versioning: MAJOR.MINOR.PATCH -> versionCode = MAJOR * 10000 + MINOR * 100 + PATCH
-    versionCode = 10600
-    versionName = "1.6.0"
+    versionCode = 10700
+    versionName = "1.7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -108,8 +108,8 @@ dependencies {
   // implementation(libs.androidx.camera.lifecycle)
   // implementation(libs.androidx.camera.view)
   implementation(libs.androidx.appcompat)
-  implementation(libs.androidx.compose.material.icons.core)
   // Replaced by lean local vector paths in WalkmanIcons.kt to shrink release APK size:
+  // implementation(libs.androidx.compose.material.icons.core)
   // implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)

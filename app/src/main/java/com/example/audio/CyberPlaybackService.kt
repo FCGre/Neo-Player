@@ -664,7 +664,9 @@ class CyberPlaybackService : MediaSessionService() {
                     serviceScope.launch(Dispatchers.IO) {
                         val prefs = com.example.data.KuroDeckPreferences(applicationContext)
                         prefs.toggleFavorite(trackId)
-                        val nowFav = prefs.favoriteIdsFlow.first().contains(trackId)
+                        val favSet = prefs.favoriteIdsFlow.first()
+                        AudioEngineBus.cachedFavoriteIds = favSet
+                        val nowFav = favSet.contains(trackId)
                         AudioEngineBus.widgetFavoriteToggleEvents.tryEmit(trackId)
                         kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
                             exoPlayer?.let { syncHomeWidget(it, forcedFavorite = nowFav) }
@@ -766,14 +768,9 @@ class CyberPlaybackService : MediaSessionService() {
                 repeatMode = player.repeatMode
             )
         } else {
+            val fav = trackId != null && AudioEngineBus.cachedFavoriteIds.contains(trackId)
+            val repeatMode = player.repeatMode
             serviceScope.launch(Dispatchers.IO) {
-                val fav = if (trackId != null) {
-                    runCatching {
-                        com.example.data.KuroDeckPreferences(applicationContext).favoriteIdsFlow.first().contains(trackId)
-                    }.getOrDefault(false)
-                } else {
-                    false
-                }
                 WalkmanCompactWidgetProvider.updateAllWidgets(
                     context = this@CyberPlaybackService,
                     title = title,
@@ -792,7 +789,7 @@ class CyberPlaybackService : MediaSessionService() {
                     isPlaying = isPlaying,
                     isFavorite = fav,
                     shuffleEnabled = AudioEngineBus.shuffleEnabled,
-                    repeatMode = player.repeatMode
+                    repeatMode = repeatMode
                 )
             }
         }

@@ -28,16 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -317,7 +307,7 @@ fun VaultScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (searchExpanded) Icons.Filled.Close else Icons.Filled.Search,
+                                imageVector = if (searchExpanded) WalkmanIcons.Close else WalkmanIcons.Search,
                                 contentDescription = stringResource(R.string.cd_vault_search),
                                 tint = if (searchActive) VoidBlack else BoneWhite,
                                 modifier = Modifier.size(18.dp)
@@ -341,7 +331,7 @@ fun VaultScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Add,
+                                    imageVector = WalkmanIcons.Add,
                                     contentDescription = stringResource(R.string.cd_vault_actions),
                                     tint = CyberYellow,
                                     modifier = Modifier.size(19.dp)
@@ -373,7 +363,7 @@ fun VaultScreen(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Filled.Refresh,
+                                        imageVector = WalkmanIcons.Refresh,
                                         contentDescription = null,
                                         tint = CyberYellow,
                                         modifier = Modifier.size(18.dp)
@@ -497,7 +487,7 @@ fun VaultScreen(
                         modifier = Modifier.padding(horizontal = 8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Refresh,
+                            imageVector = WalkmanIcons.Refresh,
                             contentDescription = null,
                             tint = VoidBlack,
                             modifier = Modifier.size(15.dp)
@@ -541,7 +531,7 @@ fun VaultScreen(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Filled.Search,
+                            imageVector = WalkmanIcons.Search,
                             contentDescription = null,
                             tint = NeonCyan
                         )
@@ -550,7 +540,7 @@ fun VaultScreen(
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
                                 Icon(
-                                    imageVector = Icons.Filled.Close,
+                                    imageVector = WalkmanIcons.Close,
                                     contentDescription = "Clear search",
                                     tint = MutedSteel
                                 )
@@ -595,7 +585,7 @@ fun VaultScreen(
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                imageVector = WalkmanIcons.Close,
                                 contentDescription = "Dismiss notice",
                                 tint = MutedSteel,
                                 modifier = Modifier.size(13.dp)
@@ -810,7 +800,7 @@ fun VaultScreen(
                             .testTag("vault_group_back")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = WalkmanIcons.ArrowBack,
                             contentDescription = "Back to list",
                             tint = CyberYellow
                         )
@@ -866,7 +856,7 @@ fun VaultScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                    imageVector = WalkmanIcons.PlayArrow,
                                     contentDescription = "Play All",
                                     tint = VoidBlack,
                                     modifier = Modifier.size(16.dp)
@@ -972,7 +962,7 @@ fun VaultScreen(
                                     .testTag("vault_tree_up_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = WalkmanIcons.ArrowBack,
                                     contentDescription = "Parent Folder",
                                     tint = CyberYellow,
                                     modifier = Modifier.size(16.dp)
@@ -1084,7 +1074,7 @@ fun VaultScreen(
                                             modifier = Modifier.size(38.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
+                                                imageVector = WalkmanIcons.PlayArrow,
                                                 contentDescription = "Play Folder",
                                                 tint = CyberYellow
                                             )
@@ -1142,7 +1132,7 @@ fun VaultScreen(
                                             modifier = Modifier.padding(horizontal = 6.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.Add,
+                                                imageVector = WalkmanIcons.Add,
                                                 contentDescription = null,
                                                 tint = CyberYellow,
                                                 modifier = Modifier.size(16.dp)
@@ -1379,7 +1369,7 @@ fun VaultScreen(
                                 modifier = Modifier.padding(horizontal = 6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Add,
+                                    imageVector = WalkmanIcons.Add,
                                     contentDescription = null,
                                     tint = CyberYellow,
                                     modifier = Modifier.size(16.dp)
@@ -1438,7 +1428,7 @@ fun VaultScreen(
                     @Suppress("UNUSED_VARIABLE")
                     val groupIcon: ImageVector = when (browseMode) {
                         VaultBrowseMode.ALBUMS -> WalkmanIcons.Album
-                        VaultBrowseMode.ARTISTS -> Icons.Filled.Person
+                        VaultBrowseMode.ARTISTS -> WalkmanIcons.Person
                         VaultBrowseMode.FOLDERS -> WalkmanIcons.Folder
                         VaultBrowseMode.PLAYLISTS -> WalkmanIcons.PlaylistPlay
                         else -> WalkmanIcons.LibraryMusic
@@ -1532,7 +1522,7 @@ fun VaultScreen(
                                             modifier = Modifier.size(40.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
+                                                imageVector = WalkmanIcons.PlayArrow,
                                                 contentDescription = "Play Group",
                                                 tint = CyberYellow
                                             )
@@ -1678,7 +1668,7 @@ fun VaultScreen(
                         actionMenuTrack = null
                     }
                     TrackActionRow(
-                        icon = Icons.Filled.Edit,
+                        icon = WalkmanIcons.Edit,
                         label = stringResource(R.string.vault_action_edit_tags),
                         accent = CyberYellow
                     ) {
@@ -1687,7 +1677,7 @@ fun VaultScreen(
                     }
                     if (track.id.startsWith("local_")) {
                         TrackActionRow(
-                            icon = Icons.Filled.Close,
+                            icon = WalkmanIcons.Close,
                             label = stringResource(R.string.vault_action_remove_import),
                             accent = MutedSteel
                         ) {
@@ -1802,7 +1792,7 @@ fun VaultScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     TrackActionRow(
-                        icon = Icons.Filled.Add,
+                        icon = WalkmanIcons.Add,
                         label = "CREATE NEW PLAYLIST",
                         accent = NeonCyan
                     ) {
@@ -1856,7 +1846,7 @@ fun VaultScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     TrackActionRow(
-                        icon = Icons.Filled.Add,
+                        icon = WalkmanIcons.Add,
                         label = "CREATE NEW PLAYLIST",
                         accent = NeonCyan
                     ) {
@@ -2194,7 +2184,7 @@ private fun VaultTrackCard(
                         modifier = Modifier.size(actionBtnSize)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
+                            imageVector = WalkmanIcons.Close,
                             contentDescription = "Remove from Playlist",
                             tint = KatanaCrimson,
                             modifier = Modifier.size(18.dp)
@@ -2208,7 +2198,7 @@ private fun VaultTrackCard(
                             .testTag("track_more_${track.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MoreVert,
+                            imageVector = WalkmanIcons.MoreVert,
                             contentDescription = "Track Options",
                             tint = BoneWhite,
                             modifier = Modifier.size(18.dp)

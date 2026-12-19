@@ -155,6 +155,7 @@ class KuroDeckPreferences(context: Context) {
         val EXCLUDED_FOLDERS = stringSetPreferencesKey("lib_excluded_folders_v1")
         val MIN_TRACK_DURATION_SEC = intPreferencesKey("lib_min_track_duration_sec")
         val ROOM_MIGRATION_DONE = booleanPreferencesKey("db_room_migration_v1_done")
+        val PERSIAN_FONT_STYLE = stringPreferencesKey("ui_persian_font_style")
 
         fun deviceProfileKey(route: AudioOutputRoute) =
             stringPreferencesKey("device_profile_${route.id}")
@@ -182,7 +183,7 @@ class KuroDeckPreferences(context: Context) {
         val savedPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
 
         DspConfig(
-            pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: true,
+            pureDirectBypass = prefs[Keys.PURE_DIRECT] ?: false,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
             eqPresetId = prefs[Keys.EQ_PRESET_ID] ?: "flat",
             bandGainsDb = bands,
@@ -265,6 +266,10 @@ class KuroDeckPreferences(context: Context) {
     val themeModeFlow: Flow<NeoThemeMode> = safeDataFlow.map { prefs ->
         val saved = prefs[Keys.THEME_MODE_ID]
         NeoThemeMode.entries.firstOrNull { it.id == saved } ?: NeoThemeMode.REPLACED_EMBER
+    }
+
+    val persianFontStyleFlow: Flow<String> = safeDataFlow.map { prefs ->
+        prefs[Keys.PERSIAN_FONT_STYLE] ?: "auto"
     }
 
     val importedUrisFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
@@ -454,6 +459,12 @@ class KuroDeckPreferences(context: Context) {
     suspend fun saveThemeMode(mode: NeoThemeMode) {
         safeEdit { prefs ->
             prefs[Keys.THEME_MODE_ID] = mode.id
+        }
+    }
+
+    suspend fun savePersianFontStyle(styleId: String) {
+        safeEdit { prefs ->
+            prefs[Keys.PERSIAN_FONT_STYLE] = styleId
         }
     }
 

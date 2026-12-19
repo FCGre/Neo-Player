@@ -124,11 +124,23 @@ class CyberDspAudioProcessor(
     private var residualByteCount = 0
     private val residualScratch = ByteBuffer.allocate(64).order(ByteOrder.nativeOrder())
 
+    // BS2B / Bauer crossfeed state: low-pass shelf + ~260µs interaural time delay (ITD) ring buffer
+    private val crossfeedDelayCap = 64
+    private val crossfeedDelayL = FloatArray(crossfeedDelayCap)
+    private val crossfeedDelayR = FloatArray(crossfeedDelayCap)
+    private var crossfeedDelayIdx = 0
     private var crossfeedLpL = 0f
     private var crossfeedLpR = 0f
 
-    // Fast LCG for TPDF triangular dithering when outputting PCM_16BIT
+    // Fast LCG + 2nd-order noise-shaping feedback state for TPDF dithering (PCM_16BIT)
     private var ditherSeed = 0x1234567
+    private var ditherErrL1 = 0f
+    private var ditherErrL2 = 0f
+    private var ditherErrR1 = 0f
+    private var ditherErrR2 = 0f
+
+    // Momentary LUFS estimator (ITU-R BS.1770 approximate energy meter)
+    private var smoothedLufs = -60f
 
     private val fft = RealTimeFft(fftSize = 1024, bandCount = 32)
     private val fftRing = FloatArray(1024)
@@ -484,11 +496,19 @@ class CyberDspAudioProcessor(
                     r = m
                 } else {
                     if (crossfeed > 0.005f) {
+                        val itdSamples = (outputSampleRate * 0.00026).roundToInt().coerceIn(8, crossfeedDelayCap - 1)
+                        val readDelayIdx = (crossfeedDelayIdx - itdSamples + crossfeedDelayCap) and (crossfeedDelayCap - 1)
                         crossfeedLpL += lpAlpha * (l - crossfeedLpL)
                         crossfeedLpR += lpAlpha * (r - crossfeedLpR)
-                        val blend = crossfeed * 0.28f
-                        val newL = l * (1f - blend * 0.5f) + crossfeedLpR * blend
-                        val newR = r * (1f - blend * 0.5f) + crossfeedLpL * blend
+                        crossfeedDelayL[crossfeedDelayIdx] = crossfeedLpL
+                        crossfeedDelayR[crossfeedDelayIdx] = crossfeedLpR
+                        val delayedCrossL = crossfeedDelayL[readDelayIdx]
+                        val delayedCrossR = crossfeedDelayR[readDelayIdx]
+                        crossfeedDelayIdx = (crossfeedDelayIdx + 1) and (crossfeedDelayCap - 1)
+                        val blend = crossfeed * 0.30f
+                        val directAtten = 1f - blend * 0.42f
+                        val newL = l * directAtten + delayedCrossR * blend
+                        val newR = r * directAtten + delayedCrossL * blend
                         l = newL
                         r = newR
                     }
@@ -547,10 +567,16 @@ class CyberDspAudioProcessor(
                 }
 
                 if (limiter) {
-                    // 3ms Stereo-Linked Look-Ahead True-Peak Limiter (2x midpoint ISP detection)
-                    val midPeakL = abs((prevLimiterInL + l) * 0.5f)
-                    val midPeakR = abs((prevLimiterInR + r) * 0.5f)
-                    val truePeak = max(max(abs(l), abs(r)), max(midPeakL, midPeakR))
+                    // 3ms Stereo-Linked Look-Ahead True-Peak Limiter (4x inter-sample peak detection)
+                    val pL1 = abs(prevLimiterInL * 0.75f + l * 0.25f)
+                    val pL2 = abs((prevLimiterInL + l) * 0.5f)
+                    val pL3 = abs(prevLimiterInL * 0.25f + l * 0.75f)
+                    val pR1 = abs(prevLimiterInR * 0.75f + r * 0.25f)
+                    val pR2 = abs((prevLimiterInR + r) * 0.5f)
+                    val pR3 = abs(prevLimiterInR * 0.25f + r * 0.75f)
+                    val ispL = max(max(abs(l), pL2), max(pL1, pL3))
+                    val ispR = max(max(abs(r), pR2), max(pR1, pR3))
+                    val truePeak = max(ispL, ispR)
                     prevLimiterInL = l
                     prevLimiterInR = r
 
@@ -669,8 +695,8 @@ class CyberDspAudioProcessor(
             }
         } else {
             for (i in 0 until outFrames) {
-                outputBuffer.putShort(floatToPcm16Dithered(workL[i]))
-                outputBuffer.putShort(floatToPcm16Dithered(workR[i]))
+                outputBuffer.putShort(floatToPcm16NoiseShaped(workL[i], isLeft = true))
+                outputBuffer.putShort(floatToPcm16NoiseShaped(workR[i], isLeft = false))
             }
         }
         outputBuffer.flip()
@@ -685,6 +711,11 @@ class CyberDspAudioProcessor(
         }
 
         if (telemetryOn) {
+            val meanStereoSq = (0.5f * (sumSqL + sumSqR) / outFrames.coerceAtLeast(1)).coerceAtLeast(1e-9f)
+            val instLufs = (-0.691 + 10.0 * log10(meanStereoSq.toDouble())).toFloat().coerceIn(-60f, 0f)
+            smoothedLufs = smoothedLufs * 0.80f + instLufs * 0.20f
+            AudioEngineBus.publishMomentaryLufs(smoothedLufs)
+
             val denom = sqrt((sumSqL * sumSqR).coerceAtLeast(0f))
             val rawCorr = if (denom > 1e-6f) (sumProdLR / denom).coerceIn(-1f, 1f) else 1f
             smoothedPhaseCorr = (smoothedPhaseCorr * 0.72f + rawCorr * 0.28f).coerceIn(-1f, 1f)
@@ -1133,6 +1164,31 @@ class CyberDspAudioProcessor(
         return scaled.toShort()
     }
 
+    /**
+     * 2nd-order E-weighted noise-shaped TPDF dither for PCM_16BIT output.
+     * Pushes quantization noise energy smoothly out of the sensitive 1-5 kHz ear band.
+     */
+    internal fun floatToPcm16NoiseShaped(sample: Float, isLeft: Boolean): Short {
+        val e1 = if (isLeft) ditherErrL1 else ditherErrR1
+        val e2 = if (isLeft) ditherErrL2 else ditherErrR2
+        val shaped = sample * 32767f + (1.2f * e1 - 0.35f * e2)
+        ditherSeed = ditherSeed * 1664525 + 1013904223
+        val r1 = ((ditherSeed ushr 16) and 0x7FFF) * (1f / 32768f)
+        ditherSeed = ditherSeed * 1664525 + 1013904223
+        val r2 = ((ditherSeed ushr 16) and 0x7FFF) * (1f / 32768f)
+        val tpdf = (r1 - r2) * 0.5f
+        val quant = (shaped + tpdf).roundToInt().coerceIn(-32768, 32767)
+        val err = (shaped - quant.toFloat()).coerceIn(-1.5f, 1.5f)
+        if (isLeft) {
+            ditherErrL2 = e1
+            ditherErrL1 = err
+        } else {
+            ditherErrR2 = e1
+            ditherErrR1 = err
+        }
+        return quant.toShort()
+    }
+
     private fun sanitize(x: Float): Float = if (x.isFinite()) x else 0f
 
     private fun fastTanh(x: Float): Float {
@@ -1249,6 +1305,14 @@ class CyberDspAudioProcessor(
         residualByteCount = 0
         crossfeedLpL = 0f
         crossfeedLpR = 0f
+        crossfeedDelayL.fill(0f)
+        crossfeedDelayR.fill(0f)
+        crossfeedDelayIdx = 0
+        ditherErrL1 = 0f
+        ditherErrL2 = 0f
+        ditherErrR1 = 0f
+        ditherErrR2 = 0f
+        smoothedLufs = -60f
         limiterGain = 1f
         drcEnvSq = 0.0005f
         drcGain = 1f

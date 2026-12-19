@@ -1,7 +1,15 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,15 +32,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
-import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,11 +50,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.AudioEngineBus
+import com.example.ui.icons.WalkmanIcons
+import com.example.ui.theme.PersianFontStyle
+import com.example.util.WalkmanCrashReporter
 import com.example.BuildConfig
 import com.example.R
 import com.example.model.AudioOutputRoute
@@ -160,14 +173,39 @@ fun SettingsScreen(
     onScanFolder: () -> Unit,
     onClearCaches: ((String) -> Unit) -> Unit,
     onResetAllSettings: () -> Unit,
+    onSelectPersianFontStyle: (PersianFontStyle) -> Unit = {},
+    onRefreshBluetoothBattery: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
 
+    val context = LocalContext.current
     val haptics = rememberCyberHaptics()
     var cacheFeedback by remember { mutableStateOf<String?>(null) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var settingsQuery by remember { mutableStateOf("") }
+    var crashReportText by remember { mutableStateOf(WalkmanCrashReporter.readLastCrash(context)) }
+    val persianFontStyle by AudioEngineBus.persianFontStyle.collectAsStateWithLifecycle()
+    val btBattery by AudioEngineBus.bluetoothBatteryPercent.collectAsStateWithLifecycle()
+    var hasBtConnectPerm by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val btPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasBtConnectPerm = granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        if (granted) onRefreshBluetoothBattery()
+    }
+    val q = settingsQuery.trim().lowercase()
+    fun matchesSection(vararg keywords: String): Boolean {
+        if (q.isEmpty()) return true
+        return keywords.any { it.contains(q) }
+    }
 
     // Deep frosted scrim: lets blurred ambient glow breathe on API 31+ while staying 100% legible on all Android versions
     val scrimAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.84f else 0.96f
@@ -229,7 +267,7 @@ fun SettingsScreen(
                             testTag = "settings_back_button"
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = WalkmanIcons.ArrowBack,
                                 contentDescription = "Back",
                                 tint = NeonCyan,
                                 modifier = Modifier.size(20.dp)
@@ -271,7 +309,55 @@ fun SettingsScreen(
                         .padding(horizontal = screenPad, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Settings Search Bar
+                    OutlinedTextField(
+                        value = settingsQuery,
+                        onValueChange = { settingsQuery = it },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_search_input"),
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.settings_search_placeholder),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedSteel
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = WalkmanIcons.Search,
+                                contentDescription = null,
+                                tint = NeonCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (settingsQuery.isNotEmpty()) {
+                                IconButton(onClick = { settingsQuery = "" }) {
+                                    Icon(
+                                        imageVector = WalkmanIcons.Close,
+                                        contentDescription = stringResource(R.string.dialog_close),
+                                        tint = MutedSteel,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NeonCyan,
+                            unfocusedBorderColor = SteelBorder,
+                            focusedTextColor = BoneWhite,
+                            unfocusedTextColor = BoneWhite,
+                            cursorColor = CyberYellow,
+                            focusedContainerColor = ChassisDark.copy(alpha = 0.7f),
+                            unfocusedContainerColor = ChassisDark.copy(alpha = 0.45f)
+                        ),
+                        shape = CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp)
+                    )
+
                     // 1. Display, HUD Palette, CRT Scanlines & Keep Screen On
+                    if (matchesSection("display", "hud", "theme", "palette", "language", "font", "persian", "pixel", "oled", "crt", "screen", "awake", "زبان", "فونت", "پیکسل", "پوسته", "تم", "نمایشگر", "مشکی")) {
                     CyberPanel(
                         modifier = Modifier.fillMaxWidth(),
                         borderColor = CyberYellow.copy(alpha = 0.55f)
@@ -415,6 +501,62 @@ fun SettingsScreen(
                                 }
                             }
 
+                            // Persian Font Style Selector (HYBRID / PIXEL / MODERN)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.settings_persian_font_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = BoneWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_persian_font_sub),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MutedSteel,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val fontOpts = listOf(
+                                        Triple(PersianFontStyle.AUTO, R.string.settings_font_auto, "settings_font_auto"),
+                                        Triple(PersianFontStyle.PIXEL, R.string.settings_font_pixel, "settings_font_pixel"),
+                                        Triple(PersianFontStyle.MODERN, R.string.settings_font_modern, "settings_font_modern")
+                                    )
+                                    fontOpts.forEach { (styleOpt, labelRes, tag) ->
+                                        val isSel = persianFontStyle == styleOpt
+                                        val chipShape = CutCornerShape(topEnd = 6.dp, bottomStart = 6.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(34.dp)
+                                                .clip(chipShape)
+                                                .background(if (isSel) CyberYellow else PanelElevated)
+                                                .border(1.dp, if (isSel) BoneWhite else SteelBorder, chipShape)
+                                                .clickable {
+                                                    haptics.confirm()
+                                                    onSelectPersianFontStyle(styleOpt)
+                                                }
+                                                .testTag(tag),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = if (isSel) VoidBlack else BoneWhite,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             SettingsToggleRow(
                                 title = stringResource(R.string.settings_oled_title),
                                 subtitle = stringResource(R.string.settings_oled_sub),
@@ -443,48 +585,143 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    }
 
                     // 2. Pro Haptic Feedback Engine (4 Intensity Profiles + Tactile Test Pads)
-                    SettingsProHapticsCard(
-                        hapticStrength = hapticStrength,
-                        onSelectHapticStrength = onSelectHapticStrength
-                    )
+                    if (matchesSection("haptic", "vibrate", "vibration", "feedback", "ویبره", "لمس")) {
+                        SettingsProHapticsCard(
+                            hapticStrength = hapticStrength,
+                            onSelectHapticStrength = onSelectHapticStrength
+                        )
+                    }
 
                     // 2b. Walkman Mechanical Cassette Sound Effects Toggle + Foley Preview Pads
-                    SettingsMechanicalSfxCard(
-                        mechanicalSfxEnabled = mechanicalSfxEnabled,
-                        onToggleMechanicalSfx = onToggleMechanicalSfx
-                    )
+                    if (matchesSection("sfx", "sound", "mechanical", "cassette", "click", "صدا", "مکانیکی", "کاست")) {
+                        SettingsMechanicalSfxCard(
+                            mechanicalSfxEnabled = mechanicalSfxEnabled,
+                            onToggleMechanicalSfx = onToggleMechanicalSfx
+                        )
+                    }
+
+                    // 2c. Live Bluetooth Earbuds Battery % Card
+                    if (matchesSection("battery", "earbuds", "bluetooth", "buds", "charge", "شارژ", "بادز", "بلوتوث", "باتری")) {
+                        CyberPanel(
+                            modifier = Modifier.fillMaxWidth(),
+                            borderColor = SignalGreen.copy(alpha = 0.55f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = WalkmanIcons.Bluetooth,
+                                    contentDescription = null,
+                                    tint = if (btBattery != null) SignalGreen else NeonCyan,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_bt_battery_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = BoneWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val subText = when {
+                                        btBattery != null -> stringResource(R.string.settings_bt_battery_connected, btBattery!!)
+                                        !hasBtConnectPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                                            stringResource(R.string.settings_bt_battery_grant)
+                                        else -> stringResource(R.string.settings_bt_battery_none)
+                                    }
+                                    Text(
+                                        text = subText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (btBattery != null) SignalGreen else MutedSteel,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!hasBtConnectPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    CyberTacticalButton(
+                                        onClick = {
+                                            haptics.confirm()
+                                            btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                        },
+                                        modifier = Modifier.height(34.dp),
+                                        containerColor = NeonCyan,
+                                        borderColor = BoneWhite,
+                                        cutSize = 5.dp,
+                                        testTag = "settings_bt_battery_enable_btn"
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_bt_battery_grant_btn),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = VoidBlack,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
+                                    }
+                                } else {
+                                    CyberTacticalButton(
+                                        onClick = {
+                                            haptics.click()
+                                            onRefreshBluetoothBattery()
+                                        },
+                                        modifier = Modifier.height(34.dp),
+                                        containerColor = PanelElevated,
+                                        borderColor = SignalGreen.copy(alpha = 0.7f),
+                                        cutSize = 5.dp,
+                                        testTag = "settings_bt_battery_refresh_btn"
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_bt_battery_refresh_btn),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SignalGreen,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // 3. Hardware-Adaptive Performance Engine & OEM Battery Protection
-                    DspHardwareEngineCard(
-                        hardwareProfile = hardwareProfile,
-                        onSelectPerformanceMode = onSelectPerformanceMode,
-                        onOpenBatterySettings = onOpenBatterySettings
-                    )
+                    if (matchesSection("hardware", "performance", "cpu", "battery", "oem", "سخت‌افزار", "عملکرد", "باتری")) {
+                        DspHardwareEngineCard(
+                            hardwareProfile = hardwareProfile,
+                            onSelectPerformanceMode = onSelectPerformanceMode,
+                            onOpenBatterySettings = onOpenBatterySettings
+                        )
+                    }
 
                     // 4. Playback & Transition Engine (Gapless/Crossfade, Skip Silence, Fine Volume)
-                    DspPlaybackEngineCard(
-                        dspConfig = dspConfig,
-                        onCrossfadeChange = onCrossfadeChange,
-                        onToggleSkipSilence = onToggleSkipSilence,
-                        onFineVolumeChange = onFineVolumeChange,
-                        onStepFineVolume = onStepFineVolume
-                    )
+                    if (matchesSection("playback", "crossfade", "gapless", "silence", "volume", "پخش", "کراس", "سکوت", "ولوم")) {
+                        DspPlaybackEngineCard(
+                            dspConfig = dspConfig,
+                            onCrossfadeChange = onCrossfadeChange,
+                            onToggleSkipSilence = onToggleSkipSilence,
+                            onFineVolumeChange = onFineVolumeChange,
+                            onStepFineVolume = onStepFineVolume
+                        )
+                    }
 
                     // 5. Headset Automation, Session Resume & Seek Step
-                    SettingsHeadsetAndSeekCard(
-                        resumeLastPosition = resumeLastPosition,
-                        pauseOnHeadsetDisconnect = pauseOnHeadsetDisconnect,
-                        autoResumeOnHeadsetConnect = autoResumeOnHeadsetConnect,
-                        volumeLongPressSkip = volumeLongPressSkip,
-                        seekStepSeconds = seekStepSeconds,
-                        onToggleResumeLastPosition = onToggleResumeLastPosition,
-                        onTogglePauseOnDisconnect = onTogglePauseOnDisconnect,
-                        onToggleAutoResumeHeadset = onToggleAutoResumeHeadset,
-                        onToggleVolumeLongPressSkip = onToggleVolumeLongPressSkip,
-                        onSelectSeekStepSeconds = onSelectSeekStepSeconds
-                    )
+                    if (matchesSection("headset", "resume", "seek", "volume", "button", "هدفون", "ادامه", "جستجو")) {
+                        SettingsHeadsetAndSeekCard(
+                            resumeLastPosition = resumeLastPosition,
+                            pauseOnHeadsetDisconnect = pauseOnHeadsetDisconnect,
+                            autoResumeOnHeadsetConnect = autoResumeOnHeadsetConnect,
+                            volumeLongPressSkip = volumeLongPressSkip,
+                            seekStepSeconds = seekStepSeconds,
+                            onToggleResumeLastPosition = onToggleResumeLastPosition,
+                            onTogglePauseOnDisconnect = onTogglePauseOnDisconnect,
+                            onToggleAutoResumeHeadset = onToggleAutoResumeHeadset,
+                            onToggleVolumeLongPressSkip = onToggleVolumeLongPressSkip,
+                            onSelectSeekStepSeconds = onSelectSeekStepSeconds
+                        )
+                    }
 
                     // 6. Audio Output Auto-EQ, ReplayGain, MP3 ISP Guard, Float32, USB DAC & Hardware Offload
                     SettingsOutputAndLoudnessCard(
@@ -778,7 +1015,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = 4.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Refresh,
+                                            imageVector = WalkmanIcons.Refresh,
                                             contentDescription = null,
                                             tint = CyberYellow,
                                             modifier = Modifier.size(15.dp)
@@ -972,6 +1209,69 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = SignalGreen,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // 9b. On-Device Crash Tombstone Viewer
+                    if (matchesSection("crash", "log", "tombstone", "error", "bug", "کرش", "خطا", "گزارش")) {
+                        CyberPanel(
+                            modifier = Modifier.fillMaxWidth(),
+                            borderColor = if (crashReportText != null) KatanaCrimson.copy(alpha = 0.65f) else SteelBorder
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_crash_log_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (crashReportText != null) KatanaCrimson else BoneWhite
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_crash_log_sub),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MutedSteel,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    if (crashReportText != null) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            TextButton(
+                                                onClick = {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("Walkman Crash", crashReportText))
+                                                    cacheFeedback = "CRASH LOG COPIED"
+                                                }
+                                            ) {
+                                                Text(stringResource(R.string.settings_crash_log_copy), color = NeonCyan, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    WalkmanCrashReporter.clearLastCrash(context)
+                                                    crashReportText = null
+                                                    cacheFeedback = "CRASH LOG CLEARED"
+                                                }
+                                            ) {
+                                                Text(stringResource(R.string.settings_crash_log_clear), color = KatanaCrimson, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = crashReportText?.lineSequence()?.take(8)?.joinToString("\n")
+                                        ?: stringResource(R.string.settings_crash_log_clean),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = if (crashReportText != null) BoneWhite.copy(alpha = 0.85f) else SignalGreen,
+                                    maxLines = 8,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }

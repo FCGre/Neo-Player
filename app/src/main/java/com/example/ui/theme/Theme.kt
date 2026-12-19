@@ -11,6 +11,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.AudioEngineBus
 import com.example.model.NeoThemeMode
 
 private val KuroDeckShapes = Shapes(
@@ -35,6 +37,7 @@ fun KuroDeckTheme(
     val configLocale = if (!configuration.locales.isEmpty) configuration.locales[0] else null
     val isPersian = appLocaleTags.startsWith("fa", ignoreCase = true) ||
         (appLocaleTags.isBlank() && configLocale?.language?.equals("fa", ignoreCase = true) == true)
+    val persianFontStyle = AudioEngineBus.persianFontStyle.collectAsStateWithLifecycle().value
 
     val target = NeoPalettes.resolve(themeMode, dynamicColors, oledPureBlack)
     val animSpec = tween<androidx.compose.ui.graphics.Color>(durationMillis = 420)
@@ -137,7 +140,7 @@ fun KuroDeckTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = kuroDeckTypography(isPersian),
+        typography = kuroDeckTypography(isPersian, persianFontStyle),
         shapes = KuroDeckShapes,
         content = content
     )

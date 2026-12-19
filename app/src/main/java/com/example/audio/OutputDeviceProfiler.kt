@@ -1,12 +1,23 @@
 package com.example.audio
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.example.model.AudioOutputRoute
 import com.example.model.DspConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,19 +27,50 @@ import kotlinx.coroutines.flow.asStateFlow
 data class OutputRouteSnapshot(
     val route: AudioOutputRoute,
     val accessoryName: String? = null,
-    val matchedAutoEqId: String? = null
+    val matchedAutoEqId: String? = null,
+    val batteryPercent: Int? = null
 )
 
 /**
- * Zero-permission hardware audio output monitor using Android AudioDeviceCallback.
- * Detects Speaker, Wired Headphones, Bluetooth A2DP/LE Audio (including QCY T13 Pro / QCY TWS
- * via zero-permission `AudioDeviceInfo.productName`), and USB-C DACs in real time so Walkman
- * can auto-switch per-device DSP/EQ profiles and protect Bluetooth AAC headroom cleanly.
+ * Hardware audio output monitor using Android AudioDeviceCallback + Bluetooth battery listener.
+ * Detects Speaker, Wired Headphones, Bluetooth A2DP/LE Audio (including live earbuds battery %),
+ * and USB-C DACs in real time so Walkman can auto-switch per-device DSP/EQ profiles cleanly.
  */
 class OutputDeviceProfiler(context: Context) {
 
+    companion object {
+        const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+
+        fun hasBluetoothConnectPermission(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        }
+    }
+
+    private val appContext = context.applicationContext
     private val audioManager: AudioManager? =
-        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    @Volatile
+    private var lastBroadcastBattery: Int? = null
+
+    private var batteryReceiverRegistered = false
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_BATTERY_LEVEL_CHANGED) return
+            val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+            lastBroadcastBattery = level.takeIf { it in 0..100 }
+            refreshRoute()
+        }
+    }
+
     private val initialSnapshot = detectActiveSnapshot()
     private val _currentRoute = MutableStateFlow(initialSnapshot.route)
     val currentRoute: StateFlow<AudioOutputRoute> = _currentRoute.asStateFlow()
@@ -52,12 +94,34 @@ class OutputDeviceProfiler(context: Context) {
             audioManager?.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         } catch (_: Exception) {
         }
+        registerBatteryReceiver()
     }
 
     fun stop() {
         try {
             audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         } catch (_: Exception) {
+        }
+        if (batteryReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(batteryReceiver) }
+            batteryReceiverRegistered = false
+        }
+    }
+
+    fun refreshNow() {
+        refreshRoute()
+    }
+
+    private fun registerBatteryReceiver() {
+        if (batteryReceiverRegistered) return
+        runCatching {
+            val filter = IntentFilter(ACTION_BATTERY_LEVEL_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(batteryReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                appContext.registerReceiver(batteryReceiver, filter)
+            }
+            batteryReceiverRegistered = true
         }
     }
 
@@ -75,20 +139,71 @@ class OutputDeviceProfiler(context: Context) {
         AudioEngineBus.publishDetectedAccessory(
             accessoryName = snap.accessoryName,
             autoEqProfileId = snap.matchedAutoEqId,
-            btHeadroomDb = btHeadroomDb
+            btHeadroomDb = btHeadroomDb,
+            batteryPercent = snap.batteryPercent
         )
 
         val displayLabel = when {
             snap.route == AudioOutputRoute.BLUETOOTH && !snap.accessoryName.isNullOrBlank() -> {
-                "BT // ${snap.accessoryName.uppercase().take(18)}"
+                val batSuffix = snap.batteryPercent?.let { " $it%" } ?: ""
+                "BT // ${snap.accessoryName.uppercase().take(14)}$batSuffix"
+            }
+            snap.route == AudioOutputRoute.BLUETOOTH && snap.batteryPercent != null -> {
+                "BT // ${snap.batteryPercent}%"
             }
             else -> snap.route.displayLabel
         }
         AudioEngineBus.publishOutputDevice(displayLabel)
         com.example.util.WalkmanDiagnostics.log(
             "AUDIO_ROUTE",
-            "Active output=$displayLabel, autoEq=${snap.matchedAutoEqId ?: "none"}, btGuard=${btHeadroomDb}dB, usbRates=${AudioEngineBus.supportedUsbDacRates.joinToString(",")}"
+            "Active output=$displayLabel, autoEq=${snap.matchedAutoEqId ?: "none"}, bat=${snap.batteryPercent ?: -1}%, btGuard=${btHeadroomDb}dB, usbRates=${AudioEngineBus.supportedUsbDacRates.joinToString(",")}"
         )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun queryBluetoothBatteryPercent(preferredName: String?): Int? {
+        if (!hasBluetoothConnectPermission(appContext)) return lastBroadcastBattery
+        return runCatching {
+            val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter: BluetoothAdapter? = btManager?.adapter
+            if (adapter == null || !adapter.isEnabled) return@runCatching null
+
+            val connected = runCatching {
+                btManager.getConnectedDevices(BluetoothProfile.A2DP)
+            }.getOrDefault(emptyList())
+
+            val candidates = if (connected.isNotEmpty()) {
+                connected
+            } else {
+                adapter.bondedDevices?.toList().orEmpty()
+            }
+
+            val prioritized: List<BluetoothDevice> = if (!preferredName.isNullOrBlank()) {
+                candidates.sortedByDescending { dev ->
+                    runCatching { dev.name?.equals(preferredName, ignoreCase = true) == true }.getOrDefault(false)
+                }
+            } else {
+                candidates
+            }
+
+            val getBatteryMethod = BluetoothDevice::class.java.getMethod("getBatteryLevel")
+            for (device in prioritized) {
+                val isConnected = if (connected.isNotEmpty()) {
+                    true
+                } else {
+                    runCatching {
+                        val m = BluetoothDevice::class.java.getMethod("isConnected")
+                        m.invoke(device) as? Boolean == true
+                    }.getOrDefault(false)
+                }
+                if (!isConnected) continue
+                val level = runCatching { getBatteryMethod.invoke(device) as? Int }.getOrNull()
+                if (level != null && level in 0..100) {
+                    return@runCatching level
+                }
+            }
+            lastBroadcastBattery
+        }.getOrElse { lastBroadcastBattery }
     }
 
     private fun detectActiveSnapshot(): OutputRouteSnapshot {
@@ -166,10 +281,17 @@ class OutputDeviceProfiler(context: Context) {
         val matchedAutoEq = if (route == AudioOutputRoute.BLUETOOTH) {
             DspConfig.matchAccessoryAutoEqId(accessory)
         } else null
+        val batteryPct = if (route == AudioOutputRoute.BLUETOOTH) {
+            queryBluetoothBatteryPercent(accessory)
+        } else {
+            lastBroadcastBattery = null
+            null
+        }
         return OutputRouteSnapshot(
             route = route,
             accessoryName = accessory,
-            matchedAutoEqId = matchedAutoEq
+            matchedAutoEqId = matchedAutoEq,
+            batteryPercent = batteryPct
         )
     }
 }

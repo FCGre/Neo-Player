@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -167,7 +164,7 @@ fun CarHudOverlay(
                         .testTag("close_car_hud_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = WalkmanIcons.Close,
                         contentDescription = "Exit Car HUD",
                         tint = BoneWhite
                     )
@@ -327,7 +324,7 @@ fun CarHudOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isPlaying) WalkmanIcons.Pause else Icons.Filled.PlayArrow,
+                            imageVector = if (isPlaying) WalkmanIcons.Pause else WalkmanIcons.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = if (isPlaying) VoidBlack else CyberYellow,
                             modifier = Modifier.size(48.dp)

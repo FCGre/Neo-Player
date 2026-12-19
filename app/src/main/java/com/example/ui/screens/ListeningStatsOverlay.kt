@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -153,7 +150,7 @@ fun ListeningStatsOverlay(
                         .testTag("close_stats_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = WalkmanIcons.Close,
                         contentDescription = "Close Listening Stats",
                         tint = BoneWhite
                     )
@@ -301,7 +298,7 @@ fun ListeningStatsOverlay(
                             }
                             CyberBadge(label = "${stat.playCount}X", accentColor = NeonCyan)
                             Icon(
-                                imageVector = Icons.Filled.PlayArrow,
+                                imageVector = WalkmanIcons.PlayArrow,
                                 contentDescription = "Play Track",
                                 tint = CyberYellow,
                                 modifier = Modifier.size(20.dp)

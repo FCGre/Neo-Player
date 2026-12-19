@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import com.example.ui.icons.WalkmanIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -222,7 +219,7 @@ fun CrtScopeOverlay(
                         .testTag("close_scope_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = WalkmanIcons.Close,
                         contentDescription = "Close Oscilloscope",
                         tint = BoneWhite
                     )
@@ -390,7 +387,7 @@ fun CrtScopeOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) WalkmanIcons.Pause else Icons.Filled.PlayArrow,
+                        imageVector = if (isPlaying) WalkmanIcons.Pause else WalkmanIcons.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = if (isPlaying) VoidBlack else CyberYellow,
                         modifier = Modifier.size(28.dp)
